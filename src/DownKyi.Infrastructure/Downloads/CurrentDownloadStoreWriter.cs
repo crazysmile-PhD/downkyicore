@@ -190,6 +190,13 @@ internal static class CurrentDownloadStoreWriter
                 UNIQUE(source_table, record_id)
             );
 
+            CREATE TABLE IF NOT EXISTS download_staging_cleanup (
+                task_id          TEXT NOT NULL,
+                output_base_path TEXT NOT NULL,
+                staging_token    TEXT NOT NULL,
+                PRIMARY KEY(task_id, staging_token)
+            );
+
             DROP TABLE IF EXISTS download_schema_migrations;
             DROP TABLE IF EXISTS download_upgrade_admission_gate;
             """;

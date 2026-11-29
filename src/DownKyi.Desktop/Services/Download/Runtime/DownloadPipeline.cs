@@ -40,9 +40,18 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskId);
-        var context = _contextFactory.Create(taskId);
         try
         {
+            var initialization = await _contextFactory.CreateAsync(taskId, _fileService, cancellationToken)
+                .ConfigureAwait(true);
+            if (!initialization.TryGetValue(out var context))
+            {
+                await _stateWriter.FailAsync(taskId,
+                    DownloadActivityPresenter.CreateFailure(initialization.Error), cancellationToken)
+                    .ConfigureAwait(true);
+                return;
+            }
+
             var (stageResult, failedStage) = await ExecuteStagesAsync(
                 _stages,
                 context,

@@ -110,7 +110,7 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
         }
         finally
         {
-            _fileService.CleanupStaging(context.TaskId);
+            await _fileService.CleanupStagingAsync(completedTask).ConfigureAwait(true);
         }
 
         return DownloadStageResult.Success(Name);

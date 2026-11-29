@@ -6,6 +6,13 @@ namespace DownKyi.Application.Downloads;
 
 public interface IDownloadHistoryService
 {
+    Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+        CancellationToken cancellationToken);
+
+    Task<OperationResult> CompleteStagingCleanupAsync(
+        DownloadStagingCleanup cleanup,
+        CancellationToken cancellationToken);
+
     Task<OperationResult> AddAsync(
         DownloadHistoryRecord history,
         CancellationToken cancellationToken);

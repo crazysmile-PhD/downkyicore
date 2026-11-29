@@ -52,7 +52,7 @@ internal static class DownloadStoreSchema
 
     private static bool HasRequiredProjectionInputs(DownloadStoreShape shape) =>
         DownloadStoreTargetSchema.RequiredInputColumns.All(table =>
-            table.Key is not ("downloaded" or "download_history")
+            table.Key is not ("downloaded" or "download_history" or "download_staging_cleanup")
                 ? shape.HasColumns(table.Key, table.Value)
                 : !shape.HasTable(table.Key) || shape.HasColumns(table.Key, table.Value));
 }

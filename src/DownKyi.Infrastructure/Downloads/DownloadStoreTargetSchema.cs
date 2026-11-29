@@ -8,12 +8,14 @@ internal static class DownloadStoreTargetSchema
         "downloading",
         "downloaded",
         "download_history",
-        "download_quarantine"
+        "download_quarantine",
+        "download_staging_cleanup"
     ];
 
     public static readonly IReadOnlyDictionary<string, string[]> RequiredInputColumns =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
+            ["download_staging_cleanup"] = ["task_id", "output_base_path", "staging_token"],
             ["download_base"] =
             [
                 "id", "need_download_content", "bvid", "avid", "cid", "episode_id", "cover_url",
@@ -65,6 +67,7 @@ internal static class DownloadStoreTargetSchema
     public static readonly IReadOnlyDictionary<string, string[]> CurrentColumns =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
+            ["download_staging_cleanup"] = RequiredInputColumns["download_staging_cleanup"],
             ["download_base"] =
             [
                 .. RequiredInputColumns["download_base"],

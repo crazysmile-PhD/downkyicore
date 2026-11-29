@@ -134,6 +134,13 @@ public sealed class LegacyUpgradeCoordinatorTests
         public Task<OperationResult> AddAsync(DownloadHistoryRecord history, CancellationToken cancellationToken) =>
             addAsync(history, cancellationToken);
 
+        public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DownloadStagingCleanup>>([]);
+
+        public Task<OperationResult> CompleteStagingCleanupAsync(
+            DownloadStagingCleanup cleanup,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<OperationResult> CompleteAsync(
             DownloadTask completedTask, long expectedVersion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

@@ -4,9 +4,11 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Application.Downloads;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.ViewModels.DownloadManager;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
@@ -16,15 +18,18 @@ internal sealed class DownloadTaskFileService
     private readonly ILogger<DownloadTaskFileService> _logger;
     private readonly DownloadTaskStaging? _staging;
     private readonly DownloadTaskStateWriter? _stateWriter;
+    private readonly IDownloadHistoryService? _history;
 
     public DownloadTaskFileService(
         ILogger<DownloadTaskFileService> logger,
         DownloadTaskStaging? staging = null,
-        DownloadTaskStateWriter? stateWriter = null)
+        DownloadTaskStateWriter? stateWriter = null,
+        IDownloadHistoryService? history = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _staging = staging;
         _stateWriter = stateWriter;
+        _history = history;
     }
 
     public Task<DownloadFileDeletionResult> DeleteGeneratedFilesAsync(
@@ -172,11 +177,24 @@ internal sealed class DownloadTaskFileService
             publishing.FileName);
         var stagedExists = File.Exists(stagedFile);
         var destinationExists = File.Exists(destination);
+        if (destinationExists)
+        {
+            if (!await MatchesFingerprintAsync(destination, publishing, cancellationToken).ConfigureAwait(true))
+            {
+                return (task, false);
+            }
+
+            // A previous retry may also have regenerated staging. The journal's
+            // matching destination still owns the publication; retain staging until completion.
+            var published = await _stateWriter.RecordPublishedArtifactAsync(
+                task.Id, publishing, destination, cancellationToken).ConfigureAwait(true);
+            return (published, true);
+        }
+
         if (stagedExists)
         {
-            if (destinationExists ||
-                !await MatchesFingerprintAsync(stagedFile, publishing, cancellationToken)
-                    .ConfigureAwait(true))
+            if (!await MatchesFingerprintAsync(stagedFile, publishing, cancellationToken)
+                .ConfigureAwait(true))
             {
                 return (task, false);
             }
@@ -191,22 +209,9 @@ internal sealed class DownloadTaskFileService
             return (task, true); // The existing staged product can retry its non-overwrite move.
         }
 
-        if (!destinationExists)
-        {
-            var cleared = await _stateWriter.ClearPublishingArtifactAsync(
-                task.Id, cancellationToken).ConfigureAwait(true);
-            return (cleared, true);
-        }
-
-        if (!await MatchesFingerprintAsync(destination, publishing, cancellationToken)
-                .ConfigureAwait(true))
-        {
-            return (task, false);
-        }
-
-        var published = await _stateWriter.RecordPublishedArtifactAsync(
-            task.Id, publishing, destination, cancellationToken).ConfigureAwait(true);
-        return (published, true);
+        var missing = await _stateWriter.ClearPublishingArtifactAsync(
+            task.Id, cancellationToken).ConfigureAwait(true);
+        return (missing, true);
     }
 
     private static async Task<DownloadPublishingArtifact> FingerprintAsync(
@@ -242,7 +247,67 @@ internal sealed class DownloadTaskFileService
         return actual.Length == expected.Length && actual.Sha256 == expected.Sha256;
     }
 
-    public void CleanupStaging(DownloadTaskId taskId) => _staging?.CleanupTask(taskId);
+    public Task CleanupStagingAsync(DownloadTask completedTask)
+    {
+        ArgumentNullException.ThrowIfNull(completedTask);
+        if (completedTask.Phase != DownloadPhase.Completed)
+        {
+            throw new InvalidOperationException("Staging cleanup requires a committed completed task.");
+        }
+
+        return TryCompleteStagingCleanupAsync(new DownloadStagingCleanup(
+            completedTask.Id, completedTask.Output.BasePath, completedTask.Output.StagingToken),
+            CancellationToken.None);
+    }
+
+    public async Task RecoverStagingCleanupAsync(CancellationToken cancellationToken)
+    {
+        if (_history == null)
+        {
+            return;
+        }
+
+        var pending = await _history.GetPendingStagingCleanupAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var cleanup in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await TryCompleteStagingCleanupAsync(cleanup, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TryCompleteStagingCleanupAsync(
+        DownloadStagingCleanup cleanup,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_staging == null || !_staging.CleanupTask(
+                    cleanup.TaskId, cleanup.OutputBasePath, cleanup.StagingToken))
+            {
+                _logger.LogWarningMessage("Completed task staging cleanup remains pending.");
+                return;
+            }
+
+            if (_history == null)
+            {
+                _logger.LogWarningMessage("Staging cleanup acknowledgement is unavailable; receipt retained.");
+                return;
+            }
+
+            var result = await _history.CompleteStagingCleanupAsync(cleanup, cancellationToken)
+                .ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                _logger.LogWarningMessage("Staging cleanup acknowledgement failed; receipt retained.");
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or SqliteException)
+        {
+            // Completion is committed. Keep its durable receipt for the next startup.
+            _logger.LogWarningMessage("Completed task staging cleanup will be retried at startup.", exception);
+        }
+    }
 }
 
 internal readonly record struct DownloadFileDeletionResult(int AttemptedCount, int FailedCount)

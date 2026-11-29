@@ -1390,6 +1390,14 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             CancellationToken cancellationToken) =>
             inner.UpdateAsync(task, expectedVersion, cancellationToken);
 
+        public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+            CancellationToken cancellationToken) =>
+            _completion.GetPendingStagingCleanupAsync(cancellationToken);
+
+        public Task<OperationResult> CompleteStagingCleanupAsync(
+            DownloadStagingCleanup cleanup,
+            CancellationToken cancellationToken) =>
+            _completion.CompleteStagingCleanupAsync(cleanup, cancellationToken);
         public Task<OperationResult> CompleteAsync(
             DownloadTask task,
             DownloadHistoryRecord history,
