@@ -16,7 +16,7 @@ public sealed class BilibiliHttpTransportTests
         var transport = CreateTransport(factory);
 
         Task operation = streaming
-            ? transport.OpenReadAsync(CreateRequest, 1, TestContext.Current.CancellationToken)
+            ? transport.GetBytesAsync(CreateRequest, 1, TestContext.Current.CancellationToken)
             : transport.GetStringAsync(CreateRequest, 1, TestContext.Current.CancellationToken);
         var exception = await Assert.ThrowsAsync<BilibiliHttpRequestException>(() => operation);
 
@@ -39,11 +39,8 @@ public sealed class BilibiliHttpTransportTests
 
         if (streaming)
         {
-            var stream = await transport.OpenReadAsync(
+            var bytes = await transport.GetBytesAsync(
                 CreateRequest, 2, TestContext.Current.CancellationToken);
-            await using var streamLifetime = stream.ConfigureAwait(false);
-            var bytes = new byte[2];
-            await stream.ReadExactlyAsync(bytes, TestContext.Current.CancellationToken);
             Assert.Equal("{}"u8.ToArray(), bytes);
         }
         else
@@ -72,7 +69,7 @@ public sealed class BilibiliHttpTransportTests
         var transport = CreateTransport(factory);
 
         Task operation = streaming
-            ? transport.OpenReadAsync(CreateRequest, 3, cancellation.Token)
+            ? transport.GetBytesAsync(CreateRequest, 3, cancellation.Token)
             : transport.GetStringAsync(CreateRequest, 3, cancellation.Token);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
 
@@ -239,7 +236,7 @@ public sealed class BilibiliHttpTransportTests
     }
 
     [Fact]
-    public async Task DisposingReturnedStreamIsIdempotent()
+    public async Task BinaryResponseIsDisposedBeforeItsBytesAreReturned()
     {
         var stream = new TrackingMemoryStream([1, 2, 3]);
         try
@@ -253,19 +250,15 @@ public sealed class BilibiliHttpTransportTests
             });
             var transport = CreateTransport(factory);
 
-            var responseStream = await transport.OpenReadAsync(
+            var bytes = await transport.GetBytesAsync(
                 CreateRequest,
                 1,
                 TestContext.Current.CancellationToken);
-            var bytes = new byte[3];
-            await responseStream.ReadExactlyAsync(bytes, TestContext.Current.CancellationToken);
             Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
-            await responseStream.DisposeAsync();
             var firstDisposeCalls = stream.DisposeCalls;
-            await responseStream.DisposeAsync();
 
             Assert.True(stream.IsDisposed);
-            Assert.True(firstDisposeCalls > 0);
+            Assert.Equal(1, firstDisposeCalls);
             Assert.Equal(firstDisposeCalls, stream.DisposeCalls);
         }
         finally

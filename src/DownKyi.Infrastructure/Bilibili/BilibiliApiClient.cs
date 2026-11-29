@@ -33,14 +33,14 @@ internal sealed class BilibiliApiClient : IBilibiliApiClient
             cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<Stream> OpenReadAsync(
+    public async Task<byte[]> GetBytesAsync(
         BilibiliHttpRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var credentials = await GetCredentialsAsync(request, cancellationToken)
             .ConfigureAwait(false);
-        return await _transport.OpenReadAsync(
+        return await _transport.GetBytesAsync(
             () => BuildRequest(request, credentials),
             request.Attempts,
             cancellationToken).ConfigureAwait(false);
@@ -54,25 +54,22 @@ internal sealed class BilibiliApiClient : IBilibiliApiClient
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
 
+        var credentials = await GetCredentialsAsync(request, cancellationToken)
+            .ConfigureAwait(false);
         var temporaryPath = $"{destinationPath}.download";
         try
         {
-            var input = await OpenReadAsync(request, cancellationToken).ConfigureAwait(false);
-            await using (input.ConfigureAwait(false))
-            {
-                var output = new FileStream(
+            await _transport.CopyToAsync(
+                () => BuildRequest(request, credentials),
+                () => new FileStream(
                     temporaryPath,
                     FileMode.Create,
                     FileAccess.Write,
                     FileShare.None,
                     bufferSize: 81920,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan);
-                await using (output.ConfigureAwait(false))
-                {
-                    await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
+                    FileOptions.Asynchronous | FileOptions.SequentialScan),
+                request.Attempts,
+                cancellationToken).ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, destinationPath, overwrite: true);

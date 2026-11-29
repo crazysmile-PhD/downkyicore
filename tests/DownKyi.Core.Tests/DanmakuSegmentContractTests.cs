@@ -59,11 +59,11 @@ public sealed class DanmakuSegmentContractTests
                 requests.Add(request.RequestAddress);
                 if (payloads.Count == 0)
                 {
-                    return Task.FromException<Stream>(
+                    return Task.FromException<byte[]>(
                         new InvalidOperationException("Danmaku enumeration did not terminate."));
                 }
 
-                return Task.FromResult<Stream>(new MemoryStream(payloads.Dequeue()));
+                return Task.FromResult(payloads.Dequeue());
             });
 
         var result = await client.GetAllDanmakuProtoAsync(
@@ -148,6 +148,38 @@ public sealed class DanmakuSegmentContractTests
                 TestContext.Current.CancellationToken)).ConfigureAwait(true);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationWhileReceivingTheLastPayloadCannotReturnSuccess(bool duringSegment)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var requests = 0;
+        var metadata = new DmWebViewReply
+        {
+            DmSge = new DmSegConfig { PageSize = 360_000, Total = duringSegment ? 1 : 0 }
+        }.ToByteArray();
+        var client = new StubBilibiliApiClient(
+            static (_, _) => Task.FromException<string>(new NotSupportedException()),
+            async (_, _) =>
+            {
+                requests++;
+                if (requests == (duringSegment ? 2 : 1))
+                {
+                    await cancellation.CancelAsync().ConfigureAwait(true);
+                }
+
+                return requests == 1 ? metadata : new DmSegMobileReply().ToByteArray();
+            });
+
+        var operation = client.GetAllDanmakuProtoAsync(11, 22, cancellation.Token);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation).ConfigureAwait(true);
+
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.True(operation.IsCanceled);
+        Assert.Equal(duringSegment ? 2 : 1, requests);
+    }
+
     private static StubBilibiliApiClient CreateClient(
         byte[] payload,
         List<string> requests)
@@ -158,7 +190,7 @@ public sealed class DanmakuSegmentContractTests
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 requests.Add(request.RequestAddress);
-                return Task.FromResult<Stream>(new MemoryStream(payload));
+                return Task.FromResult(payload);
             });
     }
 }
