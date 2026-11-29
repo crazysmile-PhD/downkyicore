@@ -125,7 +125,8 @@ internal sealed class DownloadActivityPresenter
                 true);
         }
 
-        if (error.Code is "download.media.recreate-task"
+        if (error.Code is "download.publish.reconcile"
+            or "download.media.recreate-task"
             or "download.resolve.recreate-task"
             or "download.media.contract"
             or "download.media.durl-audio-only"

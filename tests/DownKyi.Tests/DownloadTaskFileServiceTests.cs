@@ -1,5 +1,6 @@
 using DownKyi.Application.Downloads;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
@@ -136,6 +137,246 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
         }
 
         reopenedStaging.CleanupCurrentSession();
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public async Task SameSessionRetryRecognizesMovedPublication(
+        bool reconcileFirst, bool replaceDestination, bool regeneratedStaging)
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var databasePath = Path.Combine(_directory, "download.db");
+        var outputBase = Path.Combine(_directory, "output");
+        var taskId = new DownloadTaskId("same-session-publish-retry");
+        var downloadBase = new DownloadBase
+        {
+            Id = taskId.Value,
+            FilePath = outputBase,
+            NeedDownloadContent = DownloadContentSelection.None with { Audio = true, Video = true }
+        };
+        var item = new DownloadingItem
+        {
+            DownloadBase = downloadBase,
+            Downloading = new Downloading
+            {
+                Id = taskId.Value,
+                DownloadBase = downloadBase,
+                DownloadStatus = DownloadStatus.WaitForDownload
+            }
+        };
+        using var store = CreateStore(databasePath);
+        await store.InitializeAsync(token);
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, new SystemClock());
+        using var projections = new DownloadTaskProjectionStore(tasks, history, new SystemClock());
+        using var settings = new DownKyi.Infrastructure.Settings.SettingsStore(
+            Path.Combine(_directory, "settings.json"));
+        var writer = new DownloadTaskStateWriter(tasks);
+        var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
+        try
+        {
+            await projections.AddDownloadingAsync(item, token);
+            await writer.StartAsync(taskId, token);
+            var factory = new DownloadExecutionContextFactory(projections, settings, staging);
+            var context = factory.Create(taskId);
+            var stagedFile = context.WorkingBasePath + ".mp4";
+            var bytes = new byte[] { 7, 8, 9 };
+            await File.WriteAllBytesAsync(stagedFile, bytes, token);
+            context.MarkArtifactsValidated();
+            var service = new DownloadTaskFileService(
+                NullLogger<DownloadTaskFileService>.Instance, staging, writer, history);
+            using (var connection = CreateConnection(databasePath))
+            {
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TRIGGER fail_retry_publication_commit
+                    BEFORE UPDATE OF publishing_key ON download_base
+                    WHEN OLD.publishing_key IS NOT NULL AND NEW.publishing_key IS NULL
+                    BEGIN SELECT RAISE(ABORT, 'injected publication acknowledgement failure'); END;
+                    """;
+                await command.ExecuteNonQueryAsync(token);
+            }
+
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                service.PublishAsync(context, "media", stagedFile, token));
+            await writer.FailIfRunnableAsync(taskId,
+                new DownloadFailure("download.publish.failed", "Injected database failure.", true), token);
+            Assert.False(File.Exists(stagedFile));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(outputBase + ".mp4", token));
+            var pending = projections.GetRequiredSnapshot(taskId);
+            Assert.NotNull(pending.Output.PublishingArtifact);
+            Assert.Empty(pending.Output.PublishedArtifacts);
+
+            using (var connection = CreateConnection(databasePath))
+            {
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = "DROP TRIGGER fail_retry_publication_commit;";
+                await command.ExecuteNonQueryAsync(token);
+            }
+
+            var expectedBytes = bytes;
+            if (regeneratedStaging)
+            {
+                await File.WriteAllBytesAsync(stagedFile, [8, 9, 10], token);
+            }
+            if (replaceDestination)
+            {
+                expectedBytes = [91, 0, 255, 17];
+                await File.WriteAllBytesAsync(outputBase + ".mp4", expectedBytes, token);
+            }
+
+            // Compare explicit recovery with the production pipeline's initialization.
+            if (reconcileFirst)
+            {
+                var (_, canRun) = await service.ReconcilePublishingAsync(pending, token);
+                Assert.True(canRun);
+            }
+            await writer.ResumeAsync(taskId, token);
+            await writer.StartAsync(taskId, token);
+            var lists = new DownloadListState();
+            lists.AddDownloading(item);
+            var finalize = new FinalizeStage(projections, writer,
+                new DownloadCompletionProjector(lists, projections, new InlineUiDispatcher()),
+                service, TimeProvider.System, NullLogger<FinalizeStage>.Instance);
+
+            var pipeline = new DownloadPipeline(factory,
+                [new RecoveredPublicationStage(), finalize], writer, service,
+                new DownloadTaskShutdownRecovery(tasks, writer), NullLogger.Instance);
+
+            await pipeline.ExecuteAsync(taskId, token);
+
+            Assert.Equal(expectedBytes, await File.ReadAllBytesAsync(outputBase + ".mp4", token));
+            if (replaceDestination)
+            {
+                var failed = projections.GetRequiredSnapshot(taskId);
+                Assert.Equal(DownloadPhase.Failed, failed.Phase);
+                Assert.Equal("download.publish.reconcile", failed.Failure?.Code);
+                Assert.False(failed.Failure?.IsTransient);
+                Assert.NotNull(failed.Output.PublishingArtifact);
+                Assert.Empty(lists.Downloaded);
+                Assert.Equal(regeneratedStaging, File.Exists(stagedFile));
+            }
+            else
+            {
+                Assert.Single(lists.Downloaded);
+                Assert.Empty(await history.GetPendingStagingCleanupAsync(token));
+            }
+        }
+        finally
+        {
+            staging.CleanupCurrentSession();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletedCleanupFailureKeepsOwnershipUntilSuccessfulRetry(bool failAcknowledgement)
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var databasePath = Path.Combine(_directory, "download.db");
+        var outputBase = Path.Combine(_directory, "output");
+        var taskId = new DownloadTaskId("retry-completed-cleanup");
+        using var store = CreateStore(databasePath);
+        await store.InitializeAsync(token);
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, new SystemClock());
+        var writer = new DownloadTaskStateWriter(tasks);
+        var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
+        try
+        {
+            var task = CreateTask(taskId, outputBase, Guid.NewGuid().ToString("N"));
+            Assert.True((await tasks.AddAsync(task, token)).IsSuccess);
+            await writer.StartAsync(taskId, token);
+            var dataDirectory = staging.GetDirectory(taskId, outputBase, task.Output.StagingToken);
+            var source = Path.Combine(dataDirectory, "source.m4s");
+            await writer.ClaimTransferFileAsync(taskId, "source", "source.m4s", token);
+            await File.WriteAllBytesAsync(source, [1, 2, 3], token);
+            var sentinel = outputBase + ".mp4";
+            var sentinelBytes = new byte[] { 91, 0, 255, 17 };
+            await File.WriteAllBytesAsync(sentinel, sentinelBytes, token);
+            var completed = await writer.CompleteAsync(taskId,
+                new DownloadCompletion(1, "finished", "0 B/s"), token);
+            Assert.Single(await history.GetPendingStagingCleanupAsync(token));
+            var marker = Path.Combine(Path.GetDirectoryName(dataDirectory)!, ".session-lock");
+            if (failAcknowledgement)
+            {
+                using var connection = CreateConnection(databasePath);
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TRIGGER fail_cleanup_ack BEFORE DELETE ON download_staging_cleanup
+                    BEGIN SELECT RAISE(ABORT, 'injected cleanup acknowledgement failure'); END;
+                    """;
+                await command.ExecuteNonQueryAsync(token);
+            }
+            else
+            {
+                staging.CleanupCurrentSession();
+                File.Delete(marker);
+            }
+            var service = new DownloadTaskFileService(
+                NullLogger<DownloadTaskFileService>.Instance, staging, writer, history);
+
+            await service.CleanupStagingAsync(completed);
+
+            Assert.Single(await history.GetPendingStagingCleanupAsync(token));
+            Assert.Equal(!failAcknowledgement, File.Exists(source));
+            Assert.Single(await history.GetByCidAsync(2, token));
+            if (failAcknowledgement)
+            {
+                using var connection = CreateConnection(databasePath);
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = "DROP TRIGGER fail_cleanup_ack;";
+                await command.ExecuteNonQueryAsync(token);
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(marker, [], token);
+            }
+
+            await service.RecoverStagingCleanupAsync(token);
+            await service.RecoverStagingCleanupAsync(token);
+
+            Assert.Empty(await history.GetPendingStagingCleanupAsync(token));
+            Assert.False(File.Exists(source));
+            Assert.Equal(sentinelBytes, await File.ReadAllBytesAsync(sentinel, token));
+        }
+        finally
+        {
+            staging.CleanupCurrentSession();
+        }
+    }
+
+    private sealed class InlineUiDispatcher : DownKyi.Platform.IUiDispatcher
+    {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecoveredPublicationStage : IDownloadPipelineStage
+    {
+        public string Name => "validate-recovered-publication";
+
+        public Task<OperationResult<DownloadStageResult>> ExecuteAsync(
+            DownloadExecutionContext context, CancellationToken cancellationToken)
+        {
+            Assert.True(context.HasPublished("media"));
+            context.MarkArtifactsValidated();
+            return Task.FromResult(DownloadStageResult.Success(Name));
+        }
     }
 
     private static SqliteDownloadTaskStore CreateStore(string databasePath) =>

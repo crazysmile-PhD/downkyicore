@@ -24,6 +24,18 @@ public sealed class DownloadHistoryService : IDownloadHistoryService
         return new DownloadHistoryService(store, store);
     }
 
+    public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+        CancellationToken cancellationToken) =>
+        _completion.GetPendingStagingCleanupAsync(cancellationToken);
+
+    public Task<OperationResult> CompleteStagingCleanupAsync(
+        DownloadStagingCleanup cleanup,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(cleanup);
+        return _completion.CompleteStagingCleanupAsync(cleanup, cancellationToken);
+    }
+
     public Task<OperationResult> AddAsync(
         DownloadHistoryRecord history,
         CancellationToken cancellationToken)

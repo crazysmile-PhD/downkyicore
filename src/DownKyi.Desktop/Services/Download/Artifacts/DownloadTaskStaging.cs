@@ -67,16 +67,22 @@ internal sealed class DownloadTaskStaging
     public bool CleanupTask(DownloadTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        var paths = CreatePaths(task.Output.BasePath, task.Output.StagingToken);
+        return CleanupTask(task.Id, task.Output.BasePath, task.Output.StagingToken);
+    }
+
+    public bool CleanupTask(DownloadTaskId taskId, string outputBasePath, string stagingToken)
+    {
+        ArgumentNullException.ThrowIfNull(taskId);
+        var paths = CreatePaths(outputBasePath, stagingToken);
         lock (_gate)
         {
-            var knownPaths = _tasks.GetValueOrDefault(task.Id, paths);
+            var knownPaths = _tasks.GetValueOrDefault(taskId, paths);
             EnsureSameTaskDirectory(
                 knownPaths,
                 paths,
                 "A download task's staging identity changed.");
 
-            return CleanupTask(task.Id, knownPaths);
+            return CleanupTask(taskId, knownPaths);
         }
     }
 

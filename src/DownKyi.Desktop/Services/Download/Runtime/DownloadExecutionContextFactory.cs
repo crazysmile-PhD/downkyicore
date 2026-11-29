@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Immutable;
 using System.Threading;
+using System.Threading.Tasks;
 using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
@@ -21,6 +23,32 @@ internal sealed class DownloadExecutionContextFactory
             ?? throw new ArgumentNullException(nameof(projectionStore));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _staging = staging;
+    }
+
+    public async Task<OperationResult<DownloadExecutionContext>> CreateAsync(
+        DownloadTaskId taskId,
+        DownloadTaskFileService fileService,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(taskId);
+        ArgumentNullException.ThrowIfNull(fileService);
+        cancellationToken.ThrowIfCancellationRequested();
+        var task = _projectionStore.GetRequiredSnapshot(taskId);
+        if (task.Output.PublishingArtifact != null)
+        {
+            var (_, canRun) = await fileService.ReconcilePublishingAsync(task, cancellationToken)
+                .ConfigureAwait(false);
+            if (!canRun)
+            {
+                return OperationResult.Failure<DownloadExecutionContext>(new OperationError(
+                    "download.publish.reconcile",
+                    "Pending publication could not be safely reconciled.",
+                    OperationErrorKind.Conflict));
+            }
+        }
+
+        // Reconciliation publishes a committed snapshot. Freeze only that state.
+        return OperationResult.Success(Create(taskId));
     }
 
     public DownloadExecutionContext Create(DownloadTaskId taskId)

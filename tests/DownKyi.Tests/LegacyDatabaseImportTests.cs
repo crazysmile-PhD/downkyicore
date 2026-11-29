@@ -401,6 +401,13 @@ public sealed class LegacyDatabaseImportTests : IDisposable
             Records.Add(history);
             return Write?.Invoke(history, cancellationToken) ?? Task.FromResult(OperationResult.Success());
         }
+        public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DownloadStagingCleanup>>([]);
+
+        public Task<OperationResult> CompleteStagingCleanupAsync(
+            DownloadStagingCleanup cleanup,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<OperationResult> CompleteAsync(DownloadTask completedTask, long expectedVersion, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<DownloadHistoryPage> GetPageAsync(
             DownloadHistoryCursor? cursor, int pageSize, CancellationToken cancellationToken,

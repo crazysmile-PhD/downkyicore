@@ -15,6 +15,26 @@ internal sealed class SqliteDownloadStoreQueries(
     private readonly SqliteDownloadStoreDatabase _database = database;
     private readonly IClock _clock = clock;
 
+    public async Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+        CancellationToken cancellationToken)
+    {
+        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT task_id, output_base_path, staging_token FROM download_staging_cleanup
+            ORDER BY task_id, staging_token
+            """;
+        using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var cleanups = new List<DownloadStagingCleanup>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cleanups.Add(new DownloadStagingCleanup(
+                new DownloadTaskId(reader.GetString(0)), reader.GetString(1), reader.GetString(2)));
+        }
+
+        return cleanups;
+    }
+
     public async Task<DownloadTask?> FindAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken)

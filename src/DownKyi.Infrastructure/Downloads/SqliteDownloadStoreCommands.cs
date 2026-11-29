@@ -101,9 +101,40 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
                     return DownloadStoreOperationResults.Conflict(task.Id, "already has history");
                 }
 
+                // The same commit that retires the active task transfers ownership
+                // of its staging directory. History deletion cannot discard this receipt.
+                using var cleanup = connection.CreateCommand();
+                cleanup.Transaction = transaction;
+                cleanup.CommandText = """
+                    INSERT INTO download_staging_cleanup(task_id, output_base_path, staging_token)
+                    VALUES (@id, @base_path, @staging_token)
+                    """;
+                cleanup.Parameters.AddWithValue("@id", task.Id.Value);
+                cleanup.Parameters.AddWithValue("@base_path", task.Output.BasePath);
+                cleanup.Parameters.AddWithValue("@staging_token", task.Output.StagingToken);
+                await cleanup.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+
                 return OperationResult.Success();
             },
             cancellationToken);
+    }
+
+    public async Task<OperationResult> CompleteStagingCleanupAsync(
+        DownloadStagingCleanup cleanup,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(cleanup);
+        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM download_staging_cleanup
+            WHERE task_id = @id AND output_base_path = @base_path AND staging_token = @staging_token
+            """;
+        command.Parameters.AddWithValue("@id", cleanup.TaskId.Value);
+        command.Parameters.AddWithValue("@base_path", cleanup.OutputBasePath);
+        command.Parameters.AddWithValue("@staging_token", cleanup.StagingToken);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return OperationResult.Success();
     }
 
     public Task<OperationResult> AddHistoryAsync(

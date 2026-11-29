@@ -126,6 +126,104 @@ public sealed class DownloadBootstrapHostedServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RestartCleansStagingAfterCommittedCompletion(bool cleanupBeforeRestart, bool clearHistory)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Path.Combine(Path.GetTempPath(), "downkyi-completed-cleanup",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "download.db");
+        var outputBase = Path.Combine(directory, "output");
+        var destination = outputBase + ".mp4";
+        var bytes = new byte[] { 7, 8, 9 };
+        var taskId = new DownloadTaskId("completed-before-staging-cleanup");
+        string? source = null;
+        try
+        {
+            using (var firstStore = new SqliteDownloadTaskStore(
+                       new SqliteDownloadTaskStoreOptions(databasePath), new SystemClock()))
+            {
+                await firstStore.InitializeAsync(token);
+                using var firstTasks = new DownloadTaskApplicationService(firstStore,
+                    DownloadHistoryService.CreateForSharedStore(firstStore), new SystemClock());
+                var writer = new DownloadTaskStateWriter(firstTasks);
+                Assert.True((await firstTasks.AddAsync(CreateTask(taskId.Value, outputBase,
+                    DownloadContentSelection.None with { Audio = true, Video = true }), token)).IsSuccess);
+                var task = await writer.StartAsync(taskId, token);
+                var firstStaging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
+                try
+                {
+                    var dataDirectory = firstStaging.GetDirectory(taskId, outputBase, task.Output.StagingToken);
+                    source = Path.Combine(dataDirectory, "video-source.m4s");
+                    await firstTasks.ClaimTransferFileAsync(taskId, "video-source",
+                        Path.GetFileName(source), token);
+                    await File.WriteAllBytesAsync(source, [1, 2, 3, 4], token);
+                    await firstTasks.CompleteTransferFileAsync(taskId, "video-source", token);
+                    var staged = Path.Combine(dataDirectory, "output.mp4");
+                    await File.WriteAllBytesAsync(staged, bytes, token);
+                    var publishing = new DownloadPublishingArtifact("media", "output.mp4", bytes.Length,
+                        Convert.ToHexString(SHA256.HashData(bytes)));
+                    await writer.BeginPublishingArtifactAsync(taskId, publishing, token);
+                    File.Move(staged, destination, overwrite: false);
+                    await writer.RecordPublishedArtifactAsync(taskId, publishing, destination, token);
+                    await writer.CompleteAsync(taskId, new DownloadCompletion(1, "finished", "0 B/s"), token);
+                    Assert.Single(await firstStore.GetPendingStagingCleanupAsync(token));
+                    if (clearHistory)
+                    {
+                        await firstStore.ClearHistoryAsync(token);
+                    }
+                    if (cleanupBeforeRestart)
+                    {
+                        firstStaging.CleanupTask(taskId);
+                    }
+                    // FALSE models process exit between CompleteAsync and CleanupStaging.
+                }
+                finally
+                {
+                    firstStaging.CleanupCurrentSession();
+                }
+            }
+
+            using var reopenedStore = new SqliteDownloadTaskStore(
+                new SqliteDownloadTaskStoreOptions(databasePath), new SystemClock());
+            await reopenedStore.InitializeAsync(token);
+            var history = DownloadHistoryService.CreateForSharedStore(reopenedStore);
+            using var tasks = new DownloadTaskApplicationService(reopenedStore, history, new SystemClock());
+            using var projections = new DownloadTaskProjectionStore(tasks, history, new SystemClock());
+            var reopenedWriter = new DownloadTaskStateWriter(tasks);
+            var reopenedStaging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
+            var fileService = new DownloadTaskFileService(
+                NullLogger<DownloadTaskFileService>.Instance, reopenedStaging, reopenedWriter, history);
+            using var runtime = new RecordingDownloadRuntime();
+            using var bootstrap = new DownloadBootstrapHostedService(
+                new DownloadListState(), projections, reopenedWriter,
+                new RecordingRuntimeFactory(runtime), new DownloadTaskQueueGateway(),
+                new ImmediateUiDispatcher(), NullLogger<DownloadBootstrapHostedService>.Instance,
+                reopenedStaging, fileService);
+
+            await bootstrap.StartAsync(token);
+            await bootstrap.StopAsync(token);
+
+            Assert.Empty(await tasks.GetUnfinishedAsync(token));
+            var restoredHistory = await history.GetByCidAsync(2, token);
+            Assert.Equal(!clearHistory, restoredHistory.Any(record => record.Id == taskId));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(destination, token));
+            Assert.NotNull(source);
+            Assert.False(File.Exists(source), "Completed task staging survived restart.");
+            Assert.Empty(await history.GetPendingStagingCleanupAsync(token));
+            Assert.DoesNotContain(taskId, runtime.Enqueued);
+        }
+        finally
+        {
+            ClearOwnedSqlitePool(databasePath);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task StartupRestoresOnlyUnfinishedDownloads()
     {
@@ -1270,6 +1368,13 @@ public sealed class DownloadBootstrapHostedServiceTests
             return Task.FromResult(OperationResult.Success());
         }
 
+        public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DownloadStagingCleanup>>([]);
+
+        public Task<OperationResult> CompleteStagingCleanupAsync(
+            DownloadStagingCleanup cleanup,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<OperationResult> CompleteAsync(
             DownloadTask task,
             DownloadHistoryRecord history,

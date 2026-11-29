@@ -80,6 +80,15 @@ public sealed class SqliteDownloadTaskStore :
         ExecuteAsync(() => _commands
             .CompleteAsync(task, history, expectedVersion, cancellationToken), cancellationToken);
 
+    public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _queries.GetPendingStagingCleanupAsync(cancellationToken), cancellationToken);
+
+    public Task<OperationResult> CompleteStagingCleanupAsync(
+        DownloadStagingCleanup cleanup,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken);
+
     public Task<DownloadTask?> FindAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken) =>

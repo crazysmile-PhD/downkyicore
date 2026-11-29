@@ -840,6 +840,13 @@ public sealed class DownloadOrchestratorTests
             return Task.FromResult(OperationResult.Success());
         }
 
+        public Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DownloadStagingCleanup>>([]);
+
+        public Task<OperationResult> CompleteStagingCleanupAsync(
+            DownloadStagingCleanup cleanup,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<OperationResult> CompleteAsync(
             DownloadTask task,
             DownloadHistoryRecord history,

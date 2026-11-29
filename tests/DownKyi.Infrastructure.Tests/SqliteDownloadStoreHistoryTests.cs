@@ -15,6 +15,87 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
 
     public void Dispose() => _fixture.Dispose();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletionTransfersStagingOwnershipAtomically(bool failCleanupWrite)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var running = await AddRunningCleanupTaskAsync(store);
+        var completed = running.Complete(new DownloadCompletion(1, "finished", "0 B/s"),
+            running.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        if (failCleanupWrite)
+        {
+            using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER reject_cleanup_ownership BEFORE INSERT ON download_staging_cleanup
+                BEGIN SELECT RAISE(ABORT, 'injected cleanup ownership failure'); END;
+                """;
+            await command.ExecuteNonQueryAsync(token);
+            await Assert.ThrowsAsync<SqliteException>(() => store.CompleteAsync(
+                completed, DownloadHistoryRecord.FromCompletedTask(completed), running.Version, token));
+
+            Assert.Equal(DownloadPhase.Downloading, (await store.FindAsync(running.Id, token))?.Phase);
+            Assert.Empty((await store.GetHistoryPageAsync(null, 10, token)).Items);
+            Assert.Empty(await store.GetPendingStagingCleanupAsync(token));
+        }
+        else
+        {
+            Assert.True((await store.CompleteAsync(completed,
+                DownloadHistoryRecord.FromCompletedTask(completed), running.Version, token)).IsSuccess);
+
+            Assert.Null(await store.FindAsync(running.Id, token));
+            Assert.Single((await store.GetHistoryPageAsync(null, 10, token)).Items);
+            var cleanup = Assert.Single(await store.GetPendingStagingCleanupAsync(token));
+            Assert.Equal(running.Id, cleanup.TaskId);
+            Assert.Equal(running.Output.BasePath, cleanup.OutputBasePath);
+            Assert.Equal(running.Output.StagingToken, cleanup.StagingToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StagingOwnershipSurvivesHistoryRemovalAndAcknowledgesOnlyExactIdentity(bool clearAll)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var running = await AddRunningCleanupTaskAsync(store);
+        var completed = running.Complete(new DownloadCompletion(1, "finished", "0 B/s"),
+            running.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        Assert.True((await store.CompleteAsync(completed,
+            DownloadHistoryRecord.FromCompletedTask(completed), running.Version, token)).IsSuccess);
+        if (clearAll)
+        {
+            await store.ClearHistoryAsync(token);
+        }
+        else
+        {
+            await store.DeleteHistoryAsync(running.Id, token);
+        }
+        Assert.Empty((await store.GetHistoryPageAsync(null, 10, token)).Items);
+        var cleanup = Assert.Single(await store.GetPendingStagingCleanupAsync(token));
+
+        await store.CompleteStagingCleanupAsync(cleanup with { StagingToken = Guid.NewGuid().ToString("N") }, token);
+        await store.CompleteStagingCleanupAsync(cleanup with { OutputBasePath = cleanup.OutputBasePath + "-other" }, token);
+        Assert.Single(await store.GetPendingStagingCleanupAsync(token));
+        Assert.True((await store.CompleteStagingCleanupAsync(cleanup, token)).IsSuccess);
+        Assert.True((await store.CompleteStagingCleanupAsync(cleanup, token)).IsSuccess);
+        Assert.Empty(await store.GetPendingStagingCleanupAsync(token));
+    }
+
+    private async Task<DownloadTask> AddRunningCleanupTaskAsync(SqliteDownloadTaskStore store)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var queued = _fixture.CreateQueuedTask("cleanup-transaction", Path.Combine(_fixture.TempDirectory, "output"));
+        Assert.True((await store.AddAsync(queued, token).ConfigureAwait(false)).IsSuccess);
+        var running = queued.Start(queued.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        Assert.True((await store.UpdateAsync(running, queued.Version, token).ConfigureAwait(false)).IsSuccess);
+        return running;
+    }
+
     [Fact]
     public async Task CompletedHistoryRetainsFinalizedRequestedContentAcrossRestart()
     {

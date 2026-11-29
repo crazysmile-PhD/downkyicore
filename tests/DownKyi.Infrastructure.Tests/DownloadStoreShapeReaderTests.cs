@@ -112,6 +112,7 @@ public sealed class DownloadStoreShapeReaderTests
         CreateTable(connection, "download_base", CurrentBaseColumns);
         CreateTable(connection, "downloading", CurrentDownloadingColumns);
         CreateTable(connection, "download_history", CurrentHistoryColumns);
+        CreateTable(connection, "download_staging_cleanup", ["task_id", "output_base_path", "staging_token"]);
         CreateTable(connection, "download_quarantine",
             ["quarantine_id", "source_table", "record_id", "field_name", "reason", "quarantined_at_utc"]);
     }

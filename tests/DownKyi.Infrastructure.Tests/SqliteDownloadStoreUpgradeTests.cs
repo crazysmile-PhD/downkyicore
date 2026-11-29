@@ -14,6 +14,34 @@ public sealed class SqliteDownloadStoreUpgradeTests : IDisposable
     public void Dispose() => _fixture.Dispose();
 
     [Fact]
+    public async Task UpgradeAddsCleanupOwnershipWithoutInventingReceiptsForExistingHistory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var queued = _fixture.CreateQueuedTask("existing-cleanup-upgrade", Path.Combine(_fixture.TempDirectory, "output"));
+        using (var first = _fixture.CreateStore())
+        {
+            Assert.True((await first.AddAsync(queued, token)).IsSuccess);
+            Assert.True((await first.AddHistoryAsync(DownloadHistoryRecord.FromCompletedTask(
+                _fixture.CreateCompletedTask("existing-history", 1)), token)).IsSuccess);
+        }
+        using (var connection = await _fixture.OpenConnectionAsync(readOnly: false))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "DROP TABLE download_staging_cleanup;";
+            await command.ExecuteNonQueryAsync(token);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        await reopened.InitializeAsync(token);
+
+        Assert.True(await _fixture.TableExistsAsync("download_staging_cleanup"));
+        Assert.Empty(await reopened.GetPendingStagingCleanupAsync(token));
+        Assert.Equal(queued.Output.StagingToken, (await reopened.FindAsync(queued.Id, token))?.Output.StagingToken);
+        Assert.Equal("existing-history", Assert.Single((await reopened.GetHistoryPageAsync(null, 10, token)).Items).Id.Value);
+        Assert.Single(Directory.GetFiles(Path.Combine(_fixture.TempDirectory, "Backup"), "download.db.schema-*.bak"));
+    }
+
+    [Fact]
     public async Task InitializeCreatesCurrentSchema()
     {
         using var store = _fixture.CreateStore();

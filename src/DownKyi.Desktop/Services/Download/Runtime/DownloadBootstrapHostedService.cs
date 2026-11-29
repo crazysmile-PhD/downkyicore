@@ -57,6 +57,11 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
         try
         {
             var state = await LoadStartupStateAsync(cancellationToken).ConfigureAwait(false);
+            if (_fileService != null)
+            {
+                await _fileService.RecoverStagingCleanupAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             var blocked = new HashSet<DownloadTaskId>();
             foreach (var task in state.UnfinishedTasks.Where(task =>
                          task.Transfer.HasLegacyProvenance))

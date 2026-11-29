@@ -140,7 +140,7 @@ flowchart LR
 
 ### Execution 與 retry
 
-- `DownloadExecutionContextFactory` 是 immutable `DownloadExecutionInput` 的唯一 owner，只能從 committed Domain snapshot 與當次 settings 建立 context，不得擷取 page／projection 的 discovery `PlayUrl`。它必須同時凍結 transfer-file mapping 與 completed keys；`ResolvePlaybackStage` 在 staging adoption 後由兩者交集及實體完整性恢復已完成的 DASH component。有尚未完成 media component 時才依 finalized transport、quality、codec 與 audio fresh resolve；resolved payload 與後續 refresh 只存在於該 execution context。
+- `DownloadExecutionContextFactory` 是 immutable `DownloadExecutionInput` 的唯一 owner，只能從 committed Domain snapshot 與當次 settings 建立 context，不得擷取 page／projection 的 discovery `PlayUrl`。Pipeline 每次執行都先由既有 file service 對 pending publication 做同一份指紋恢復，再凍結最新 committed snapshot，不能只在啟動時認領已移動的成品。它必須同時凍結 transfer-file mapping 與 completed keys；`ResolvePlaybackStage` 在 staging adoption 後由兩者交集及實體完整性恢復已完成的 DASH component。有尚未完成 media component 時才依 finalized transport、quality、codec 與 audio fresh resolve；resolved payload 與後續 refresh 只存在於該 execution context。
 - `DownloadMediaContract` 只驗證尚未完成的 finalized transport component 與其 quality／codec／audio；同一來源可以同時提供 DASH 與 DURL，但只有 finalized transport 參與本次執行。已確定的 DASH 影片與獨立音訊可以分別來自網頁及 API，每個保留自己的來源與下載地址；DURL 仍必須由單一 payload 完整提供。不得要求來源再次提供已完成且有效的 DASH component。
 - 若所有可用來源都無法完整滿足尚未完成的 finalized selection，`DownloadPlaybackResolver` 必須回傳 `download.playback.selection-unavailable` typed failure，由 pipeline 原樣持久化，不得讓 expected availability drift 冒泡成 `download.runtime.failed`。API response error、transport failure 與 caller cancellation 保留各自語義。缺少舊 contract 的 unfinished task 必須重建，不得猜測 fallback；已完成且有效的 selected artifact 在普通 refresh 與重啟續傳時都不因新來源缺少該 stream 而撤銷或重新下載。
 - Pipeline 依序執行 typed stages；每個 stage 以 typed result 保存 failure taxonomy，失敗立即停止並由 typed state writer 更新狀態。不得用 empty／null success sentinel 隱藏錯誤。Presenter／projector 只按 `DownloadTaskId` 更新 UI；`DownloadListState` 只公開穩定 read-only collection。
@@ -167,6 +167,7 @@ flowchart LR
 - 多段 DURL 的已知來源時長必須傳入 concat 清單，不能以容器估計時長重建下載時間線。已知時長且 ffprobe 確認實際映射的 H.264／AAC stream 初始化資料、參數與 time base 相同時，在同一 FFmpeg process 完成 fail-on-error decode 驗證與無損合併，不解析硬體 encoder，也不在合併失敗後改作有損轉碼。缺少時長或不符合此相容契約的來源沿用轉碼路徑；probe failure 保留 typed failure，不作為來源損壞或換 encoder 的理由。
 - FFmpeg 在最終 mux 前以獨立的封面命令把實際輸入內容標準化為單幀 JPEG，再於唯一一次影音 mux 寫入 `attached_pic`；不得按下載副檔名猜測 codec，也不得為封面二次複製或重寫完整 MP4。中間 JPEG 必須在 mux operation 返回前清理，轉換失敗以 `download.cover.convert` 與影音 mux 失敗分流；本地成品的 seekability 以中段／片尾解碼驗證，不以 `+faststart` 搬移 `moov` 作為契約。
 - 只有 finalize 成功提交 Domain `Completed` 後，既有 file service 才能清理該任務的精確來源與 sidecars。
+- 完成交易在同一 SQLite store 將 task 的 staging identity 移交至 `download_staging_cleanup`，清理成功並確認後才移除這份責任；它不列出活躍檔案，也不與活躍 task 同時持有同一份路徑權威。完成歷史刪除／清空不影響待清理責任。Bootstrap 在 runtime 啟動前重試這些精確私有目錄；清理或確認失敗保留責任，沿用 staging token、ownership marker、session lock 與禁止 redirected directory 的檢查，不猜測或掃描其他來源位置。
 - `FfmpegProcessRunner` 是 FFmpeg concurrency、timeout、cancellation 與 process tree 的唯一 owner。
 - 必須轉碼時，`FfmpegHardwareEncoderDetector` 以內嵌 PNG 的單幀編碼驗證硬體可用性，按既有候選順序選擇，並只快取已完成探測的可用／不可用結果；取消、程序無法啟動與逾時不快取。探測沿用同一 process runner 與 encoder arguments，不建立實體輸出。只有明確的 `EncoderUnavailable` 允許影音轉碼回退 CPU；輸入、輸出、權限、逾時、未知失敗與空產物都立即停止，保留來源。
 
