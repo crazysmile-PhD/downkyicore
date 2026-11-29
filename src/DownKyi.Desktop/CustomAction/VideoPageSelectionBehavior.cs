@@ -94,9 +94,30 @@ internal sealed class VideoPageSelectionBehavior : Behavior<DataGrid>
 
     private void OnPagePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (!_isSynchronizing && e.PropertyName == nameof(VideoPage.IsSelected))
+        var dataGrid = AssociatedObject;
+        if (_isSynchronizing || e.PropertyName != nameof(VideoPage.IsSelected)
+                             || sender is not VideoPage page || dataGrid == null)
         {
-            SynchronizeSelectedRows();
+            return;
+        }
+
+        _isSynchronizing = true;
+        try
+        {
+            if (page.IsSelected)
+            {
+                dataGrid.SelectedItems.Add(page);
+            }
+            else
+            {
+                dataGrid.SelectedItems.Remove(page);
+            }
+
+            SetCurrentValue(IsSelectAllProperty, _pages.Length > 0 && _pages.All(item => item.IsSelected));
+        }
+        finally
+        {
+            _isSynchronizing = false;
         }
     }
 
