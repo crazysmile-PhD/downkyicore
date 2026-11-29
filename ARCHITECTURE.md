@@ -92,6 +92,7 @@ FFmpeg 處理命令由共用 base arguments 停用無即時消費者的定期 st
 - 投稿分頁以 WBI `page.count` 為準；收藏的 `media_count` 不是 filtered count，只能依 `has_more` 擴展。返回時保留 query、頁碼與既有 media instances；只有被取消的未完成頁補載。
 - 可變 `PathIconData` geometry 必須由 factory 為各 ViewModel 建立獨立 instance，避免主題更新污染其他頁面。
 - Toolbox 父頁以可見期 token 約束 BiliHelper 的手動反查；父頁離開、子標籤替換與釋放都會結束 lookup，遲到成功或失敗不得修改頁面。排隊中的初始子頁導航也必須核對原可見期。此 token 不控制轉碼、提取或下載等媒體工作的背景生命週期。
+- Delogo 的單幀預覽由頁面以獨立 token 繼承父頁可見期，選檔與抽幀共用該次預覽的取消；正式去水印及提取不繼承此 token。只有預覽就緒才一起發布匹配的路徑與原尺寸位圖，失敗／取消保留上份完整選擇。頁面擁有返回流及自建位圖的釋放，繪圖控制項只借用位圖；隱藏頁面不必重建已完成的預覽。
 
 ## Download invariant
 

@@ -36,28 +36,22 @@ internal class DelogoViewModel : ViewModelBase
     // 是否正在执行去水印任务
     private bool _isDelogo;
     private readonly IFilePickerService _filePickerService;
-    private readonly FfmpegProcessor _ffmpegProcessor;
+    private readonly Func<string, TimeSpan, CancellationToken, Task<MemoryStream>> _extractFrameAsync;
+    private readonly Func<string, string, int, int, int, int, Action<string>?, CancellationToken, Task<bool>> _delogoAsync;
     private readonly ILogger<DelogoViewModel> _logger;
     private readonly ToolboxOutputBuffer _output;
+    private CancellationToken _pageLifetime;
+    private CancellationTokenSource? _previewCancellation;
 
-    private IImage _source = null!;
+    private Bitmap? _source;
 
-
-    public IImage Source
-    {
-        get => _source;
-        set => SetProperty(ref _source, value);
-    }
+    public IImage? Source => _source;
 
     #region 页面属性申明
 
-    private string? _videoPath;
+    private string? _videoPath = string.Empty;
 
-    public string? VideoPath
-    {
-        get => _videoPath;
-        set => SetProperty(ref _videoPath, value);
-    }
+    public string? VideoPath => _videoPath;
 
     private int _logoWidth;
 
@@ -153,16 +147,26 @@ internal class DelogoViewModel : ViewModelBase
         IDesktopInteractionContext desktopInteractions,
         IFilePickerService filePickerService,
         FfmpegProcessor ffmpegProcessor,
+        ILogger<DelogoViewModel> logger)
+        : this(desktopInteractions, filePickerService,
+            (ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor))).ExtractVideoFrameAsync,
+            ffmpegProcessor.DelogoAsync, logger)
+    {
+    }
+
+    internal DelogoViewModel(
+        IDesktopInteractionContext desktopInteractions,
+        IFilePickerService filePickerService,
+        Func<string, TimeSpan, CancellationToken, Task<MemoryStream>> extractFrameAsync,
+        Func<string, string, int, int, int, int, Action<string>?, CancellationToken, Task<bool>> delogoAsync,
         ILogger<DelogoViewModel> logger) : base(desktopInteractions)
     {
         _filePickerService = filePickerService ?? throw new ArgumentNullException(nameof(filePickerService));
-        _ffmpegProcessor = ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor));
+        _extractFrameAsync = extractFrameAsync ?? throw new ArgumentNullException(nameof(extractFrameAsync));
+        _delogoAsync = delogoAsync ?? throw new ArgumentNullException(nameof(delogoAsync));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _output = new ToolboxOutputBuffer(value => Status = value, PropertyChangeAsync);
         #region 属性初始化
-
-        VideoPath = string.Empty;
-
 
         AvailableColors = new[]{
             new SolidColorBrush(Colors.Red),
@@ -183,7 +187,8 @@ internal class DelogoViewModel : ViewModelBase
     // 选择视频事件
     private DownKyiAsyncDelegateCommand? _selectVideoCommand;
 
-    public DownKyiAsyncDelegateCommand SelectVideoCommand => _selectVideoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteSelectVideoCommand, _logger);
+    public DownKyiAsyncDelegateCommand SelectVideoCommand => _selectVideoCommand ??= new DownKyiAsyncDelegateCommand(
+        ExecuteSelectVideoCommand, _logger, () => !IsDisposed);
 
     /// <summary>
     /// 选择视频事件
@@ -195,19 +200,61 @@ internal class DelogoViewModel : ViewModelBase
             Notifications.Show(DictionaryResource.GetString("TipWaitTaskFinished"));
             return;
         }
-        VideoPath = await _filePickerService.SelectVideoAsync().ConfigureAwait(true);
-        if (!string.IsNullOrEmpty(VideoPath))
+        var cancellationToken = ReplaceCancellationSource(ref _previewCancellation, _pageLifetime);
+        try
         {
+            var videoPath = await _filePickerService.SelectVideoAsync(cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(videoPath))
+            {
+                return;
+            }
+
+            using var stream = await _extractFrameAsync(
+                videoPath, TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            Bitmap? frame = null;
             try
             {
-                Source = new Bitmap(await _ffmpegProcessor
-                    .ExtractVideoFrameAsync(VideoPath, TimeSpan.FromSeconds(1)).ConfigureAwait(true));
+                frame = new Bitmap(stream);
+                cancellationToken.ThrowIfCancellationRequested();
+                ReplacePreview(videoPath, ref frame);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException
-                or InvalidOperationException or System.ComponentModel.Win32Exception)
+            finally
             {
-                _logger.LogErrorMessage("Delogo preview extraction failed.", e);
+                frame?.Dispose();
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                 or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _logger.LogErrorMessage("Delogo preview extraction failed.", e);
+        }
+        finally
+        {
+            ReleaseCancellationSource(ref _previewCancellation, cancellationToken);
+        }
+    }
+
+    private void ReplacePreview(string videoPath, ref Bitmap? frame)
+    {
+        var previous = _source;
+        _videoPath = videoPath;
+        _source = frame;
+        // The page owns the frame before bindings observe the new selection.
+        frame = null;
+        try
+        {
+            OnPropertyChanged(nameof(VideoPath));
+            OnPropertyChanged(nameof(Source));
+        }
+        finally
+        {
+            previous?.Dispose();
         }
     }
 
@@ -287,16 +334,18 @@ internal class DelogoViewModel : ViewModelBase
         var appendOutput = _output.BeginOperation();
 
         _isDelogo = true;
+        CancelAndDispose(ref _previewCancellation);
         try
         {
-            await _ffmpegProcessor.DelogoAsync(
+            await _delogoAsync(
                 VideoPath,
                 newFileName,
                 _logoX,
                 _logoY,
                 _logoWidth,
                 _logoHeight,
-                appendOutput).ConfigureAwait(true);
+                appendOutput,
+                CancellationToken.None).ConfigureAwait(true);
         }
         finally
         {
@@ -349,4 +398,33 @@ internal class DelogoViewModel : ViewModelBase
     }
 
     #endregion
+
+    public override void OnNavigatedTo(AppNavigationContext navigationContext)
+    {
+        base.OnNavigatedTo(navigationContext);
+        CancelAndDispose(ref _previewCancellation);
+        _pageLifetime = navigationContext.Parameters.GetValue<CancellationToken>("lifetime");
+    }
+
+    public override void OnNavigatedFrom(AppNavigationContext navigationContext)
+    {
+        CancelAndDispose(ref _previewCancellation);
+        base.OnNavigatedFrom(navigationContext);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            CancelAndDispose(ref _previewCancellation);
+            Bitmap? empty = null;
+            ReplacePreview(string.Empty, ref empty);
+        }
+    }
 }
