@@ -3,7 +3,6 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Users.Models;
 
-// https://api.bilibili.com/x/relation/tags
 public class FollowingGroupOrigin : BaseModel
 {
     [JsonProperty("data")] public IReadOnlyList<FollowingGroup>? Data { get; set; }

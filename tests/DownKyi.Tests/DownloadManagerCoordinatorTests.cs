@@ -448,7 +448,6 @@ public sealed class DownloadManagerCoordinatorTests
         await context.Coordinator.LoadDownloadedHistoryAsync();
         Assert.Equal(records.Take(100).Select(record => record.Id), context.State.Downloaded.Select(item => item.HistoryRecord.Id));
         Assert.Equal("100+", context.State.DownloadedCountDisplay);
-        // Duplicate detection can query a CID whose record has never been loaded into the UI.
         Assert.Equal(records[^1].Id, Assert.Single(await context.Store.GetHistoryByCidAsync(
             records[^1].Cid, TestContext.Current.CancellationToken)).Id);
         await context.Coordinator.LoadMoreDownloadedHistoryAsync();

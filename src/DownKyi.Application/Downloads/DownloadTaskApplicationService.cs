@@ -10,7 +10,6 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
     private readonly IDownloadTaskStore _store;
     private readonly IDownloadHistoryService _history;
     private readonly IClock _clock;
-    // Serialize durable mutations without retaining a lock for each historical ID.
     private readonly SemaphoreSlim _mutationGate = new(1, 1);
     private bool _disposed;
 

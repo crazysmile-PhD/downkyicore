@@ -23,8 +23,6 @@ public sealed class DownloadTransferSessionTests
             request.NetworkReadStateChanged!(true);
             try
             {
-                // Retained-range verification performs reads before publishing
-                // any newly committed progress; keep it alive for many windows.
                 await finish.Task.WaitAsync(request.CancellationToken).ConfigureAwait(false);
                 return DownloadTransferResult.Succeeded();
             }

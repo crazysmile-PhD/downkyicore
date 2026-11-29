@@ -7,12 +7,6 @@ namespace DownKyi.Core.BiliApi.Cheese;
 
 public static class CheeseInfo
 {
-    /// <summary>
-    /// 获取课程基本信息
-    /// </summary>
-    /// <param name="seasonId"></param>
-    /// <param name="episodeId"></param>
-    /// <returns></returns>
     public static async Task<CheeseView?> CheeseViewInfoAsync(
         this IBilibiliApiClient client,
         long seasonId = -1,

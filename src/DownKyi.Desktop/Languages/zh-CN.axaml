@@ -1,17 +1,14 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
-    <!--  App  -->
     <system:String x:Key="AppName">哔哩下载姬</system:String>
     <system:String x:Key="Unknown">未知</system:String>
     <system:String x:Key="InterfaceLanguage">界面语言</system:String>
     <system:String x:Key="RestartToApplyLanguage">语言设置已保存，请重新启动程序以应用。</system:String>
     <system:String x:Key="LanguageRestartHint">重新启动程序后会应用所选语言。</system:String>
 
-    <!--  系统  -->
     <system:String x:Key="Close">关闭</system:String>
 
-    <!--  Index  -->
     <system:String x:Key="IndexPosterInputHint">粘贴 B 站链接或 BV / av 号</system:String>
     <system:String x:Key="IndexParse">解析</system:String>
     <system:String x:Key="IndexCategory">视频下载工具</system:String>
@@ -26,7 +23,6 @@
     <system:String x:Key="UserSpaceLoadFailed">无法加载此栏目，请检查网络后重试。</system:String>
     <system:String x:Key="UserSpaceRetry">重试</system:String>
 
-    <!--  Login  -->
     <system:String x:Key="LoginStudioHeadline" xml:space="preserve">登录&#x000A;你的空间</system:String>
     <system:String x:Key="LoginScannedConfirmation">已扫码，请在手机上确认</system:String>
     <system:String x:Key="MigrationHeading">数据迁移</system:String>
@@ -43,7 +39,6 @@
     <system:String x:Key="BrowserCookieWatermark">粘贴浏览器 Cookie header</system:String>
     <system:String x:Key="BrowserCookieInvalid">没有找到有效的浏览器 Cookie</system:String>
 
-    <!--  MySpace  -->
     <system:String x:Key="PersonalLibrary">我的内容</system:String>
     <system:String x:Key="PersonalSpaceHeadline">我的空间</system:String>
     <system:String x:Key="PersonalCoinBalance">硬币</system:String>
@@ -66,7 +61,6 @@
     <system:String x:Key="Normal">正常</system:String>
     <system:String x:Key="Ban">封停</system:String>
     
-    <!--  UserSpace  -->
     <system:String x:Key="UserSpace">个人空间</system:String>
     <system:String x:Key="Followed">已关注</system:String>
     <system:String x:Key="NotFollowed">未关注</system:String>
@@ -82,33 +76,27 @@
     <system:String x:Key="SeasonsSeries">合集和列表</system:String>
     <system:String x:Key="UserSpaceWait">请稍等，马上就好~</system:String>
     
-    <!--  PublicFavorites  -->
     <system:String x:Key="PublicFavorites">收藏夹</system:String>
     <system:String x:Key="FavoritesMediaCount">个内容</system:String>
     
-    <!--  MyFavorites  -->
     <system:String x:Key="FavoritesPlayNumber">播放：</system:String>
     <system:String x:Key="FavoritesFavoriteNumber">收藏：</system:String>
     <system:String x:Key="FavoritesUpName">UP主：</system:String>
     <system:String x:Key="FavoritesCreateTime">投稿：</system:String>
     <system:String x:Key="FavoritesFavTime">收藏于：</system:String>
     
-    <!--  MyBangumiFollow  -->
     <system:String x:Key="MyBangumiFollow">我的订阅</system:String>
     <system:String x:Key="FollowAnime">追番</system:String>
     <system:String x:Key="FollowMovie">追剧</system:String>
     <system:String x:Key="BangumiNotWatched">尚未观看</system:String>
     
-    <!--  MyHistory  -->
     <system:String x:Key="MyHistory">历史记录</system:String>
     <system:String x:Key="HistoryFinished">已看完</system:String>
     <system:String x:Key="HistoryStarted">刚开始</system:String>
     <system:String x:Key="HistoryWatch">看到</system:String>
     
-    <!--  MyToView  -->
     <system:String x:Key="MyToView">稍后再看</system:String>
     
-    <!--  Publication  -->
     <system:String x:Key="DownloadSelectedPublication">下载选中项</system:String>
     <system:String x:Key="DownloadAllPublication">下载全部</system:String>
     <system:String x:Key="PreparingDownloads">正在准备下载</system:String>
@@ -119,7 +107,6 @@
     <system:String x:Key="PreparingCollectionDownloads">已找到 {0} 个视频，正在准备下载</system:String>
     <system:String x:Key="PreparingCollectionDownloadItems">正在准备下载项目 {0}/{1}</system:String>
     
-    <!--  Friend  -->
     <system:String x:Key="Friend">好友</system:String>
     <system:String x:Key="FriendFollowing">关注</system:String>
     <system:String x:Key="FriendFollower">粉丝</system:String>
@@ -129,7 +116,6 @@
     
     <system:String x:Key="VideoDetailHeading">视频解析</system:String>
     <system:String x:Key="DownloadOptionsHeading">下载选项</system:String>
-    <!--  VideoDetail  -->
     <system:String x:Key="CopyCoverUrl">复制封面URL</system:String>
     <system:String x:Key="Play">播放</system:String>
     <system:String x:Key="Danmaku">弹幕</system:String>
@@ -178,7 +164,6 @@
     <system:String x:Key="TipAddDownloadingFinishedWithSkipped">成功添加了 {0} 项，跳过了 {1} 个不可用项目。</system:String>
     <system:String x:Key="TipAddDownloadingSkipped">跳过了 {1} 个不可用项目，没有添加下载项。</system:String>
     
-    <!--  DownloadManager  -->
     <system:String x:Key="DownloadTaskColumn">视频与规格</system:String>
     <system:String x:Key="DownloadTransferColumn">进度 / 传输</system:String>
     <system:String x:Key="DownloadCompletedColumn">完成时间</system:String>
@@ -249,7 +234,6 @@
     <system:String x:Key="OpenFolder">打开文件夹</system:String>
     <system:String x:Key="OpenVideo">播放</system:String>
     
-    <!--  Settings  -->
     <system:String x:Key="PressEnterToApplySettingTip">按回车键应用设置</system:String>
     <system:String x:Key="Basic">基本</system:String>
     <system:String x:Key="Theme">主题</system:String>
@@ -380,7 +364,6 @@
     <system:String x:Key="Disclaimer5">5. 任何涉及商业盈利目的均不得使用，否则产生的一切后果将由您自己承担。</system:String>
     <system:String x:Key="Disclaimer6">6. 因使用本软件产生的版权问题，软件作者概不负责。</system:String>
     
-    <!--  Toolbox  -->
     <system:String x:Key="BiliHelper">B站助手</system:String>
     <system:String x:Key="AvidAndBvidConversion">AV和BV互转</system:String>
     <system:String x:Key="AvidAndBvidConversionTip">AV号形如&quot;av123&quot;，BV号形如&quot;BVxxx&quot;。</system:String>
@@ -408,7 +391,6 @@
     <system:String x:Key="ExtractAudio">提取音频</system:String>
     <system:String x:Key="ExtractVideo">提取视频</system:String>
     
-    <!--  Dialog  -->
     <system:String x:Key="Info">信息</system:String>
     <system:String x:Key="Warning">警告</system:String>
     <system:String x:Key="Error">错误</system:String>
@@ -448,7 +430,6 @@
     <system:String x:Key="DownloadOutputCollision">无法保留下载输出路径，请选择其他下载文件夹后重试。</system:String>
     
     
-    <!--  DownloadSetterDialog  -->
     <system:String x:Key="DownloadSetter">下载设置</system:String>
     <system:String x:Key="Location">位置：</system:String>
     <system:String x:Key="Browse">浏览</system:String>
@@ -533,12 +514,10 @@
     <system:String x:Key="SkipQualityBatch">跳过这 {0} 个视频</system:String>
     
     
-    <!-- CustomControl -->
     <system:String x:Key="Page">页</system:String>
     <system:String x:Key="JumpTo">跳至</system:String>
     <system:String x:Key="EmptyStateTitle">暂无内容</system:String>
     <system:String x:Key="EmptyStateDescription">这里还没有可显示的内容。</system:String>
-    <!-- Localized desktop messages -->
     <system:String x:Key="MigrationCancelConfirmation">确定要取消数据迁移吗？已完成写入的数据会保留；剩余迁移可在下次启动时重新尝试。</system:String>
     <system:String x:Key="MigrationCancel">取消迁移</system:String>
     <system:String x:Key="MigrationContinue">继续迁移</system:String>
@@ -578,7 +557,6 @@
     <system:String x:Key="SettingsSectionCaption">系统 / 偏好设置</system:String>
     <system:String x:Key="UnavailableMediaTitle">已失效视频</system:String>
 
-    <!-- Download queue organization -->
     <system:String x:Key="DownloadCollapseGroup">收起此组</system:String>
     <system:String x:Key="DownloadExpandGroup">展开此组</system:String>
     <system:String x:Key="DownloadGroupSummary">{0} 项 · 下载中 {1} · 暂停 {2} · 失败 {3}</system:String>

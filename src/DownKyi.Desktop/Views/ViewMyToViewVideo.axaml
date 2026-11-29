@@ -27,7 +27,6 @@
                             <Grid Name="nameMediaPanel" Height="100" Margin="8" ColumnDefinitions="160,*">
                                 <Border Name="nameCover" Grid.Column="0" Width="160" Height="100" HorizontalAlignment="Center" CornerRadius="0">
                                     <Border.Background>
-                                        <!--  长宽比：1.6  -->
                                         <ImageBrush
                                             asyncImageLoader:ImageBrushLoader.Source="{Binding Cover}"
                                             asyncImageLoader:ImageBrushLoader.Width="160"
@@ -227,7 +226,6 @@
                     Theme="{StaticResource PersonalActionButton}" />
             </Grid>
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             Grid.Row="2"
             HorizontalAlignment="Center"
@@ -237,7 +235,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="2" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

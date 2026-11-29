@@ -20,10 +20,6 @@ internal readonly record struct DownloadBandwidthLimits(
     }
 }
 
-/// <summary>
-/// Owns the global token bucket and creates one additional bucket per media transfer.
-/// All range workers for a transfer must share the same lease.
-/// </summary>
 internal sealed class DownloadBandwidthLimiter
 {
     private const double BucketDurationSeconds = 0.1;

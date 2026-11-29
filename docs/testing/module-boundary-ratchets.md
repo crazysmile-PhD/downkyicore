@@ -1,6 +1,6 @@
 # Module Boundary Ratchets
 
-`ModuleBoundaryBaselineTests` 不是 suppression。它把 2026-07-22 已確認的邊界與命名債務設為最大集合：
+`ModuleBoundaryBaselineTests` 允許已登記的存量邊界與命名項目，拒絕超出基線的新項目：
 
 - 現有 violation 被刪除：pass。
 - 新增 violation：fail。

@@ -170,7 +170,6 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             ? new[] { pageCover, mainCover }
             : new[] { mainCover, pageCover };
 
-        // Finish already-created outputs from older tasks without creating another image.
         var existing = candidates.Where(candidate =>
             context.HasPublished(candidate.Key)
             || context.StagingDirectory != null

@@ -150,16 +150,11 @@ internal class DanmakuViewModel : ViewModelBase
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         #region 属性初始化
 
-        // 弹幕字体
         Fonts = FontManager.Current.SystemFonts.Select(x => x.Name).ToList();
 
         #endregion
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
@@ -168,16 +163,13 @@ internal class DanmakuViewModel : ViewModelBase
 
         OutputFormat = _settingsStore.Current.Danmaku.OutputFormat;
 
-        // 屏蔽顶部弹幕
         var danmaku = _settingsStore.Current.Danmaku;
         var danmakuTopFilter = danmaku.TopFilter;
         TopFilter = danmakuTopFilter == AllowStatus.Yes;
 
-        // 屏蔽底部弹幕
         var danmakuBottomFilter = danmaku.BottomFilter;
         BottomFilter = danmakuBottomFilter == AllowStatus.Yes;
 
-        // 屏蔽滚动弹幕
         var danmakuScrollFilter = danmaku.ScrollFilter;
         ScrollFilter = danmakuScrollFilter == AllowStatus.Yes;
 
@@ -185,27 +177,20 @@ internal class DanmakuViewModel : ViewModelBase
         BlockedKeywordsText = string.Join(Environment.NewLine, danmaku.BlockedKeywords);
         BlockedSenderUidsText = string.Join(Environment.NewLine, danmaku.BlockedSenderUids);
 
-        // 分辨率-宽
         ScreenWidth = danmaku.ScreenWidth;
 
-        // 分辨率-高
         ScreenHeight = danmaku.ScreenHeight;
 
-        // 弹幕字体
         var danmakuFont = danmaku.FontName;
         if (danmakuFont != null && Fonts.Contains(danmakuFont))
         {
-            // 只有系统中存在当前设置的字体，才能显示
             SelectedFont = danmakuFont;
         }
 
-        // 弹幕字体大小
         FontSize = danmaku.FontSize;
 
-        // 弹幕限制行数
         LineCount = danmaku.LineCount;
 
-        // 弹幕布局算法
         var layoutAlgorithm = danmaku.LayoutAlgorithm;
         SetLayoutAlgorithm(layoutAlgorithm);
 
@@ -234,14 +219,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(OutputFormat == outputFormat);
     }
 
-    // 屏蔽顶部弹幕事件
     private RelayCommand? _topFilterCommand;
 
     public RelayCommand TopFilterCommand => _topFilterCommand ??= new RelayCommand(ExecuteTopFilterCommand);
 
-    /// <summary>
-    /// 屏蔽顶部弹幕事件
-    /// </summary>
     private void ExecuteTopFilterCommand()
     {
         var isTopFilter = TopFilter ? AllowStatus.Yes : AllowStatus.No;
@@ -250,14 +231,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 屏蔽底部弹幕事件
     private RelayCommand? _bottomFilterCommand;
 
     public RelayCommand BottomFilterCommand => _bottomFilterCommand ??= new RelayCommand(ExecuteBottomFilterCommand);
 
-    /// <summary>
-    /// 屏蔽底部弹幕事件
-    /// </summary>
     private void ExecuteBottomFilterCommand()
     {
         var isBottomFilter = BottomFilter ? AllowStatus.Yes : AllowStatus.No;
@@ -266,14 +243,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 屏蔽滚动弹幕事件
     private RelayCommand? _scrollFilterCommand;
 
     public RelayCommand ScrollFilterCommand => _scrollFilterCommand ??= new RelayCommand(ExecuteScrollFilterCommand);
 
-    /// <summary>
-    /// 屏蔽滚动弹幕事件
-    /// </summary>
     private void ExecuteScrollFilterCommand()
     {
         var isScrollFilter = ScrollFilter ? AllowStatus.Yes : AllowStatus.No;
@@ -316,15 +289,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(true);
     }
 
-    // 设置分辨率-宽事件
     private RelayCommand<string>? _screenWidthCommand;
 
     public RelayCommand<string> ScreenWidthCommand => _screenWidthCommand ??= RequiredParameterCommand.Create<string>(ExecuteScreenWidthCommand);
 
-    /// <summary>
-    /// 设置分辨率-宽事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteScreenWidthCommand(string parameter)
     {
         var requested = ParseNumericSetting(parameter);
@@ -335,15 +303,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 设置分辨率-高事件
     private RelayCommand<string>? _screenHeightCommand;
 
     public RelayCommand<string> ScreenHeightCommand => _screenHeightCommand ??= RequiredParameterCommand.Create<string>(ExecuteScreenHeightCommand);
 
-    /// <summary>
-    /// 设置分辨率-高事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteScreenHeightCommand(string parameter)
     {
         var requested = ParseNumericSetting(parameter);
@@ -354,30 +317,20 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 弹幕字体选择事件
     private RelayCommand<string>? _fontSelectCommand;
 
     public RelayCommand<string> FontSelectCommand => _fontSelectCommand ??= RequiredParameterCommand.Create<string>(ExecuteFontSelectCommand);
 
-    /// <summary>
-    /// 弹幕字体选择事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteFontSelectCommand(string parameter)
     {
         var isSucceed = UpdateDanmaku(settings => settings with { FontName = parameter }).FontName == parameter;
         PublishTip(isSucceed);
     }
 
-    // 弹幕字体大小事件
     private RelayCommand<string>? _fontSizeCommand;
 
     public RelayCommand<string> FontSizeCommand => _fontSizeCommand ??= RequiredParameterCommand.Create<string>(ExecuteFontSizeCommand);
 
-    /// <summary>
-    /// 弹幕字体大小事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteFontSizeCommand(string parameter)
     {
         var requested = ParseNumericSetting(parameter);
@@ -388,15 +341,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 弹幕限制行数事件
     private RelayCommand<string>? _lineCountCommand;
 
     public RelayCommand<string> LineCountCommand => _lineCountCommand ??= RequiredParameterCommand.Create<string>(ExecuteLineCountCommand);
 
-    /// <summary>
-    /// 弹幕限制行数事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteLineCountCommand(string parameter)
     {
         var requested = ParseNumericSetting(parameter);
@@ -407,15 +355,10 @@ internal class DanmakuViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 弹幕布局算法事件
     private RelayCommand<string>? _layoutAlgorithmCommand;
 
     public RelayCommand<string> LayoutAlgorithmCommand => _layoutAlgorithmCommand ??= RequiredParameterCommand.Create<string>(ExecuteLayoutAlgorithmCommand);
 
-    /// <summary>
-    /// 弹幕布局算法事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteLayoutAlgorithmCommand(string parameter)
     {
         var layoutAlgorithm = parameter switch
@@ -484,10 +427,6 @@ internal class DanmakuViewModel : ViewModelBase
         return text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None);
     }
 
-    /// <summary>
-    /// 设置弹幕同步算法
-    /// </summary>
-    /// <param name="layoutAlgorithm"></param>
     private void SetLayoutAlgorithm(DanmakuLayoutAlgorithm layoutAlgorithm)
     {
         switch (layoutAlgorithm)
@@ -509,10 +448,6 @@ internal class DanmakuViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 发送需要显示的tip
-    /// </summary>
-    /// <param name="isSucceed"></param>
     private void PublishTip(bool isSucceed)
     {
         if (_isOnNavigatedTo)

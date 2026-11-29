@@ -63,7 +63,7 @@ public sealed class BuiltinRangeSchedulingPolicyTests
     {
         var clock = new TestClock();
         var policy = new BuiltinRangeSchedulingPolicy(clock);
-        policy.InitializeBudget(40 * MiB); // One bootstrap range: 20 MiB.
+        policy.InitializeBudget(40 * MiB);
         var sample = Sample(12 * MiB, 0);
         var first = Assert.IsType<BuiltinRangeHedge>(policy.TryReserve([sample], limited: false));
         Assert.Equal(12 * MiB, first.ReservedBytes);
@@ -71,7 +71,7 @@ public sealed class BuiltinRangeSchedulingPolicyTests
         first.Started = true;
         first.RecordBytes(8 * (int)MiB);
         policy.Complete(first, won: true);
-        policy.InitializeBudget(400 * MiB); // A different source cannot refill it.
+        policy.InitializeBudget(400 * MiB);
         clock.Advance(Warmup);
         var second = Assert.IsType<BuiltinRangeHedge>(policy.TryReserve([sample], limited: false));
         second.Started = true;

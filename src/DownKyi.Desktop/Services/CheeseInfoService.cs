@@ -71,10 +71,6 @@ internal class CheeseInfoService : IInfoService
             : new CheeseInfoService(cheeseView, settingsStore, client);
     }
 
-    /// <summary>
-    /// 获取视频剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoPage> GetVideoPages(System.Threading.CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -115,7 +111,6 @@ internal class CheeseInfoService : IInfoService
                 Duration = VideoPageDuration.FromSeconds(episode.Duration)
             };
 
-            // UP主信息
             if (_cheeseView.UpInfo != null)
             {
                 page.Owner = new VideoOwner
@@ -135,8 +130,7 @@ internal class CheeseInfoService : IInfoService
                 };
             }
 
-            // 视频发布时间
-            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local); // 当地时区
+            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local);
             var dateTime = startTime.AddSeconds(episode.ReleaseDate);
             page.PublishTime = dateTime.ToString(timeFormat, CultureInfo.CurrentCulture);
             page.OriginalPublishTime = dateTime;
@@ -146,10 +140,6 @@ internal class CheeseInfoService : IInfoService
         return pages;
     }
 
-    /// <summary>
-    /// 获取视频章节与剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoSection>? GetVideoSections(bool noUgc = false, System.Threading.CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -172,10 +162,6 @@ internal class CheeseInfoService : IInfoService
             cancellationToken: cancellationToken);
     }
 
-    /// <summary>
-    /// 获取视频信息
-    /// </summary>
-    /// <returns></returns>
     public VideoInfoView? GetVideoView(System.Threading.CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -184,12 +170,8 @@ internal class CheeseInfoService : IInfoService
             return null;
         }
 
-        // 查询、保存封面
-        // 将SeasonId保存到avid字段中
-        // 每集封面的cid保存到cid字段，EpisodeId保存到bvid字段中
         var coverUrl = _cheeseView.Cover;
 
-        // 获取用户头像
         string upName;
         if (_cheeseView.UpInfo != null)
         {

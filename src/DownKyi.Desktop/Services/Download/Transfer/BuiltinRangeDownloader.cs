@@ -16,11 +16,8 @@ using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// Downloads one resolved address with bounded parallel HTTP range workers. The range
-/// segmentation, worker queue, resumable per-range state and read-stall watchdog are adapted
-/// from BBDown's MIT-licensed download pipeline. See THIRD-PARTY-NOTICES.md.
-/// </summary>
+// Adapted from BBDown's MIT-licensed range download pipeline.
+// See THIRD-PARTY-NOTICES.md.
 internal sealed class BuiltinRangeDownloader : IDisposable
 {
     internal const long DefaultSegmentSize = 20L * 1024 * 1024;
@@ -743,7 +740,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Workers own the cancellation/failure result; this observer joins them.
             _logger.LogDebugMessage("Range observer acknowledged worker cancellation.");
         }
         catch
@@ -761,8 +757,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         Action<int> reportBytes,
         CancellationToken cancellationToken)
     {
-        // A single unvalidated representation cannot safely race independent ranges.
-        // Bound speculative memory and duplicate traffic to one range per transfer.
         if (!supportsRanges || !state.ResourceIdentity.HasContinuityValidator ||
             chunk.End - chunk.Start + 1 > DefaultSegmentSize)
         {
@@ -794,7 +788,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             try
             {
                 await lifetime.CancelAsync().ConfigureAwait(false);
-                // No old writer or reservation survives this worker.
                 await ObserveRevokedWorkerAsync(primary, lifetime.Token).ConfigureAwait(false);
             }
             finally
@@ -839,8 +832,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 }
                 catch (Exception exception) when (exception is HttpRequestException or HttpIOException or TimeoutException)
                 {
-                    // Only a successful, validated completion wins. A transport
-                    // failure must not cancel a still viable backup range.
                     _logger.LogDebugMessage($"Primary range failed during speculation; failure={exception.GetType().Name}.");
                 }
             }
@@ -857,7 +848,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                     throw;
                 }
 
-                // A speculative transport failure does not revoke a usable primary.
                 _logger.LogDebugMessage($"Speculative range failed; failure={exception.GetType().Name}.");
                 await primary.ConfigureAwait(false);
                 return false;
@@ -865,8 +855,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             await primaryLifetime.CancelAsync().ConfigureAwait(false);
             await ObserveRevokedWorkerAsync(primary, primaryLifetime.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            // There is now exactly one writer. Count only newly committed bytes,
-            // never the duplicated network traffic from the speculative request.
             await RandomAccess.WriteAsync(storage.SafeFileHandle, bytes, candidateStart,
                 cancellationToken).ConfigureAwait(false);
             var committed = checked((int)(chunk.End - chunk.Start + 1 - chunk.Position));
@@ -921,12 +909,10 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         }
         catch (OperationCanceledException) when (revoked.IsCancellationRequested)
         {
-            // Acknowledgement of the lease revocation, not a transfer failure.
             _logger.LogDebugMessage("Revoked range worker acknowledged cancellation.");
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TimeoutException)
         {
-            // Keep resource mismatches fatal even when the other attempt won.
             if (exception is BuiltinResumeRejectedException)
             {
                 throw;

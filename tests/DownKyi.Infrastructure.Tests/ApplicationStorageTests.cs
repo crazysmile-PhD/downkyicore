@@ -41,7 +41,6 @@ public sealed class ApplicationStorageTests
     [Fact]
     public void MigratedStoragePreservesTheConfiguredDataLayout()
     {
-        // The assembly fixture supplies a private root before storage is initialized.
         var configuredRoot = Environment.GetEnvironmentVariable("DOWNKYI_DATA_DIR");
         Assert.False(string.IsNullOrWhiteSpace(configuredRoot));
         var root = Path.GetFullPath(configuredRoot);

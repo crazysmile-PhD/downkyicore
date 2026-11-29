@@ -7,14 +7,7 @@ public class BangumiUpInfo : BaseModel
 {
     [JsonProperty("avatar")] public string Avatar { get; set; } = string.Empty;
 
-    // follower
-    // is_follow
     [JsonProperty("mid")] public long Mid { get; set; }
 
-    // pendant
-    // theme_type
     [JsonProperty("uname")] public string Name { get; set; } = string.Empty;
-    // verify_type
-    // vip_status
-    // vip_type
 }

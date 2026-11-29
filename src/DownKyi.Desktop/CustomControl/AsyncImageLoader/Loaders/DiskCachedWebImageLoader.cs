@@ -19,7 +19,6 @@ internal class DiskCachedWebImageLoader : BaseWebImageLoader
         _cacheFolder = cacheFolder;
     }
 
-    /// <inheritdoc />
     protected override Bitmap? LoadFromGlobalCache(string url, PixelSize? decodeSize)
     {
         var path = Path.Combine(_cacheFolder, CreateCacheKey(url));
@@ -32,8 +31,6 @@ internal class DiskCachedWebImageLoader : BaseWebImageLoader
         }
         catch (ArgumentException)
         {
-            // Encoded cache bytes are disposable; an incomplete older write must not
-            // prevent the authoritative HTTP source from being loaded again.
             File.Delete(path);
             return null;
         }
@@ -56,7 +53,6 @@ internal class DiskCachedWebImageLoader : BaseWebImageLoader
             }
             catch (IOException) when (File.Exists(path))
             {
-                // Another writer already published a complete image for this key.
                 return;
             }
         }

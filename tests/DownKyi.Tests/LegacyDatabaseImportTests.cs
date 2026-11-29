@@ -314,8 +314,6 @@ public sealed class LegacyDatabaseImportTests : IDisposable
                 command.Parameters.Clear();
                 command.ExecuteNonQuery();
             }
-            // Copy an idle, committed WAL fixture before closing its writer (which
-            // would checkpoint it). The import then runs without a live writer.
             var path = Path.Combine(_directory, "Download.db");
             foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
@@ -325,8 +323,6 @@ public sealed class LegacyDatabaseImportTests : IDisposable
         }
     }
 
-    // Minimal NRBF ClassWithMembersAndTypes records keep the fixture portable
-    // without enabling BinaryFormatter. Member types follow the legacy DTOs.
     private static byte[] EncodeRecord(Type type, (string Name, object? Value)[] members)
     {
         using var stream = new MemoryStream();

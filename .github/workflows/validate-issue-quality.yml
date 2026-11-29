@@ -28,18 +28,6 @@ jobs:
               return;
             }
 
-            /*
-             * IMPORTANT:
-             *
-             * Do NOT classify bug type from "[Bug]" in the title.
-             *
-             * Both user-facing bugs and engineering/internal bugs may
-             * legitimately use the same [Bug] prefix.
-             *
-             * Classification comes from:
-             *   1. explicit subtype label, or
-             *   2. unique Issue Form section headings.
-             */
 
             const isEngineeringBug =
               lowerLabels.includes("engineering-bug") ||
@@ -189,9 +177,6 @@ jobs:
                   ? appDiagnosticSections
                   : userBugSections;
 
-            /*
-             * Ensure classification labels exist.
-             */
             await ensureLabel(
               "user-bug",
               "1d76db",
@@ -216,9 +201,6 @@ jobs:
               await addLabelIfMissing("user-bug");
             }
 
-            /*
-             * Validate only fields belonging to the selected subtype.
-             */
             const problems = [];
 
             for (const section of requiredSections) {
@@ -257,9 +239,6 @@ jobs:
             const hadMissingInfo =
               lowerLabels.includes("missing-info");
 
-            /*
-             * PASS
-             */
             if (problems.length === 0) {
               core.info(
                 `${issueKind} passed validation.`
@@ -274,11 +253,6 @@ jobs:
                 }).catch(() => {});
               }
 
-              /*
-               * If this issue was automatically closed because information
-               * was missing, editing it into a valid report automatically
-               * reopens it.
-               */
               if (
                 issue.state === "closed" &&
                 hadMissingInfo
@@ -304,9 +278,6 @@ jobs:
               return;
             }
 
-            /*
-             * FAIL
-             */
             if (!hadMissingInfo) {
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
@@ -370,12 +341,6 @@ jobs:
               });
             }
 
-            /*
-             * Only auto-close on initial creation or an explicit reopen.
-             *
-             * Editing an already-closed issue that remains incomplete does
-             * not repeatedly close it.
-             */
             const shouldCloseIssue =
               context.payload.action === "opened" ||
               context.payload.action === "reopened";

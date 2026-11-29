@@ -312,7 +312,6 @@
                             <StackPanel Spacing="4">
                                 <ScrollViewer x:Name="SubtitleTrackScrollViewer" MaxHeight="144" VerticalScrollBarVisibility="Auto">
                                     <ScrollViewer.Styles>
-                                        <!-- Keep the subtitle scrollbar as a thin line even while Avalonia considers it expanded. -->
                                         <Style Selector="ScrollBar:vertical[IsExpanded=true] /template/ Grid#Root">
                                             <Setter Property="Background" Value="Transparent" />
                                         </Style>

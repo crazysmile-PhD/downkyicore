@@ -15,7 +15,6 @@ internal static class DesktopInteractionComposition
         services.AddSingleton<IUserNotificationService, DesktopNotificationService>();
         services.AddSingleton<IDesktopInteractionContext, DesktopInteractionContext>();
 
-        // The local factories own identity-to-type mappings; registration follows them.
         foreach (var route in Enum.GetValues<AppRoute>())
         {
             services.AddTransient(NavigationViewModelFactory.GetViewModelType(route));

@@ -50,11 +50,9 @@ internal sealed partial class SensitiveDataRedactor : ISensitiveDataRedactor
         return $"{match.Groups[1].Value}{quote}[redacted]{quote}";
     }
 
-    // Keep the server and endpoint; remove credentials and all query/fragment values.
     [GeneratedRegex("(?i)(?:\\b[a-z][a-z0-9+.-]*:)?//[^\\s\"'<>]+")]
     private static partial Regex UrlRegex();
 
-    // A header can contain several credentials; suppress the whole value.
     [GeneratedRegex("(?i)\\b(authorization|proxy-authorization|cookie|set-cookie)[\"']?\\s*[:=]\\s*[^\\r\\n]+")]
     private static partial Regex CredentialHeaderRegex();
 

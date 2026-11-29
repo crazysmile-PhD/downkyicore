@@ -27,10 +27,8 @@ internal class FollowingViewModel : ViewModelBase
     private readonly ISettingsStore _settingsStore;
     private CancellationTokenSource? _loadCancellation;
 
-    // mid
     private long _mid = -1;
 
-    // 每页数量，暂时在此写死，以后在设置中增加选项
     private const int NumberInPage = 20;
 
     #region 页面属性申明
@@ -153,7 +151,6 @@ internal class FollowingViewModel : ViewModelBase
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         #region 属性初始化
 
-        // 初始化loading gif
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
@@ -170,15 +167,10 @@ internal class FollowingViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 左侧tab点击事件
     private RelayCommand<object>? _leftTabHeadersCommand;
 
     public RelayCommand<object> LeftTabHeadersCommand => _leftTabHeadersCommand ??= RequiredParameterCommand.Create<object>(ExecuteLeftTabHeadersCommand, CanExecuteLeftTabHeadersCommand);
 
-    /// <summary>
-    /// 左侧tab点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteLeftTabHeadersCommand(object parameter)
     {
         if (parameter is not TabHeader tabHeader)
@@ -186,18 +178,12 @@ internal class FollowingViewModel : ViewModelBase
             return;
         }
 
-        // 页面选择
         ReplacePager(new CustomPagerViewModel(
             1,
             (int)Math.Ceiling(double.Parse(tabHeader.SubTitle, CultureInfo.CurrentCulture) / NumberInPage)));
         Pager.Current = 1;
     }
 
-    /// <summary>
-    /// 左侧tab点击事件是否允许执行
-    /// </summary>
-    /// <param name="parameter"></param>
-    /// <returns></returns>
     private bool CanExecuteLeftTabHeadersCommand(object parameter)
     {
         return IsEnabled;
@@ -205,9 +191,6 @@ internal class FollowingViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 初始化页面数据
-    /// </summary>
     private void InitView()
     {
         IsEnabled = true;
@@ -223,9 +206,6 @@ internal class FollowingViewModel : ViewModelBase
         SelectTabId = -1;
     }
 
-    /// <summary>
-    /// 初始化左侧列表
-    /// </summary>
     private async Task InitializeAsync()
     {
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
@@ -294,8 +274,6 @@ internal class FollowingViewModel : ViewModelBase
     private async Task UpdateContentAsync(int current)
     {
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
-        // 是否正在获取数据
-        // 在所有的退出分支中都需要设为true
         IsEnabled = false;
 
         Contents.Clear();
@@ -394,16 +372,11 @@ internal class FollowingViewModel : ViewModelBase
         RunFireAndForget(UpdateContentAsync(((CustomPagerViewModel)sender!).ProposedCurrent), nameof(UpdateContentAsync), _logger);
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
 
-        // 传入mid
         var parameter = navigationContext.Parameters.GetValue<long>("mid");
         if (parameter == 0)
         {
@@ -412,9 +385,6 @@ internal class FollowingViewModel : ViewModelBase
 
         _mid = parameter;
 
-        // 是否是从PageFriends的headerTable的item点击进入的
-        // true表示加载PageFriends后第一次进入此页面
-        // false表示从headerTable的item点击进入的
         var isFirst = navigationContext.Parameters.GetValue<bool>("isFirst");
         if (isFirst)
         {

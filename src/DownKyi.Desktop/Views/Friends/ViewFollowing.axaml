@@ -57,7 +57,6 @@
     </UserControl.Resources>
     <Grid>
         <Grid IsVisible="{Binding ContentVisibility}" ColumnDefinitions="200,*">
-            <!--  左侧tab header  -->
             <ListBox
                 Name="NameLeftTabHeaders"
                 Background="Transparent"
@@ -76,7 +75,6 @@
                     </EventTriggerBehavior>
                 </Interaction.Behaviors>
             </ListBox>
-            <!--  右侧内容区  -->
             <Grid Grid.Column="1" IsVisible="{Binding InnerContentVisibility}" RowDefinitions="*,50">
                 <ListBox
                     x:Name="NameContents"
@@ -118,7 +116,6 @@
                     VerticalAlignment="Center"
                     DataContext="{Binding Pager}" />
             </Grid>
-            <!--  加载gif  -->
             <StackPanel
                 Grid.Column="1"
                 HorizontalAlignment="Center"
@@ -128,10 +125,8 @@
                 <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding ContentLoading}" />
                 <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource FollowingWait}" />
             </StackPanel>
-            <!--  没有数据提示  -->
             <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Column="1" IsVisible="{Binding ContentNoDataVisibility}" />
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
@@ -140,7 +135,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource FollowingWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

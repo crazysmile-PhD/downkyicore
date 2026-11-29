@@ -288,7 +288,6 @@ internal static class FlightRecorderExecution
             }
             catch (TimeoutException)
             {
-                // Disposing the process also closes its redirected streams.
             }
             recorder.RecordInMemory(
                 "cleanup_failed",

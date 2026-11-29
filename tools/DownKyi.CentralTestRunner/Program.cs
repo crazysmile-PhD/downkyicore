@@ -86,7 +86,6 @@ internal static class Program
 
     internal static async Task WriteDiagnosticBestEffortAsync(string message)
     {
-        // Diagnostics have no authority over process cleanup or runner exit.
         var write = Task.Run(() =>
         {
             try
@@ -95,7 +94,6 @@ internal static class Program
             }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException)
             {
-                // The recorder artifact remains the durable diagnostic source.
             }
         }, CancellationToken.None);
         try
@@ -104,7 +102,6 @@ internal static class Program
         }
         catch (TimeoutException)
         {
-            // An unavailable stderr sink cannot extend the bounded cleanup path.
         }
     }
 

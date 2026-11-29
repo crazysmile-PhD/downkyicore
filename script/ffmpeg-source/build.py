@@ -117,7 +117,6 @@ def validate(ffmpeg, ffprobe, rid):
     with tempfile.TemporaryDirectory(prefix="ffmpeg-smoke-") as temporary:
         directory = Path(temporary)
         av1_frame = directory / "av1-frame.rgb"
-        # The IVF fixture is one 16x16 black frame encoded with libaom-av1.
         run(str(ffmpeg), "-hide_banner", "-loglevel", "error", "-xerror", "-y",
             "-i", str(MANIFEST / "fixtures" / "av1-black-16x16.ivf"),
             "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo",

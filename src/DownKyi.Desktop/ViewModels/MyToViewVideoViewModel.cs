@@ -116,14 +116,12 @@ internal class MyToViewVideoViewModel : ViewModelBase
 
         #region 属性初始化
 
-        // 初始化loading
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
 
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 下载管理按钮
         DownloadManage = ButtonIcon.DownloadManage;
         DownloadManage.Height = 24;
         DownloadManage.Width = 24;
@@ -135,20 +133,15 @@ internal class MyToViewVideoViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 返回事件
     private RelayCommand? _backSpaceCommand;
 
     public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
-    /// <summary>
-    /// 返回事件
-    /// </summary>
     protected internal override void ExecuteBackSpace()
     {
         InitView();
 
 
-        // 结束任务
         CancelOperations();
 
         if (TryNavigateBack())
@@ -159,14 +152,10 @@ internal class MyToViewVideoViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 前往下载管理页面
     private RelayCommand? _downloadManagerCommand;
 
     public RelayCommand DownloadManagerCommand => _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-    /// <summary>
-    /// 前往下载管理页面
-    /// </summary>
     private void ExecuteDownloadManagerCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -174,15 +163,10 @@ internal class MyToViewVideoViewModel : ViewModelBase
             AppRoute.MyToViewVideo));
     }
 
-    // 全选按钮点击事件
     private RelayCommand<object>? _selectAllCommand;
 
     public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
 
-    /// <summary>
-    /// 全选按钮点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteSelectAllCommand(object parameter)
     {
         if (IsSelectAll)
@@ -201,15 +185,10 @@ internal class MyToViewVideoViewModel : ViewModelBase
         }
     }
 
-    // 列表选择事件
     private RelayCommand<object>? _mediasCommand;
 
     public RelayCommand<object> MediasCommand => _mediasCommand ??= RequiredParameterCommand.Create<object>(ExecuteMediasCommand);
 
-    /// <summary>
-    /// 列表选择事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteMediasCommand(object parameter)
     {
         if (parameter is not IList selectedMedia)
@@ -220,7 +199,6 @@ internal class MyToViewVideoViewModel : ViewModelBase
         IsSelectAll = selectedMedia.Count == Medias.Count;
     }
 
-    // 添加选中项到下载列表事件
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddToDownloadCommand => _addToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -229,10 +207,6 @@ internal class MyToViewVideoViewModel : ViewModelBase
         executionGate: DownloadCommandGate,
         executionRejected: ShowDownloadPreparationConflict);
 
-    /// <summary>
-    /// 添加选中项到下载列表事件
-    /// </summary>
-    // 添加所有视频到下载列表事件
     private DownKyiAsyncDelegateCommand? _addAllToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddAllToDownloadCommand => _addAllToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -251,15 +225,8 @@ internal class MyToViewVideoViewModel : ViewModelBase
         Notifications.Show(DictionaryResource.GetString("TipDownloadPreparationAlreadyRunning"));
     }
 
-    /// <summary>
-    /// 添加所有视频到下载列表事件
-    /// </summary>
     #endregion
 
-    /// <summary>
-    /// 添加到下载
-    /// </summary>
-    /// <param name="isOnlySelected"></param>
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
@@ -332,9 +299,6 @@ internal class MyToViewVideoViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 初始化页面数据
-    /// </summary>
     private void InitView()
     {
 
@@ -347,10 +311,6 @@ internal class MyToViewVideoViewModel : ViewModelBase
         IsSelectAll = false;
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);

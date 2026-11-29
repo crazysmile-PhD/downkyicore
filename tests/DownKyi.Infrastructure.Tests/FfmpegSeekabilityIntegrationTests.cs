@@ -307,8 +307,6 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
             .Concat(await GetFrameHashesAsync(realRunner, second, token).ConfigureAwait(true)).ToArray();
         var originalAudio = (await GetAudioPacketHashesAsync(realRunner, first, token).ConfigureAwait(true))
             .Concat(await GetAudioPacketHashesAsync(realRunner, second, token).ConfigureAwait(true)).ToArray();
-        // Preserve independent source timing before damaging the header. The
-        // lavfi content duration is not the duration of the muxed media segment.
         var firstDuration = await GetDurationSecondsAsync(realRunner, first, token).ConfigureAwait(true);
         var secondDuration = await GetDurationSecondsAsync(realRunner, second, token).ConfigureAwait(true);
         if (wrongContainerDuration)
@@ -320,8 +318,6 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                 BitConverter.DoubleToInt64Bits(12));
             await File.WriteAllBytesAsync(first, bytes, token).ConfigureAwait(true);
 
-            // The old list omits duration directives: FFmpeg succeeds but leaves
-            // a ten-second gap. Exit code and a frame hash alone miss this bug.
             var oldList = Path.Combine(_testDirectory, "old-list.txt");
             await File.WriteAllLinesAsync(oldList, ["file 'first.flv'", "file 'second.flv'"], token)
                 .ConfigureAwait(true);

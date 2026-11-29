@@ -113,10 +113,6 @@ internal class VideoInfoService : IInfoService
             cancellationToken);
     }
 
-    /// <summary>
-    /// 获取视频剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoPage>? GetVideoPages(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -139,7 +135,6 @@ internal class VideoInfoService : IInfoService
             cancellationToken.ThrowIfCancellationRequested();
             order++;
 
-            // 标题
             string name;
             if (_videoView.Pages.Count == 1)
             {
@@ -147,10 +142,8 @@ internal class VideoInfoService : IInfoService
             }
             else
             {
-                //name = page.part;
                 if (string.IsNullOrEmpty(page.Part))
                 {
-                    // 如果page.part为空字符串
                     name = $"{_videoView.Title}-P{order}";
                 }
                 else
@@ -174,7 +167,6 @@ internal class VideoInfoService : IInfoService
                     _tagProvider.GetTagsAsync(_videoView.Bvid, page.Cid, currentToken)
             };
 
-            // UP主信息
             videoPage.Owner = _videoView.Owner;
             if (videoPage.Owner == null)
             {
@@ -186,8 +178,7 @@ internal class VideoInfoService : IInfoService
                 };
             }
 
-            // 视频发布时间
-            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local); // 当地时区
+            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local);
             var dateTime = startTime.AddSeconds(_videoView.Pubdate);
             videoPage.OriginalPublishTime = dateTime;
             videoPage.PublishTime = dateTime.ToString(timeFormat, CultureInfo.CurrentCulture);
@@ -198,17 +189,12 @@ internal class VideoInfoService : IInfoService
         return videoPages;
     }
 
-    /// <summary>
-    /// 获取视频章节与剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoSection>? GetVideoSections(bool noUgc = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!(_videoView?.UgcSeason?.Sections?.Count > 0)) return null;
         var videoSections = new List<VideoSection>();
 
-        // 不需要ugc内容
         if (noUgc)
         {
             videoSections.Add(CreateDefaultVideoSection(cancellationToken));
@@ -345,10 +331,6 @@ internal class VideoInfoService : IInfoService
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 获取视频信息
-    /// </summary>
-    /// <returns></returns>
     public VideoInfoView? GetVideoView(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -358,10 +340,8 @@ internal class VideoInfoService : IInfoService
             return null;
         }
 
-        // 查询、保存封面
         var coverUrl = videoView.Pic;
 
-        // 分区
         var videoZone = string.Empty;
         var zoneList = VideoZone.Current.Zones;
         var zone = zoneList.FirstOrDefault(it => it.Id == videoView.Tid);
@@ -382,7 +362,6 @@ internal class VideoInfoService : IInfoService
             videoZone = videoView.Tname;
         }
 
-        // 获取用户头像
         string upName;
         if (videoView.Owner != null)
         {

@@ -1,6 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Shared controls for the studio pages; personal space owns the palette. -->
     <Style Selector=":is(UserControl).studio-page">
         <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
         <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />

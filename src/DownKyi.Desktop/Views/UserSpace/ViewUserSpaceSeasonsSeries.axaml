@@ -60,7 +60,6 @@
                                 <StackPanel Margin="0,12,24,20" Background="{TemplateBinding Background}" Cursor="Hand" HorizontalAlignment="Left" Orientation="Vertical" Width="208">
                                     <Border Width="208" Height="130" HorizontalAlignment="Center" CornerRadius="0" Cursor="Hand">
                                         <Border.Background>
-                                            <!--  长宽比：1.6  -->
                                             <ImageBrush
                                                 asyncImageLoader:ImageBrushLoader.Source="{Binding Cover}"
                                                 asyncImageLoader:ImageBrushLoader.Width="190"

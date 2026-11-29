@@ -12,7 +12,6 @@ internal enum FfmpegConcatStrategy
 
 internal static class FfmpegCommandFactory
 {
-    // A 128x128 black PNG uses the bundled decoder without an input device or temporary file.
     private const string HardwareProbeFrame = "data:image/png;base64," +
         "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAARklEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA9wbAgAABWam+hQAAAABJRU5ErkJggg==";
 
@@ -194,9 +193,6 @@ internal static class FfmpegCommandFactory
         AddConcatStreamMapping(arguments, embeddedAudioMode);
         if (strategy == FfmpegConcatStrategy.StreamCopy)
         {
-            // Stream copy alone never decodes damaged packets. Validate the same
-            // selected streams in this process while preserving their packets in
-            // the MP4 output; a decode error still aborts the operation.
             arguments.AddRange(["-f", "null", "-"]);
             AddConcatStreamMapping(arguments, embeddedAudioMode);
         }

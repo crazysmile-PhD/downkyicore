@@ -7,48 +7,32 @@ namespace DownKyi.Infrastructure.Settings;
 
 public partial class SettingsManager
 {
-    // 设置优先下载的视频编码
     private const int VideoCodecs = 7;
 
-    // 设置优先下载画质
     private const int Quality = 120;
 
-    // 设置优先下载音质
     private const int AudioQuality = 30280;
 
-    // 是否下载flv视频后转码为mp4
     private const AllowStatus IsTranscodingFlvToMp4 = AllowStatus.Yes;
 
-    // 默认下载目录
     private readonly string _saveVideoRootPath = ApplicationStorage.GetMedia();
 
-    // 历史下载目录
     private readonly List<string> _historyVideoRootPaths = new();
 
-    // 是否使用默认下载目录，如果是，则每次点击下载选中项时不再询问下载目录
     private const AllowStatus IsUseSaveVideoRootPath = AllowStatus.No;
 
-    // 下载内容
     private readonly VideoContentSettings _videoContent = new();
 
-    // 文件命名格式
     private readonly IReadOnlyList<FileNamePart> _fileNameParts = ApplicationSettingsDefaults.FileNameParts;
 
-    // 文件命名中的时间格式
     private const string FileNamePartTimeFormat = "yyyy-MM-dd";
 
-    // 文件命名中的序号格式
     private const OrderFormat OrderFormat = DownKyi.Application.Settings.OrderFormat.Natural;
 
-    /// <summary>
-    /// 获取优先下载的视频编码
-    /// </summary>
-    /// <returns></returns>
     public int GetVideoCodecs()
     {
         if (_appSettings.Video.VideoCodecs == -1)
         {
-            // 第一次获取，先设置默认值
             SetVideoCodecs(VideoCodecs);
             return VideoCodecs;
         }
@@ -56,11 +40,6 @@ public partial class SettingsManager
         return _appSettings.Video.VideoCodecs;
     }
 
-    /// <summary>
-    /// 设置优先下载的视频编码
-    /// </summary>
-    /// <param name="videoCodecs"></param>
-    /// <returns></returns>
     public bool SetVideoCodecs(int videoCodecs)
     {
         return SetProperty(
@@ -69,15 +48,10 @@ public partial class SettingsManager
             v => _appSettings.Video.VideoCodecs = v);
     }
 
-    /// <summary>
-    /// 获取优先下载画质
-    /// </summary>
-    /// <returns></returns>
     public int GetQuality()
     {
         if (_appSettings.Video.Quality == -1)
         {
-            // 第一次获取，先设置默认值
             SetQuality(Quality);
             return Quality;
         }
@@ -85,11 +59,6 @@ public partial class SettingsManager
         return _appSettings.Video.Quality;
     }
 
-    /// <summary>
-    /// 设置优先下载画质
-    /// </summary>
-    /// <param name="quality"></param>
-    /// <returns></returns>
     public bool SetQuality(int quality)
     {
         return SetProperty(
@@ -98,15 +67,10 @@ public partial class SettingsManager
             v => _appSettings.Video.Quality = v);
     }
 
-    /// <summary>
-    /// 获取优先下载音质
-    /// </summary>
-    /// <returns></returns>
     public int GetAudioQuality()
     {
         if (_appSettings.Video.AudioQuality == -1)
         {
-            // 第一次获取，先设置默认值
             SetAudioQuality(AudioQuality);
             return AudioQuality;
         }
@@ -114,11 +78,6 @@ public partial class SettingsManager
         return _appSettings.Video.AudioQuality;
     }
 
-    /// <summary>
-    /// 设置优先下载音质
-    /// </summary>
-    /// <param name="quality"></param>
-    /// <returns></returns>
     public bool SetAudioQuality(int quality)
     {
         return SetProperty(
@@ -127,15 +86,10 @@ public partial class SettingsManager
             v => _appSettings.Video.AudioQuality = v);
     }
 
-    /// <summary>
-    /// 获取是否下载flv视频后转码为mp4
-    /// </summary>
-    /// <returns></returns>
     public AllowStatus GetIsTranscodingFlvToMp4()
     {
         if (_appSettings.Video.IsTranscodingFlvToMp4 == AllowStatus.None)
         {
-            // 第一次获取，先设置默认值
             SetIsTranscodingFlvToMp4(IsTranscodingFlvToMp4);
             return IsTranscodingFlvToMp4;
         }
@@ -143,11 +97,6 @@ public partial class SettingsManager
         return _appSettings.Video.IsTranscodingFlvToMp4;
     }
 
-    /// <summary>
-    /// 设置是否下载flv视频后转码为mp4
-    /// </summary>
-    /// <param name="isTranscodingFlvToMp4"></param>
-    /// <returns></returns>
     public bool SetIsTranscodingFlvToMp4(AllowStatus isTranscodingFlvToMp4)
     {
         return SetProperty(
@@ -156,15 +105,10 @@ public partial class SettingsManager
             v => _appSettings.Video.IsTranscodingFlvToMp4 = v);
     }
 
-    /// <summary>
-    /// 获取下载目录
-    /// </summary>
-    /// <returns></returns>
     public string GetSaveVideoRootPath()
     {
         if (_appSettings.Video.SaveVideoRootPath == null)
         {
-            // 第一次获取，先设置默认值
             SetSaveVideoRootPath(_saveVideoRootPath);
             return _saveVideoRootPath;
         }
@@ -172,11 +116,6 @@ public partial class SettingsManager
         return _appSettings.Video.SaveVideoRootPath;
     }
 
-    /// <summary>
-    /// 设置下载目录
-    /// </summary>
-    /// <param name="path"></param>
-    /// <returns></returns>
     public bool SetSaveVideoRootPath(string path)
     {
         return SetProperty(
@@ -185,15 +124,10 @@ public partial class SettingsManager
             v => _appSettings.Video.SaveVideoRootPath = v);
     }
 
-    /// <summary>
-    /// 获取历史下载目录
-    /// </summary>
-    /// <returns></returns>
     public IReadOnlyList<string> GetHistoryVideoRootPaths()
     {
         if (_appSettings.Video.HistoryVideoRootPaths == null)
         {
-            // 第一次获取，先设置默认值
             SetHistoryVideoRootPaths(_historyVideoRootPaths);
             return _historyVideoRootPaths;
         }
@@ -201,11 +135,6 @@ public partial class SettingsManager
         return _appSettings.Video.HistoryVideoRootPaths;
     }
 
-    /// <summary>
-    /// 设置历史下载目录
-    /// </summary>
-    /// <param name="historyPaths"></param>
-    /// <returns></returns>
     public bool SetHistoryVideoRootPaths(IReadOnlyList<string> historyPaths)
     {
         return SetProperty(
@@ -214,15 +143,10 @@ public partial class SettingsManager
             v => _appSettings.Video.HistoryVideoRootPaths = v);
     }
 
-    /// <summary>
-    /// 获取是否使用默认下载目录
-    /// </summary>
-    /// <returns></returns>
     public AllowStatus GetIsUseSaveVideoRootPath()
     {
         if (_appSettings.Video.IsUseSaveVideoRootPath == AllowStatus.None)
         {
-            // 第一次获取，先设置默认值
             SetIsUseSaveVideoRootPath(IsUseSaveVideoRootPath);
             return IsUseSaveVideoRootPath;
         }
@@ -230,11 +154,6 @@ public partial class SettingsManager
         return _appSettings.Video.IsUseSaveVideoRootPath;
     }
 
-    /// <summary>
-    /// 设置是否使用默认下载目录
-    /// </summary>
-    /// <param name="isUseSaveVideoRootPath"></param>
-    /// <returns></returns>
     public bool SetIsUseSaveVideoRootPath(AllowStatus isUseSaveVideoRootPath)
     {
         return SetProperty(
@@ -243,15 +162,10 @@ public partial class SettingsManager
             v => _appSettings.Video.IsUseSaveVideoRootPath = v);
     }
 
-    /// <summary>
-    /// 获取下载内容
-    /// </summary>
-    /// <returns></returns>
     public VideoContentSettings GetVideoContent()
     {
         if (_appSettings.Video.VideoContent == null)
         {
-            // 第一次获取，先设置默认值
             SetVideoContent(_videoContent);
             return _videoContent;
         }
@@ -259,11 +173,6 @@ public partial class SettingsManager
         return _appSettings.Video.VideoContent;
     }
 
-    /// <summary>
-    /// 设置下载内容
-    /// </summary>
-    /// <param name="videoContent"></param>
-    /// <returns></returns>
     public bool SetVideoContent(VideoContentSettings videoContent)
     {
         return SetProperty(
@@ -272,15 +181,10 @@ public partial class SettingsManager
             v => _appSettings.Video.VideoContent = v);
     }
 
-    /// <summary>
-    /// 获取文件命名格式
-    /// </summary>
-    /// <returns></returns>
     public IReadOnlyList<FileNamePart> GetFileNameParts()
     {
         if (_appSettings.Video.FileNameParts == null || _appSettings.Video.FileNameParts.Count == 0)
         {
-            // 第一次获取，先设置默认值
             SetFileNameParts(_fileNameParts);
             return _fileNameParts;
         }
@@ -288,11 +192,6 @@ public partial class SettingsManager
         return _appSettings.Video.FileNameParts;
     }
 
-    /// <summary>
-    /// 设置文件命名格式
-    /// </summary>
-    /// <param name="fileNameParts"></param>
-    /// <returns></returns>
     public bool SetFileNameParts(IReadOnlyList<FileNamePart>? fileNameParts)
     {
         var parts = fileNameParts is { Count: > 0 } ? fileNameParts : _fileNameParts;
@@ -302,15 +201,10 @@ public partial class SettingsManager
             v => _appSettings.Video.FileNameParts = v);
     }
 
-    /// <summary>
-    /// 获取文件命名中的时间格式
-    /// </summary>
-    /// <returns></returns>
     public string GetFileNamePartTimeFormat()
     {
         if (string.IsNullOrEmpty(_appSettings.Video.FileNamePartTimeFormat))
         {
-            // 第一次获取，先设置默认值
             SetFileNamePartTimeFormat(FileNamePartTimeFormat);
             return FileNamePartTimeFormat;
         }
@@ -318,11 +212,6 @@ public partial class SettingsManager
         return _appSettings.Video.FileNamePartTimeFormat;
     }
 
-    /// <summary>
-    /// 设置文件命名中的时间格式
-    /// </summary>
-    /// <param name="fileNamePartTimeFormat"></param>
-    /// <returns></returns>
     public bool SetFileNamePartTimeFormat(string fileNamePartTimeFormat)
     {
         return SetProperty(
@@ -331,15 +220,10 @@ public partial class SettingsManager
             v => _appSettings.Video.FileNamePartTimeFormat = v);
     }
 
-    /// <summary>
-    /// 获取文件命名中的序号格式
-    /// </summary>
-    /// <returns></returns>
     public OrderFormat GetOrderFormat()
     {
         if (_appSettings.Video.OrderFormat == OrderFormat.NotSet)
         {
-            // 第一次获取，先设置默认值
             SetOrderFormat(OrderFormat);
             return OrderFormat;
         }
@@ -347,11 +231,6 @@ public partial class SettingsManager
         return _appSettings.Video.OrderFormat;
     }
 
-    /// <summary>
-    /// 设置文件命名中的序号格式
-    /// </summary>
-    /// <param name="orderFormat"></param>
-    /// <returns></returns>
     public bool SetOrderFormat(OrderFormat orderFormat)
     {
         return SetProperty(

@@ -6,25 +6,16 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Users;
 
-/// <summary>
-/// 用户基本信息
-/// </summary>
 public static class UserInfo
 {
     private const int AnonymousNavigationCode = -101;
 
-    /// <summary>
-    /// 导航栏用户信息
-    /// </summary>
-    /// <returns></returns>
     public static async Task<UserInfoForNavigation?> GetUserInfoForNavigationAsync(
         this IBilibiliApiClient client,
         CancellationToken cancellationToken = default)
     {
         const string url = "https://api.bilibili.com/x/web-interface/nav";
         const string referer = "https://www.bilibili.com";
-        // The nav endpoint returns -101 for anonymous users while still supplying
-        // the public WBI metadata required to sign ordinary video requests.
         var userInfo = await BiliApiRequest.RequestJsonAllowingCodeAsync<UserInfoForNavigationOrigin>(
             client,
             url,
@@ -37,11 +28,6 @@ public static class UserInfo
         return BiliApiRequest.RequirePayload(userInfo.Data);
     }
 
-    /// <summary>
-    /// 用户空间详细信息
-    /// </summary>
-    /// <param name="mid"></param>
-    /// <returns></returns>
     public static async Task<UserInfoForSpace?> GetUserInfoForSpaceAsync(
         this IBilibiliApiClient client,
         WbiKeys keys,
@@ -82,10 +68,6 @@ public static class UserInfo
         return BiliApiRequest.RequirePayload(spaceInfo.Data);
     }
 
-    /// <summary>
-    /// 本用户详细信息
-    /// </summary>
-    /// <returns></returns>
     public static async Task<MyInfo?> GetMyInfoAsync(
         this IBilibiliApiClient client,
         CancellationToken cancellationToken = default)

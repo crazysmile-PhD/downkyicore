@@ -37,33 +37,18 @@ public sealed class BilibiliDanmakuConverter
     };
     private CustomDanmakuFilter? _customFilter;
 
-    /// <summary>
-    /// 是否屏蔽顶部弹幕
-    /// </summary>
-    /// <param name="isFilter"></param>
-    /// <returns></returns>
     public BilibiliDanmakuConverter SetTopFilter(bool isFilter)
     {
         _config["top_filter"] = isFilter;
         return this;
     }
 
-    /// <summary>
-    /// 是否屏蔽底部弹幕
-    /// </summary>
-    /// <param name="isFilter"></param>
-    /// <returns></returns>
     public BilibiliDanmakuConverter SetBottomFilter(bool isFilter)
     {
         _config["bottom_filter"] = isFilter;
         return this;
     }
 
-    /// <summary>
-    /// 是否屏蔽滚动弹幕
-    /// </summary>
-    /// <param name="isFilter"></param>
-    /// <returns></returns>
     public BilibiliDanmakuConverter SetScrollFilter(bool isFilter)
     {
         _config["scroll_filter"] = isFilter;
@@ -138,7 +123,6 @@ public sealed class BilibiliDanmakuConverter
         ArgumentNullException.ThrowIfNull(subtitleConfig);
         ArgumentNullException.ThrowIfNull(biliDanmakus);
         cancellationToken.ThrowIfCancellationRequested();
-        // 弹幕转换
 
         var danmakus = new List<Danmaku>();
         foreach (var biliDanmaku in biliDanmakus)
@@ -146,7 +130,6 @@ public sealed class BilibiliDanmakuConverter
             cancellationToken.ThrowIfCancellationRequested();
             var danmaku = new Danmaku
             {
-                // biliDanmaku.Progress单位是毫秒，所以除以1000，单位变为秒
                 Start = biliDanmaku.Progress / 1000.0f,
                 Style = StyleByMode[biliDanmaku.Mode],
                 Color = (int)biliDanmaku.Color,
@@ -158,11 +141,9 @@ public sealed class BilibiliDanmakuConverter
             danmakus.Add(danmaku);
         }
 
-        // 弹幕预处理
         var producer = new Producer(_config, danmakus, _customFilter, cancellationToken);
         producer.StartHandle();
 
-        // 字幕生成
         return new Creater(subtitleConfig, producer.KeepedDanmakus, cancellationToken).Text;
     }
 

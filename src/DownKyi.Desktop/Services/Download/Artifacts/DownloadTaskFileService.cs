@@ -206,7 +206,7 @@ internal sealed class DownloadTaskFileService
                 return (cleared, false);
             }
 
-            return (task, true); // The existing staged product can retry its non-overwrite move.
+            return (task, true);
         }
 
         var missing = await _stateWriter.ClearPublishingArtifactAsync(

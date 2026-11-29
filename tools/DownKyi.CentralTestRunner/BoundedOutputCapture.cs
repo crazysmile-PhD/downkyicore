@@ -84,11 +84,9 @@ internal static class BoundedOutputCapture
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // The existing cleanup bound ended stream collection.
         }
         catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
         {
-            // Process disposal closes redirected streams after bounded cleanup.
         }
     }
 }

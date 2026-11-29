@@ -14,7 +14,6 @@ internal readonly record struct FfmpegConcatInputInspection(
     FfmpegConcatInputStatus Status,
     FfmpegOperationFailureKind FailureKind = FfmpegOperationFailureKind.None);
 
-/// <summary>Checks only the streams the concat command will actually map.</summary>
 internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRunner)
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
@@ -30,7 +29,6 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
         FfmpegEmbeddedAudioMode audioMode,
         CancellationToken cancellationToken)
     {
-        // A container's estimated duration is not evidence for the DURL timeline.
         if (segments.Any(segment => segment.ExpectedDuration is not { } duration || duration <= TimeSpan.Zero))
         {
             return new(FfmpegConcatInputStatus.RequiresEncoding);
@@ -45,8 +43,6 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
                 ProbeTimeout, cancellationToken).ConfigureAwait(false);
             if (!probe.Succeeded)
             {
-                // Metadata inspection is not fail-on-error decoding and cannot
-                // establish that a completed source is corrupt.
                 var failure = probe.ToOperationFailureKind();
                 return new(FfmpegConcatInputStatus.Failed,
                     failure == FfmpegOperationFailureKind.InputInvalid
@@ -80,8 +76,6 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
                     _ => audios
                 };
                 var selected = new[] { videos[0] }.Concat(selectedAudio).ToArray();
-                // Keep the lossless path narrow: the Bilibili H.264/AAC contract
-                // must include matching codec initialization data and time bases.
                 if (GetField(videos[0], "codec_name") != "h264" ||
                     selected.Skip(1).Any(stream => GetField(stream, "codec_name") != "aac") ||
                     selected.Any(stream => string.IsNullOrEmpty(GetField(stream, "extradata_hash")) ||

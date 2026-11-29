@@ -5,21 +5,14 @@ namespace DownKyi.Infrastructure.Settings;
 
 public sealed partial class SettingsManager
 {
-    // 是否接收测试版更新
     private const AllowStatus IsReceiveBetaVersion = AllowStatus.No;
 
-    // 是否在启动时自动检查更新
     private const AllowStatus AutoUpdateWhenLaunch = AllowStatus.No;
 
-    /// <summary>
-    /// 获取是否接收测试版更新
-    /// </summary>
-    /// <returns></returns>
     public AllowStatus GetIsReceiveBetaVersion()
     {
         if (_appSettings.About.IsReceiveBetaVersion == AllowStatus.None)
         {
-            // 第一次获取，先设置默认值
             SetIsReceiveBetaVersion(IsReceiveBetaVersion);
             return IsReceiveBetaVersion;
         }
@@ -27,11 +20,6 @@ public sealed partial class SettingsManager
         return _appSettings.About.IsReceiveBetaVersion;
     }
 
-    /// <summary>
-    /// 设置是否接收测试版更新
-    /// </summary>
-    /// <param name="isReceiveBetaVersion"></param>
-    /// <returns></returns>
     public bool SetIsReceiveBetaVersion(AllowStatus isReceiveBetaVersion)
     {
         return SetProperty(
@@ -40,15 +28,10 @@ public sealed partial class SettingsManager
             v => _appSettings.About.IsReceiveBetaVersion = v);
     }
 
-    /// <summary>
-    /// 获取是否允许启动时检查更新
-    /// </summary>
-    /// <returns></returns>
     public AllowStatus GetAutoUpdateWhenLaunch()
     {
         if (_appSettings.About.AutoUpdateWhenLaunch == AllowStatus.None)
         {
-            // 第一次获取，先设置默认值
             SetAutoUpdateWhenLaunch(AutoUpdateWhenLaunch);
             return AutoUpdateWhenLaunch;
         }
@@ -56,11 +39,6 @@ public sealed partial class SettingsManager
         return _appSettings.About.AutoUpdateWhenLaunch;
     }
 
-    /// <summary>
-    /// 设置是否允许启动时检查更新
-    /// </summary>
-    /// <param name="autoUpdateWhenLaunch"></param>
-    /// <returns></returns>
     public bool SetAutoUpdateWhenLaunch(AllowStatus autoUpdateWhenLaunch)
     {
         return SetProperty(

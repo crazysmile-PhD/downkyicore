@@ -172,7 +172,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     private async Task DeleteCanceledAsync(DownloadingItem item, DownloadTaskId taskId)
     {
 
-        // Once physical deletion starts, finish the database/list transaction even if app shutdown is requested.
         var deletion = await _fileService
             .DeleteGeneratedFilesAsync(item, _storage.GetRequiredSnapshot(taskId), CancellationToken.None)
             .ConfigureAwait(true);
@@ -331,7 +330,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             }
         }
 
-        // A sort changed while this page was in flight. Start from the new global order.
         if (_loadedHistorySort != _downloadLists.FinishedSort)
             await LoadDownloadedPageAsync(loadMore: false).ConfigureAwait(false);
     }
@@ -439,7 +437,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         }
         catch (OperationCanceledException) when (_applicationCancellation.ShutdownToken.IsCancellationRequested)
         {
-            // Only the owned database read is drained; the UI may already be stopped.
             return;
         }
         finally

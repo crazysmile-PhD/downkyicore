@@ -22,9 +22,6 @@ internal class VideoFramePreview : Control
         set => SetAndRaise(SourceProperty, ref _source, value);
     }
 
-    /// <summary>
-    /// 当前进度属性（秒）
-    /// </summary>
     public static readonly DirectProperty<VideoFramePreview, double> PositionProperty =
         AvaloniaProperty.RegisterDirect<VideoFramePreview, double>(
             nameof(Position),
@@ -39,9 +36,6 @@ internal class VideoFramePreview : Control
         set => SetAndRaise(PositionProperty, ref _position, value);
     }
 
-    /// <summary>
-    /// 水印框属性
-    /// </summary>
     public static readonly DirectProperty<VideoFramePreview, Rect?> WatermarkRectProperty =
         AvaloniaProperty.RegisterDirect<VideoFramePreview, Rect?>(
             nameof(WatermarkRect),
@@ -58,9 +52,6 @@ internal class VideoFramePreview : Control
 
     private double _edgeThreshold;
 
-    /// <summary>
-    /// 边界阈值
-    /// </summary>
     public double EdgeThreshold
     {
         get => _edgeThreshold;
@@ -73,9 +64,6 @@ internal class VideoFramePreview : Control
             o => o.EdgeThreshold,
             (o, v) => o.EdgeThreshold = v);
 
-    /// <summary>
-    /// 水印框颜色
-    /// </summary>
     public static readonly StyledProperty<IBrush> WatermarkBrushProperty =
         AvaloniaProperty.Register<VideoFramePreview, IBrush>(
             nameof(WatermarkBrush),
@@ -87,7 +75,6 @@ internal class VideoFramePreview : Control
         set => SetValue(WatermarkBrushProperty, value);
     }
 
-    // 水印框线宽
     public static readonly StyledProperty<double> WatermarkThicknessProperty =
         AvaloniaProperty.Register<VideoFramePreview, double>(
             nameof(WatermarkThickness),
@@ -99,7 +86,6 @@ internal class VideoFramePreview : Control
         set => SetValue(WatermarkThicknessProperty, value);
     }
 
-    // 是否允许交互调整水印框
     public static readonly StyledProperty<bool> IsWatermarkInteractiveProperty =
         AvaloniaProperty.Register<VideoFramePreview, bool>(
             nameof(IsWatermarkInteractive),
@@ -111,8 +97,7 @@ internal class VideoFramePreview : Control
         set => SetValue(IsWatermarkInteractiveProperty, value);
     }
 
-    // 内部状态
-    private Rect? _transformedWatermarkRect; // 转换到控件坐标的水印框
+    private Rect? _transformedWatermarkRect;
     private Point? _dragStartPoint;
     private Rect? _dragStartRect;
     private WatermarkHandle _activeHandle = WatermarkHandle.None;
@@ -189,7 +174,6 @@ internal class VideoFramePreview : Control
                 _ => Cursor.Default
             };
         }
-        // 处理拖动
         else if (_dragStartPoint.HasValue && _dragStartRect.HasValue)
         {
             var delta = point - _dragStartPoint.Value;
@@ -286,7 +270,6 @@ internal class VideoFramePreview : Control
 
             _transformedWatermarkRect = newRect;
 
-            // 转换回视频坐标并更新WatermarkRect
             var scale = GetCurrentScale();
             if (scale > 0)
             {
@@ -321,7 +304,6 @@ internal class VideoFramePreview : Control
 
         var bounds = new Rect(0, 0, Bounds.Width, Bounds.Height);
         var tBrush = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
-        // 绘制视频帧
         if (Source != null)
         {
             var sourceSize = new Size(Source.Size.Width, Source.Size.Height);
@@ -335,10 +317,8 @@ internal class VideoFramePreview : Control
 
             context.DrawImage(Source, new Rect(sourceSize), _imageDestRect);
 
-            // 绘制水印框（如果有）
             if (WatermarkRect.HasValue)
             {
-                // 将水印框从视频坐标空间转换到控件坐标空间
                 var watermarkRect = WatermarkRect.Value;
                 var scale2 = GetCurrentScale();
                 _transformedWatermarkRect = new Rect(
@@ -350,7 +330,6 @@ internal class VideoFramePreview : Control
                 var pen = new Pen(WatermarkBrush, WatermarkThickness, dashStyle: DashStyle.Dash);
                 context.DrawRectangle(null, pen, _transformedWatermarkRect.Value);
 
-                // 绘制调整手柄（如果可交互）
                 if (IsWatermarkInteractive)
                 {
                     DrawResizeHandles(context, _transformedWatermarkRect.Value);
@@ -364,7 +343,6 @@ internal class VideoFramePreview : Control
         var handleBrush = WatermarkBrush;
         var handlePen = new Pen(Brushes.White, 1);
 
-        // 四个角的手柄
         DrawHandle(context, new Rect(rect.X - HandleSize / 2, rect.Y - HandleSize / 2, HandleSize, HandleSize),
             handleBrush, handlePen);
         DrawHandle(context, new Rect(rect.Right - HandleSize / 2, rect.Y - HandleSize / 2, HandleSize, HandleSize),
@@ -374,7 +352,6 @@ internal class VideoFramePreview : Control
         DrawHandle(context, new Rect(rect.Right - HandleSize / 2, rect.Bottom - HandleSize / 2, HandleSize, HandleSize),
             handleBrush, handlePen);
 
-        // 四边中间的手柄
         DrawHandle(context,
             new Rect(rect.X + rect.Width / 2 - HandleSize / 2, rect.Y - HandleSize / 2, HandleSize, HandleSize),
             handleBrush, handlePen);
@@ -408,7 +385,6 @@ internal class VideoFramePreview : Control
 
         var rect = _transformedWatermarkRect.Value;
 
-        // 检查四个角
         if (new Rect(rect.X - HandleSize, rect.Y - HandleSize, HandleSize * 2, HandleSize * 2).Contains(point))
             return WatermarkHandle.TopLeft;
         if (new Rect(rect.Right - HandleSize, rect.Y - HandleSize, HandleSize * 2, HandleSize * 2).Contains(point))
@@ -418,7 +394,6 @@ internal class VideoFramePreview : Control
         if (new Rect(rect.Right - HandleSize, rect.Bottom - HandleSize, HandleSize * 2, HandleSize * 2).Contains(point))
             return WatermarkHandle.BottomRight;
 
-        // 检查四边中间
         if (new Rect(rect.X + rect.Width / 2 - HandleSize, rect.Y - HandleSize, HandleSize * 2, HandleSize * 2)
             .Contains(point))
             return WatermarkHandle.Top;
@@ -432,7 +407,6 @@ internal class VideoFramePreview : Control
             .Contains(point))
             return WatermarkHandle.Right;
 
-        // 检查中心区域
         if (rect.Contains(point))
             return WatermarkHandle.Center;
 

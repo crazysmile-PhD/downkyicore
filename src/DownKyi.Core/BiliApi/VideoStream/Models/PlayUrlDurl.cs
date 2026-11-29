@@ -11,8 +11,6 @@ public class PlayUrlDurl : BaseModel
 
     [JsonProperty("size")] public long Size { get; set; }
 
-    // ahead
-    // vhead
     [JsonProperty("url")] public string SourceAddress { get; set; } = string.Empty;
     [JsonProperty("backup_url")]
     public IReadOnlyList<string> BackupUrl

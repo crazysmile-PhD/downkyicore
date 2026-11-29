@@ -115,13 +115,10 @@ public sealed class ReleaseSafetyRegressionTests
 
         try
         {
-            // No Git repository is needed: authored CHANGELOG content owns the release body.
             File.WriteAllText(Path.Combine(root, "version.txt"), "9.8.7");
             File.WriteAllText(Path.Combine(root, "CHANGELOG.md"), changelog, System.Text.Encoding.UTF8);
             var captureScript = Path.Combine(root, "capture-release-notes.ps1");
             var outputPath = Path.Combine(root, "release-notes.md");
-            // Match the workflow's in-process string capture and UTF-8 file output.
-            // A redirected Windows console can replace Chinese characters with '?'.
             File.WriteAllText(captureScript, """
                 param([string]$Reader, [string]$RepositoryRoot, [string]$OutputPath)
                 $ErrorActionPreference = 'Stop'

@@ -52,13 +52,9 @@ internal class AlertDialogViewModel : BaseDialogViewModel
 
     #region 命令申明
 
-    // 确认事件
     private RelayCommand? _allowCommand;
     public RelayCommand AllowCommand => _allowCommand ??= new RelayCommand(ExecuteAllowCommand);
 
-    /// <summary>
-    /// 确认事件
-    /// </summary>
     private void ExecuteAllowCommand()
     {
         CloseDialog(AppDialogOutcome.Accepted);

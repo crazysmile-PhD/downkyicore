@@ -304,7 +304,6 @@ public sealed class ReleaseWorkflowArchitectureTests
             ["infrastructure"] = ReadWorkflow("ci-infrastructure.yml")
         };
 
-        // Each case is evaluated against the real event and glob filters, not a copied path list.
         var pullRequests = new (string Path, string[] ExtraWorkflows)[]
         {
             ("docs/maintenance.md", []),
@@ -351,7 +350,6 @@ public sealed class ReleaseWorkflowArchitectureTests
         Assert.True(WorkflowRuns(workflows["quality"], "workflow_dispatch", ""));
         Assert.True(WorkflowRuns(workflows["infrastructure"], "workflow_dispatch", ""));
 
-        // A combined PR takes the union of path matches.
         Assert.True(WorkflowRuns(workflows["build"], "pull_request",
             "script/validate-build-run-artifacts.ps1", "script/ffmpeg-source/vcpkg.json"));
     }

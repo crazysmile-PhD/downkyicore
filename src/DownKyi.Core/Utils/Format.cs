@@ -4,11 +4,6 @@ namespace DownKyi.Core.Utils;
 
 public static class Format
 {
-    /// <summary>
-    /// 格式化Duration时间
-    /// </summary>
-    /// <param name="duration"></param>
-    /// <returns></returns>
     public static string FormatDuration(long duration)
     {
         string formatDuration;
@@ -25,11 +20,6 @@ public static class Format
         return formatDuration;
     }
 
-    /// <summary>
-    /// 格式化Duration时间，格式为00:00:00
-    /// </summary>
-    /// <param name="duration"></param>
-    /// <returns></returns>
     public static string FormatDuration2(long duration)
     {
         string formatDuration;
@@ -46,11 +36,6 @@ public static class Format
         return formatDuration;
     }
 
-    /// <summary>
-    /// 格式化Duration时间，格式为00:00
-    /// </summary>
-    /// <param name="duration"></param>
-    /// <returns></returns>
     public static string FormatDuration3(long duration)
     {
         string formatDuration;
@@ -67,11 +52,6 @@ public static class Format
         return formatDuration;
     }
 
-    /// <summary>
-    /// 格式化数字，超过10000的数字将单位改为万，超过100000000的数字将单位改为亿，并保留1位小数
-    /// </summary>
-    /// <param name="number"></param>
-    /// <returns></returns>
     public static string FormatNumber(long number)
     {
         return number switch
@@ -96,11 +76,6 @@ public static class Format
         return $"{formattedSpeed} ({mbps:F2} Mbps)";
     }
 
-    /// <summary>
-    /// 格式化字节大小，可用于文件大小的显示
-    /// </summary>
-    /// <param name="fileSize"></param>
-    /// <returns></returns>
     public static string FormatFileSize(long fileSize)
     {
         return fileSize switch
@@ -113,11 +88,6 @@ public static class Format
         };
     }
 
-    /// <summary>
-    /// 去除非法字符
-    /// </summary>
-    /// <param name="originName"></param>
-    /// <returns></returns>
     public static string FormatFileName(string originName)
     {
         var destName = originName;

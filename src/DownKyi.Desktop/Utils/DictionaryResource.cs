@@ -7,14 +7,8 @@ namespace DownKyi.Utils;
 
 internal static class DictionaryResource
 {
-    /// <summary>
-    /// 从资源获取字符串
-    /// </summary>
-    /// <param name="resourceKey"></param>
-    /// <returns></returns>
     public static string GetString(string resourceKey)
     {
-        // Headless presentation models have no Avalonia resources to resolve.
         if (Avalonia.Application.Current == null)
         {
             return string.Empty;

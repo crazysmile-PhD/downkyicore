@@ -34,7 +34,6 @@
                             <Grid Name="NameMediaPanel" Width="190" Margin="8" RowDefinitions="115,*,*">
                                 <Border Name="NameCover" Grid.Row="0" Width="185" Height="115" HorizontalAlignment="Center" CornerRadius="0">
                                     <Border.Background>
-                                        <!--  长宽比：1.6  -->
                                         <ImageBrush
                                             asyncImageLoader:ImageBrushLoader.Source="{Binding Cover}"
                                             asyncImageLoader:ImageBrushLoader.Width="185"
@@ -178,7 +177,6 @@
             </Button>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding ContentVisibility}" ColumnDefinitions="192,*">
-            <!--  左侧tab header  -->
             <ListBox
                 Name="NameLeftTabHeaders"
                 Background="Transparent"
@@ -306,7 +304,6 @@
                         Theme="{StaticResource PersonalActionButton}" />
                 </Grid>
             </Grid>
-            <!--  加载gif  -->
             <StackPanel
                 Grid.Column="1"
                 HorizontalAlignment="Center"
@@ -315,10 +312,8 @@
                 IsVisible="{Binding MediaLoadingVisibility}">
                 <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding MediaLoading}" />
             </StackPanel>
-            <!--  没有数据提示  -->
             <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Column="1" IsVisible="{Binding MediaNoDataVisibility}" />
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             Grid.Row="2"
             HorizontalAlignment="Center"
@@ -328,7 +323,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="2" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

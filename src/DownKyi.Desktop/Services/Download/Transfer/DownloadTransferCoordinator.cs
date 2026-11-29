@@ -49,8 +49,6 @@ internal sealed class DownloadTransferCoordinator
                 "download.transfer.no-address");
         }
 
-        // Recovery keeps the original resource affinity. A fresh transfer surveys
-        // a bounded set of replicas; observations never become identity evidence.
         var target = Path.Combine(request.Directory, request.FileName);
         if (_backend is IDownloadSourceProbe probe && addresses.Length > 1 &&
             !_isBandwidthLimited() && !File.Exists(target) && !File.Exists($"{target}.download"))

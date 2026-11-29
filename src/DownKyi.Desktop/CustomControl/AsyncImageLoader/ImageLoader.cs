@@ -145,8 +145,6 @@ internal static class ImageLoader
 
     private static PixelSize? GetDecodeSize(Image image)
     {
-        // An Image without a Source arranges itself to zero even inside a fixed
-        // slot. Use the framework's allocation, including margin and constraints.
         var available = LayoutInformation.GetPreviousArrangeBounds(image)?.Size
             ?? LayoutInformation.GetPreviousMeasureConstraint(image)
             ?? image.Bounds.Size;

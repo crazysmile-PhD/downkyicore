@@ -1,17 +1,9 @@
 namespace DownKyi.Core.BiliApi.Zone;
 
-/// <summary>
-/// 视频分区图标
-/// </summary>
 public static class VideoZoneIcon
 {
     private const string DefaultImageKey = "videoUpDrawingImage";
 
-    /// <summary>
-    /// 根据tid，获取视频分区图标
-    /// </summary>
-    /// <param name="tid"></param>
-    /// <returns></returns>
     public static string GetZoneImageKey(int tid)
     {
         return tid switch

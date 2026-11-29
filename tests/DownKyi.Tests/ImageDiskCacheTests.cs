@@ -55,8 +55,6 @@ public sealed class ImageDiskCacheTests
     [Fact]
     public async Task CorruptCacheIsRefetchedAndConcurrentWritesPublishOnlyCompleteImages()
     {
-        // This integration suite has no headless drawing backend. Register the
-        // product decoder without changing the separate UI test process.
         SkiaPlatform.Initialize();
         var directory = Directory.CreateTempSubdirectory("downkyi-image-cache-");
         try

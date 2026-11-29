@@ -13,10 +13,6 @@ public class SubtitleJson : BaseModel
     [JsonProperty(nameof(Stroke))] public string Stroke { get; set; } = string.Empty;
     [JsonProperty("body")] public IReadOnlyList<Subtitle> Body { get; set; } = Array.Empty<Subtitle>();
 
-    /// <summary>
-    /// srt格式字幕
-    /// </summary>
-    /// <returns></returns>
     public string ToSubRip()
     {
         var subRip = new StringBuilder();
@@ -31,11 +27,6 @@ public class SubtitleJson : BaseModel
         return subRip.ToString();
     }
 
-    /// <summary>
-    /// 秒数转 时:分:秒 格式
-    /// </summary>
-    /// <param name="seconds"></param>
-    /// <returns></returns>
     private static string SecondsToSrtTime(decimal seconds)
     {
         if (seconds < 0) return "00:00:00,000";

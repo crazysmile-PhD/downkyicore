@@ -17,10 +17,8 @@ public class PlayUrlDashVideo : BaseModel
         set => _backupUrl = value ?? Array.Empty<string>();
     }
 
-    // bandwidth
     [JsonProperty("mimeType")] public string MimeType { get; set; } = string.Empty;
 
-    // mime_type
     [JsonProperty("codecs")] public string Codecs { get; set; } = string.Empty;
     [JsonProperty("widevine_pssh")] public string? WidevinePssh { get; set; }
     [JsonProperty("width")] public int Width { get; set; }
@@ -33,11 +31,5 @@ public class PlayUrlDashVideo : BaseModel
     [JsonIgnore]
     public PlayUrlResolutionSource? ResolutionSource { get; internal set; }
 
-    // frame_rate
-    // sar
-    // startWithSap
-    // start_with_sap
-    // SegmentBase
-    // segment_base
     [JsonProperty("codecid")] public int CodecId { get; set; }
 }

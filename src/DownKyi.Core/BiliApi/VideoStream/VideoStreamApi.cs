@@ -17,14 +17,6 @@ public static partial class VideoStreamApi
         Result
     }
 
-    /// <summary>
-    /// 获取普通视频的视频流
-    /// </summary>
-    /// <param name="avid"></param>
-    /// <param name="bvid"></param>
-    /// <param name="cid"></param>
-    /// <param name="quality"></param>
-    /// <returns></returns>
     public static Task<PlayUrl?> GetVideoPlayUrlAsync(
         this IBilibiliApiClient client,
         WbiKeys keys,
@@ -73,10 +65,6 @@ public static partial class VideoStreamApi
             cancellationToken);
     }
 
-    /// <summary>
-    /// Discover website playback first; query the API only for a requested missing or
-    /// lower-quality component. Keep webpage candidates when API supplementation succeeds.
-    /// </summary>
     public static async Task<PlayUrl?> GetVideoPlaybackDiscoveryAsync(
         this IBilibiliApiClient client,
         IWbiKeyProvider keyProvider,
@@ -132,8 +120,6 @@ public static partial class VideoStreamApi
 
         if (api != null)
         {
-            // Availability is the union; download-time URL selection stays with the
-            // existing exact finalized resolver, which retains each stream's origin.
             webpage.Availability = PlayUrlAvailability.Combine(webpage, api);
         }
 
@@ -226,14 +212,6 @@ public static partial class VideoStreamApi
         }
     }
 
-    // /// <summary>
-    // /// 获取番剧的视频流
-    // /// </summary>
-    // /// <param name="avid"></param>
-    // /// <param name="bvid"></param>
-    // /// <param name="cid"></param>
-    // /// <param name="quality"></param>
-    // /// <returns></returns>
     public static Task<PlayUrl?> GetBangumiPlaybackDiscoveryAsync(
         this IBilibiliApiClient client,
         long avid,
@@ -550,14 +528,6 @@ public static partial class VideoStreamApi
         return playUrl;
     }
 
-    /// <summary>
-    /// 获取课程的视频流
-    /// </summary>
-    /// <param name="avid"></param>
-    /// <param name="bvid"></param>
-    /// <param name="cid"></param>
-    /// <param name="quality"></param>
-    /// <returns></returns>
     public static Task<PlayUrl?> GetCheesePlayUrlAsync(
         this IBilibiliApiClient client,
         long avid,
@@ -582,7 +552,6 @@ public static partial class VideoStreamApi
             return Task.FromResult<PlayUrl?>(null);
         }
 
-        // 必须有episodeId，否则会返回请求错误
         if (episodeId != 0)
         {
             url += $"&ep_id={episodeId}";
@@ -648,11 +617,6 @@ public static partial class VideoStreamApi
             selection.AudioId,
             selection.StreamKind);
 
-    /// <summary>
-    /// 获取视频流
-    /// </summary>
-    /// <param name="url"></param>
-    /// <returns></returns>
     private static async Task<PlayUrl?> GetPlayUrlAsync(
         IBilibiliApiClient client,
         string url,
@@ -742,11 +706,6 @@ public static partial class VideoStreamApi
             : throw new PlaybackResourceUnavailableException(operationName);
     }
 
-    /// <summary>
-    /// 获取视频流（WebPage方式）
-    /// </summary>
-    /// <param name="url"></param>
-    /// <returns></returns>
     private static async Task<PlayUrl?> GetPlayUrlWebPageAsync(
         IBilibiliApiClient client,
         string url,

@@ -248,7 +248,6 @@ internal sealed class DiagnosticLogExporter(
             bytes += fileBytes;
             if (droppedForBudget)
             {
-                // Earlier files cannot contribute to the newest suffix selected within this file.
                 truncated = true;
                 break;
             }

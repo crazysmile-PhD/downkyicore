@@ -99,14 +99,24 @@ must not be reported as already implemented.
 
 ## Change Locality
 
-- A large changed-file count is an investigation signal, not proof of debt.
-  Distinguish legitimate separation of concerns from duplicated authoritative
-  identity, mapping, policy or state.
+- Assess change locality through dependencies and authoritative ownership.
+  Trace duplicated identity, mapping, policy or state to its owner.
 - When several places manually describe the same fact, identify one owner and
   derive the rest. Do not add another registry or synchronization checklist.
 - Keep mechanically derivable wiring in composition code and tests, not in a
   manually synchronized module or call graph. Keep temporary status and branch
   history out of current architecture documentation.
+
+## Comments
+
+- Default to no source comments. Express intent through names, types and tests.
+- Remove empty comments, commented-out code, redundant summaries and claims
+  that an implementation is correct, safe or exempt from investigation.
+- Retain only required legal attribution, tool directives, or a short external
+  protocol or compatibility constraint needed at an otherwise misleading
+  operation. Keep broader rationale in existing authoritative documentation.
+- Verify comments and documentation against implementation, tests and external
+  contracts before relying on their claims during investigation or review.
 
 ## Verification
 

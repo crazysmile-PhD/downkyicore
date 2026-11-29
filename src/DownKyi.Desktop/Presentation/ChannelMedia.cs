@@ -75,14 +75,10 @@ internal class ChannelMedia : ObservableObject
 
     #region 命令申明
 
-    // 视频标题点击事件
     private RelayCommand? _titleCommand;
 
     public RelayCommand TitleCommand => _titleCommand ?? (_titleCommand = new RelayCommand(ExecuteTitleCommand));
 
-    /// <summary>
-    /// 视频标题点击事件
-    /// </summary>
     private void ExecuteTitleCommand()
     {
         if (BilibiliInputParser.Parse(Bvid) is not BilibiliBvidInput input)

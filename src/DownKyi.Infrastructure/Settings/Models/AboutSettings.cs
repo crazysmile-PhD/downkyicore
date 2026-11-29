@@ -1,9 +1,6 @@
 using DownKyi.Application.Settings;
 namespace DownKyi.Infrastructure.Settings.Models;
 
-/// <summary>
-/// 关于
-/// </summary>
 public class AboutSettings
 {
     public AllowStatus IsReceiveBetaVersion { get; set; } = AllowStatus.None;

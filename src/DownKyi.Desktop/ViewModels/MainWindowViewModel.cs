@@ -305,8 +305,6 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     internal async Task RunStartupDialogsAsync()
     {
-        // Download startup is independent of the migration dialog. Observe it first so the
-        // modal cannot hide an outcome that has already been produced.
         var downloadDiagnosticTask = CollectDownloadRuntimeDiagnosticAsync();
         var legacyDiagnostic = await CollectLegacyUpgradeDiagnosticAsync().ConfigureAwait(true);
         var downloadDiagnostic = await downloadDiagnosticTask.ConfigureAwait(true);

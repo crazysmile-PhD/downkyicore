@@ -4,7 +4,6 @@ public enum FileNamePart
 {
     None = 0,
 
-    // Video
     Order = 1,
     Section,
     MainTitle,
@@ -23,22 +22,20 @@ public enum FileNamePart
     UpMid,
     UpName,
 
-    // 斜杠
     Slash = 100,
 
-    // HyphenSeparated
-    Underscore = 101, // 下划线
-    Hyphen, // 连字符
-    Plus, // 加号
-    Comma, // 逗号
-    Period, // 句号
-    And, // and
-    Number, // #
-    OpenParen, // 左圆括号
-    CloseParen, // 右圆括号
-    OpenBracket, // 左方括号
-    CloseBracket, // 右方括号
-    OpenBrace, // 左花括号
-    CloseBrace, // 右花括号
-    Blank, // 空白符
+    Underscore = 101,
+    Hyphen,
+    Plus,
+    Comma,
+    Period,
+    And,
+    Number,
+    OpenParen,
+    CloseParen,
+    OpenBracket,
+    CloseBracket,
+    OpenBrace,
+    CloseBrace,
+    Blank,
 }

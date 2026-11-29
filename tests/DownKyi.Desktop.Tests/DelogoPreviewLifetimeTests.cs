@@ -252,7 +252,6 @@ public sealed class DelogoPreviewLifetimeTests
             EventHandler? handler = null;
             handler = (_, _) =>
             {
-                // Observe both gate transitions even if disposal keeps CanExecute false.
                 if (!started) { started = true; return; }
                 command.CanExecuteChanged -= handler;
                 completion.TrySetResult();

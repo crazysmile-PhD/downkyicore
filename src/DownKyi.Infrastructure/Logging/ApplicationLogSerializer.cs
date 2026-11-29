@@ -17,7 +17,6 @@ internal static class ApplicationLogSerializer
         return JsonSerializer.Deserialize(json, ApplicationLogJsonContext.Default.ApplicationLogRecord);
     }
 
-    // Adapt the readonly framework type without changing the existing persisted JSON shape.
     internal readonly record struct PersistedEventId(int Id, string? Name);
 
     internal sealed class EventIdConverter : JsonConverter<EventId>

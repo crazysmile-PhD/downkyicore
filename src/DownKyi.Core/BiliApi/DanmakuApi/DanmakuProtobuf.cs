@@ -30,13 +30,6 @@ public static class DanmakuProtobuf
         return checked((int)view.DmSge.Total);
     }
 
-    /// <summary>
-    /// 下载6分钟内的弹幕，返回弹幕列表
-    /// </summary>
-    /// <param name="avid">稿件avID</param>
-    /// <param name="cid">视频CID</param>
-    /// <param name="segmentIndex">分包，每6分钟一包</param>
-    /// <returns></returns>
     private static async Task<List<BiliDanmaku>> GetDanmakuProtoAsync(
         IBilibiliApiClient client,
         long avid,
@@ -65,12 +58,6 @@ public static class DanmakuProtobuf
         }).ToList();
     }
 
-    /// <summary>
-    /// 下载所有弹幕，返回弹幕列表
-    /// </summary>
-    /// <param name="avid">稿件avID</param>
-    /// <param name="cid">视频CID</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<BiliDanmaku>> GetAllDanmakuProtoAsync(
         this IBilibiliApiClient client,
         long avid,

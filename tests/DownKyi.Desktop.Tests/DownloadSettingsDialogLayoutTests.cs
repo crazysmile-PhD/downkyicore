@@ -142,7 +142,7 @@ public sealed class DownloadSettingsDialogLayoutTests
                 scrollViewer.Bounds.Width - optionRight >= 16,
                 "The default-subtitle option must leave room for the overlay scrollbar.");
 
-            scrollViewer.AllowAutoHide = false; // Force Avalonia's expanded scrollbar state.
+            scrollViewer.AllowAutoHide = false;
             window.UpdateLayout();
             var scrollBar = Assert.Single(
                 scrollViewer.GetVisualDescendants().OfType<ScrollBar>(),

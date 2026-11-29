@@ -32,7 +32,6 @@ public sealed class CentralTestRunnerRecorderTests
                 string json,
                 CancellationToken cancellationToken)
             {
-                // Reproduce the FileShare.Read collision from the former JSON readiness probe.
                 using var reader = new FileStream(
                     path,
                     FileMode.Open,
@@ -191,7 +190,6 @@ public sealed class CentralTestRunnerRecorderTests
             }
             catch (ArgumentException)
             {
-                // The startup cleanup completed before the test opened the process handle.
             }
             Assert.False(IsProcessAlive(fixturePid.Value));
         }
@@ -841,7 +839,6 @@ public sealed class CentralTestRunnerRecorderTests
                 }
                 catch (IOException)
                 {
-                    // The fixture created the marker but has not closed its write handle yet.
                 }
             }
 
@@ -896,7 +893,6 @@ public sealed class CentralTestRunnerRecorderTests
         }
         catch (ArgumentException)
         {
-            // The focused cancellation path already stopped the fixture.
         }
     }
 

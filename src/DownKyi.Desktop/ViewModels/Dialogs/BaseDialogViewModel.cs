@@ -48,13 +48,9 @@ internal class BaseDialogViewModel : ObservableObject
 
     #region 命令申明
 
-    // 关闭窗口事件
     private RelayCommand? _closeCommand;
     public RelayCommand CloseCommand => _closeCommand ??= new RelayCommand(ExecuteCloseCommand);
 
-    /// <summary>
-    /// 关闭窗口事件
-    /// </summary>
     private void ExecuteCloseCommand()
     {
         CloseDialog(AppDialogOutcome.Canceled);
@@ -64,7 +60,6 @@ internal class BaseDialogViewModel : ObservableObject
 
     #region 接口实现
 
-    //触发窗体关闭事件
     protected void CloseDialog(
         AppDialogOutcome outcome,
         IReadOnlyDictionary<string, object?>? parameters = null)

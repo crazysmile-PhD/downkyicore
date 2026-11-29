@@ -14,11 +14,6 @@ namespace DownKyi.Services.Video;
 
 internal static class VideoPagePlaybackMapper
 {
-    /// <summary>
-    /// 从视频流更新VideoPage
-    /// </summary>
-    /// <param name="playUrl"></param>
-    /// <param name="page"></param>
     internal static void ApplyPlayUrl(
         PlayUrl? playUrl,
         VideoPage page,
@@ -38,7 +33,6 @@ internal static class VideoPagePlaybackMapper
             logger?.LogInformationMessage(BuildCapabilitySummary(playUrl, settings));
         }
 
-        // 获取设置
         var defaultQuality = settings.Video.Quality;
         var videoCodecs = settings.Video.VideoCodecs;
         var defaultAudioQuality = settings.Video.AudioQuality;
@@ -69,12 +63,6 @@ internal static class VideoPagePlaybackMapper
         }
     }
 
-    /// <summary>
-    /// 设置画质 & 视频编码
-    /// </summary>
-    /// <param name="playUrl"></param>
-    /// <param name="videoCodecs"></param>
-    /// <returns></returns>
     private static List<VideoQuality> GetVideoQualityList(
         IEnumerable<PlayUrlVideoAvailability> availableVideo,
         int videoCodecs)

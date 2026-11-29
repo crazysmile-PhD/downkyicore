@@ -5,12 +5,6 @@ namespace DownKyi.Core.BiliApi.VideoStream.Models;
 
 public sealed class PlayUrlOrigin : BaseModel
 {
-    //[JsonProperty("code")]
-    //public int Code { get; set; }
-    //[JsonProperty("message")]
-    //public string Message { get; set; } = string.Empty;
-    //[JsonProperty("ttl")]
-    //public int Ttl { get; set; }
     [JsonProperty("data")] public PlayUrl? Data { get; set; }
     [JsonProperty("result")] public PlayUrl? Result { get; set; }
 }
@@ -23,16 +17,9 @@ public class PlayUrl : BaseModel
     private PlayUrlDash _dash = new();
     private IReadOnlyList<PlayUrlSupportFormat> _supportFormats = Array.Empty<PlayUrlSupportFormat>();
 
-    // from
-    // result
-    // message
-    // quality
-    // format
-    // timelength
     [JsonProperty("is_preview")] public bool? IsPreview { get; set; }
     [JsonProperty("is_drm")] public bool? IsDrm { get; set; }
     [JsonProperty("drm_tech_type")] public int? DrmTechType { get; set; }
-    // accept_format
     [JsonProperty("accept_description")]
     public IReadOnlyList<string> AcceptDescription
     {
@@ -47,9 +34,6 @@ public class PlayUrl : BaseModel
         set => _acceptQuality = value ?? Array.Empty<int>();
     }
 
-    // video_codecid
-    // seek_param
-    // seek_type
     [JsonProperty("durl")]
     public IReadOnlyList<PlayUrlDurl> Durl
     {
@@ -81,9 +65,7 @@ public class PlayUrl : BaseModel
     [JsonIgnore]
     public PlayUrlAvailability? Availability { get; internal set; }
 
-    // Selection replaces the media collections on this copy and leaves the parsed source reusable.
     internal PlayUrl CopyForSelection() => (PlayUrl)MemberwiseClone();
-    // high_format
 }
 
 public enum PlayUrlResolutionSource
@@ -103,8 +85,6 @@ public sealed record PlayUrlDiagnostics(
     public IReadOnlyList<PlayUrlProtectionDiagnostics> Protection { get; init; } = [];
 }
 
-// Preserve response markers independently of selection. Missing markers stay unknown;
-// these diagnostics do not establish whether the media bytes are encrypted.
 public sealed record PlayUrlProtectionDiagnostics(
     PlayUrlResolutionSource Source,
     bool? IsDrm,

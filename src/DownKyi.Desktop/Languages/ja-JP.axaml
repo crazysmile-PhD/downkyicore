@@ -1,17 +1,14 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
-    <!--  App  -->
     <system:String x:Key="AppName">DownKyi</system:String>
     <system:String x:Key="Unknown">不明</system:String>
     <system:String x:Key="InterfaceLanguage">表示言語</system:String>
     <system:String x:Key="RestartToApplyLanguage">言語設定を保存しました。反映するには DownKyi を再起動してください。</system:String>
     <system:String x:Key="LanguageRestartHint">選択した言語は再起動後に反映されます。</system:String>
 
-    <!--  系统  -->
     <system:String x:Key="Close">閉じる</system:String>
 
-    <!--  Index  -->
     <system:String x:Key="IndexPosterInputHint">Bilibili のリンクまたは BV/av 番号を貼り付け</system:String>
     <system:String x:Key="IndexParse">解析</system:String>
     <system:String x:Key="IndexCategory">動画ダウンロードツール</system:String>
@@ -26,7 +23,6 @@
     <system:String x:Key="UserSpaceLoadFailed">この項目を読み込めませんでした。接続を確認して再試行してください。</system:String>
     <system:String x:Key="UserSpaceRetry">再試行</system:String>
 
-    <!--  Login  -->
     <system:String x:Key="LoginStudioHeadline" xml:space="preserve">ログインして&#x000A;マイスペースへ</system:String>
     <system:String x:Key="LoginScannedConfirmation">コードがスキャンされました。携帯電話で確認してください</system:String>
     <system:String x:Key="MigrationHeading">データ移行</system:String>
@@ -43,7 +39,6 @@
     <system:String x:Key="BrowserCookieWatermark">ブラウザーの Cookie ヘッダーを貼り付け</system:String>
     <system:String x:Key="BrowserCookieInvalid">有効なブラウザー Cookie が見つかりません</system:String>
 
-    <!--  MySpace  -->
     <system:String x:Key="PersonalLibrary">マイコンテンツ</system:String>
     <system:String x:Key="PersonalSpaceHeadline">マイスペース</system:String>
     <system:String x:Key="PersonalCoinBalance">コイン</system:String>
@@ -66,7 +61,6 @@
     <system:String x:Key="Normal">正常</system:String>
     <system:String x:Key="Ban">利用停止</system:String>
 
-    <!--  UserSpace  -->
     <system:String x:Key="UserSpace">ユーザースペース</system:String>
     <system:String x:Key="Followed">フォロー中</system:String>
     <system:String x:Key="NotFollowed">未フォロー</system:String>
@@ -82,33 +76,27 @@
     <system:String x:Key="SeasonsSeries">コレクションとシリーズ</system:String>
     <system:String x:Key="UserSpaceWait">しばらくお待ちください…</system:String>
 
-    <!--  PublicFavorites  -->
     <system:String x:Key="PublicFavorites">お気に入り</system:String>
     <system:String x:Key="FavoritesMediaCount">件</system:String>
 
-    <!--  MyFavorites  -->
     <system:String x:Key="FavoritesPlayNumber">再生回数：</system:String>
     <system:String x:Key="FavoritesFavoriteNumber">お気に入り登録数：</system:String>
     <system:String x:Key="FavoritesUpName">投稿者：</system:String>
     <system:String x:Key="FavoritesCreateTime">投稿日時：</system:String>
     <system:String x:Key="FavoritesFavTime">登録日時：</system:String>
 
-    <!--  MyBangumiFollow  -->
     <system:String x:Key="MyBangumiFollow">フォロー中の番組</system:String>
     <system:String x:Key="FollowAnime">アニメ</system:String>
     <system:String x:Key="FollowMovie">ドラマ</system:String>
     <system:String x:Key="BangumiNotWatched">未視聴</system:String>
 
-    <!--  MyHistory  -->
     <system:String x:Key="MyHistory">視聴履歴</system:String>
     <system:String x:Key="HistoryFinished">視聴済み</system:String>
     <system:String x:Key="HistoryStarted">見始めたところ</system:String>
     <system:String x:Key="HistoryWatch">視聴位置</system:String>
 
-    <!--  MyToView  -->
     <system:String x:Key="MyToView">あとで見る</system:String>
 
-    <!--  Publication  -->
     <system:String x:Key="DownloadSelectedPublication">選択した動画をダウンロード</system:String>
     <system:String x:Key="DownloadAllPublication">すべてダウンロード</system:String>
     <system:String x:Key="PreparingDownloads">ダウンロードを準備中</system:String>
@@ -119,7 +107,6 @@
     <system:String x:Key="PreparingCollectionDownloads">{0} 本の動画が見つかりました。ダウンロードを準備中…</system:String>
     <system:String x:Key="PreparingCollectionDownloadItems">ダウンロード項目を準備中 {0}/{1}</system:String>
 
-    <!--  Friend  -->
     <system:String x:Key="Friend">友達</system:String>
     <system:String x:Key="FriendFollowing">フォロー中</system:String>
     <system:String x:Key="FriendFollower">フォロワー</system:String>
@@ -129,7 +116,6 @@
 
     <system:String x:Key="VideoDetailHeading">動画の解析</system:String>
     <system:String x:Key="DownloadOptionsHeading">ダウンロードオプション</system:String>
-    <!--  VideoDetail  -->
     <system:String x:Key="CopyCoverUrl">サムネイルの URL をコピー</system:String>
     <system:String x:Key="Play">再生</system:String>
     <system:String x:Key="Danmaku">弾幕</system:String>
@@ -178,7 +164,6 @@
     <system:String x:Key="TipAddDownloadingFinishedWithSkipped">{0} 件を追加し、利用できない {1} 件をスキップしました。</system:String>
     <system:String x:Key="TipAddDownloadingSkipped">利用できない {1} 件をスキップしました。ダウンロードタスクは追加されませんでした。</system:String>
 
-    <!--  DownloadManager  -->
     <system:String x:Key="DownloadTaskColumn">動画と形式</system:String>
     <system:String x:Key="DownloadTransferColumn">進捗 / 転送</system:String>
     <system:String x:Key="DownloadCompletedColumn">完了日時</system:String>
@@ -249,7 +234,6 @@
     <system:String x:Key="OpenFolder">フォルダーを開く</system:String>
     <system:String x:Key="OpenVideo">再生</system:String>
 
-    <!--  Settings  -->
     <system:String x:Key="PressEnterToApplySettingTip">Enter を押して設定を適用します</system:String>
     <system:String x:Key="Basic">基本</system:String>
     <system:String x:Key="Theme">テーマ</system:String>
@@ -380,7 +364,6 @@
     <system:String x:Key="Disclaimer5">5. 営利目的での使用は禁止されています。その結果については利用者が責任を負います。</system:String>
     <system:String x:Key="Disclaimer6">6. ソフトウェアの作成者は、このソフトウェアの使用によって生じる著作権の問題については責任を負いません。</system:String>
 
-    <!--  Toolbox  -->
     <system:String x:Key="BiliHelper">Bilibili ツール</system:String>
     <system:String x:Key="AvidAndBvidConversion">AV 番号と BV 番号を変換</system:String>
     <system:String x:Key="AvidAndBvidConversionTip">AV 番号は「av123」の形式で、BV 番号は「BVxxx」の形式です。</system:String>
@@ -408,7 +391,6 @@
     <system:String x:Key="ExtractAudio">音声を抽出する</system:String>
     <system:String x:Key="ExtractVideo">動画を抽出</system:String>
 
-    <!--  Dialog  -->
     <system:String x:Key="Info">情報</system:String>
     <system:String x:Key="Warning">警告</system:String>
     <system:String x:Key="Error">エラー</system:String>
@@ -448,7 +430,6 @@
     <system:String x:Key="DownloadOutputCollision">出力先を確保できませんでした。別のダウンロードフォルダーを選んで再試行してください。</system:String>
 
 
-    <!--  DownloadSetterDialog  -->
     <system:String x:Key="DownloadSetter">ダウンロード設定</system:String>
     <system:String x:Key="Location">位置：</system:String>
     <system:String x:Key="Browse">参照</system:String>
@@ -533,12 +514,10 @@
     <system:String x:Key="SkipQualityBatch">この {0} 本をスキップ</system:String>
 
 
-    <!-- CustomControl -->
     <system:String x:Key="Page">ページ</system:String>
     <system:String x:Key="JumpTo">移動</system:String>
     <system:String x:Key="EmptyStateTitle">まだコンテンツがありません</system:String>
     <system:String x:Key="EmptyStateDescription">ここに表示できるコンテンツはまだありません。</system:String>
-    <!-- Localized desktop messages -->
     <system:String x:Key="MigrationCancelConfirmation">データの移行を中止しますか？すでに書き込まれたデータは残ります。残りの移行は次回の起動時に再試行できます。</system:String>
     <system:String x:Key="MigrationCancel">移行をキャンセルする</system:String>
     <system:String x:Key="MigrationContinue">移行を継続する</system:String>
@@ -578,7 +557,6 @@
     <system:String x:Key="SettingsSectionCaption">システム / 環境設定</system:String>
     <system:String x:Key="UnavailableMediaTitle">視聴できなくなった動画</system:String>
 
-    <!-- Download queue organization -->
     <system:String x:Key="DownloadCollapseGroup">グループを折りたたむ</system:String>
     <system:String x:Key="DownloadExpandGroup">グループを展開</system:String>
     <system:String x:Key="DownloadGroupSummary">{0} 件 · 実行中 {1} · 一時停止 {2} · 失敗 {3}</system:String>

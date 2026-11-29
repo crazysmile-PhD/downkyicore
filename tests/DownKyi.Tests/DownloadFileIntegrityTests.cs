@@ -162,7 +162,6 @@ public sealed class DownloadFileIntegrityTests : IDisposable
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.True(result.IsUsable, result.Reason);
-        // Loading this fixture into an XDocument allocates over 4 MB.
         Assert.True(allocated < 1024 * 1024, $"XML validation allocated {allocated} bytes.");
 
         File.AppendAllText(file, "<second-root/>");

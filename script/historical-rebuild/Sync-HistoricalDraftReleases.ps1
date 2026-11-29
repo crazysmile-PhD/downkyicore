@@ -27,8 +27,6 @@ foreach ($resultFile in @(Get-ChildItem -LiteralPath $ResultsRoot -Recurse -Filt
     }
 }
 
-# GitHub's release-by-tag endpoint returns 404 for draft releases. Resolve each
-# draft from the authenticated release listing, then refresh it by numeric ID.
 $releasePages = & gh api --paginate --slurp "repos/$Repository/releases?per_page=100"
 if ($LASTEXITCODE -ne 0) { throw 'Unable to list repository releases.' }
 $releaseByTag = @{}
@@ -132,9 +130,6 @@ macOS packages use ad-hoc signing only. They are not Apple Developer ID signed o
 Converter run: $runLink
 "@
     $payload = [ordered]@{
-        # GitHub rewrites a draft to an internal untagged-* reference when a
-        # release PATCH omits tag_name. target_commitish was verified above;
-        # do not retarget here because Actions tokens cannot rewrite old refs.
         tag_name = $tag
         name = "v$item — Historical Rebuild"
         body = $body

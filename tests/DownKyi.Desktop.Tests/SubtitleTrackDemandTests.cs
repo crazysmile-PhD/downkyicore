@@ -33,7 +33,6 @@ public sealed class SubtitleTrackDemandTests
         var (_, model) = new DialogContentFactory(services).Create(AppDialog.DownloadSettings);
 
         await AvaloniaDialogService.CompleteViewModelLifecycleAsync(model).ConfigureAwait(true);
-        // The synchronous using would throw if the root had captured the async-only model, even after window cleanup.
     }
 
     [AvaloniaFact]

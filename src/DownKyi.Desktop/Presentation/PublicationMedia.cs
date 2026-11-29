@@ -90,14 +90,10 @@ internal class PublicationMedia : ObservableObject
 
     #region 命令申明
 
-    // 视频标题点击事件
     private RelayCommand? _titleCommand;
 
     public RelayCommand TitleCommand => _titleCommand ??= new RelayCommand(ExecuteTitleCommand);
 
-    /// <summary>
-    /// 视频标题点击事件
-    /// </summary>
     private void ExecuteTitleCommand()
     {
         if (_season != null)

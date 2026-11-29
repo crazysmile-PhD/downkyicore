@@ -1,8 +1,5 @@
 namespace DownKyi.Core.BiliApi.VideoStream;
 
-/// <summary>
-/// The playback response was accepted, but it contains no usable full media.
-/// </summary>
 public sealed class PlaybackResourceUnavailableException : PlaybackUnavailableException
 {
     public PlaybackResourceUnavailableException()

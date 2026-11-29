@@ -41,7 +41,6 @@ internal static class ProcessTreeSnapshot
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // The process may exit between the point-in-time relationship snapshot and identity read.
             }
 
             processes.Add(new ObservedProcess
@@ -107,7 +106,6 @@ internal static class ProcessTreeSnapshot
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // The snapshot helper may have exited while the bound elapsed.
             }
             throw new TimeoutException("Process relationship snapshot exceeded the bounded cleanup window.");
         }

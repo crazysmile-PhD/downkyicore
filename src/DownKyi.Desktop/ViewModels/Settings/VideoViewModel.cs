@@ -42,19 +42,14 @@ internal partial class VideoViewModel : ViewModelBase
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         #region 属性初始化
 
-        // 优先下载的视频编码
         VideoCodecs = PlaybackQualityCatalog.GetCodecIds();
 
-        // 优先下载画质
         VideoQualityList = PlaybackQualityCatalog.GetResolutions();
 
-        // 优先下载音质
         AudioQualityList = PlaybackQualityCatalog.GetAudioPreferences();
 
-        // 文件命名格式
         SelectedFileName.CollectionChanged += (sender, e) =>
         {
-            // 当前显示的命名格式part
             var fileName = SelectedFileName.Select(item => item.Id).ToImmutableArray();
             var updated = UpdateVideo(settings => settings with { FileNameParts = fileName });
             var isSucceed = updated.FileNameParts.SequenceEqual(fileName);
@@ -70,14 +65,12 @@ internal partial class VideoViewModel : ViewModelBase
 
         SelectedOptionalField = -1;
 
-        // 文件命名中的时间格式
         FileNamePartTimeFormatList = new List<string>
         {
             "yyyy-MM-dd",
             "yyyy.MM.dd",
         };
 
-        // 文件命名中的序号格式
         OrderFormatList = new List<OrderFormatDisplay>
         {
             new() { Name = DictionaryResource.GetString("OrderFormatNatural"), OrderFormat = OrderFormat.Natural },
@@ -106,30 +99,22 @@ internal partial class VideoViewModel : ViewModelBase
         #endregion
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
 
         _isOnNavigatedTo = true;
 
-        // 优先下载的视频编码
         var videoSettings = _settingsStore.Current.Video;
         var videoCodecs = videoSettings.VideoCodecs;
         SelectedVideoCodec = VideoCodecs.FirstOrDefault(t => t.Id == videoCodecs) ?? VideoCodecs[0];
 
-        // 优先下载画质
         var quality = videoSettings.Quality;
         SelectedVideoQuality = VideoQualityList.FirstOrDefault(t => t.Id == quality) ?? VideoQualityList[0];
 
-        // 优先下载音质
         var audioQuality = videoSettings.AudioQuality;
         SelectedAudioQuality = AudioQualityList.FirstOrDefault(t => t.Id == audioQuality) ?? AudioQualityList[0];
 
-        // 是否下载flv视频后转码为mp4
         var isTranscodingFlvToMp4 = videoSettings.IsTranscodingFlvToMp4;
         IsTranscodingFlvToMp4 = isTranscodingFlvToMp4 == AllowStatus.Yes;
         EmbedCover = videoSettings.EmbedCover;
@@ -141,10 +126,8 @@ internal partial class VideoViewModel : ViewModelBase
 
         SelectedFfmpegMaxParallelJob = videoSettings.FfmpegMaxParallelJobs;
 
-        // 默认下载目录
         SaveVideoDirectory = videoSettings.SaveVideoRootPath;
 
-        // 下载内容
         var videoContent = videoSettings.Content;
 
         DownloadAudio = videoContent.DownloadAudio;
@@ -169,7 +152,6 @@ internal partial class VideoViewModel : ViewModelBase
             DownloadAll = false;
         }
 
-        // 文件命名格式
         var fileNameParts = videoSettings.FileNameParts;
         SelectedFileName.Clear();
         foreach (var fileNamePart in fileNameParts.Select(x => new DisplayFileNamePart()
@@ -181,10 +163,8 @@ internal partial class VideoViewModel : ViewModelBase
             SelectedFileName.Add(fileNamePart);
         }
 
-        // 文件命名中的时间格式
         SelectedFileNamePartTimeFormat = videoSettings.FileNamePartTimeFormat;
 
-        // 文件命名中的序号格式
         var orderFormat = videoSettings.OrderFormat;
         OrderFormatDisplay = OrderFormatList.FirstOrDefault(t => t.OrderFormat == orderFormat) ?? OrderFormatList[0];
 
@@ -193,15 +173,10 @@ internal partial class VideoViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 优先下载的视频编码事件
     private RelayCommand<object>? _videoCodecsCommand;
 
     public RelayCommand<object> VideoCodecsCommand => _videoCodecsCommand ??= RequiredParameterCommand.Create<object>(ExecuteVideoCodecsCommand);
 
-    /// <summary>
-    /// 优先下载的视频编码事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteVideoCodecsCommand(object parameter)
     {
         if (parameter is not Quality videoCodecs)
@@ -213,15 +188,10 @@ internal partial class VideoViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 优先下载画质事件
     private RelayCommand<object>? _videoQualityCommand;
 
     public RelayCommand<object> VideoQualityCommand => _videoQualityCommand ??= RequiredParameterCommand.Create<object>(ExecuteVideoQualityCommand);
 
-    /// <summary>
-    /// 优先下载画质事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteVideoQualityCommand(object parameter)
     {
         if (parameter is not Quality resolution)
@@ -233,15 +203,10 @@ internal partial class VideoViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 优先下载音质事件
     private RelayCommand<object>? _audioQualityCommand;
 
     public RelayCommand<object> AudioQualityCommand => _audioQualityCommand ??= RequiredParameterCommand.Create<object>(ExecuteAudioQualityCommand);
 
-    /// <summary>
-    /// 优先下载音质事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteAudioQualityCommand(object parameter)
     {
         if (parameter is not Quality quality)
@@ -253,14 +218,10 @@ internal partial class VideoViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 是否下载flv视频后转码为mp4事件
     private RelayCommand? _isTranscodingFlvToMp4Command;
 
     public RelayCommand IsTranscodingFlvToMp4Command => _isTranscodingFlvToMp4Command ??= new RelayCommand(ExecuteIsTranscodingFlvToMp4Command);
 
-    /// <summary>
-    /// 是否下载flv视频后转码为mp4事件
-    /// </summary>
     private void ExecuteIsTranscodingFlvToMp4Command()
     {
         var isTranscodingFlvToMp4 = IsTranscodingFlvToMp4 ? AllowStatus.Yes : AllowStatus.No;
@@ -326,9 +287,6 @@ internal partial class VideoViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 保存下载视频内容到设置
-    /// </summary>
     private void SetVideoContent()
     {
         var updated = UpdateVideo(settings => settings with
@@ -366,11 +324,6 @@ internal partial class VideoViewModel : ViewModelBase
         }).Video;
     }
 
-    /// <summary>
-    /// 文件名字段显示
-    /// </summary>
-    /// <param name="item"></param>
-    /// <returns></returns>
     private static string DisplayFileNamePart(FileNamePart item)
     {
         var display = item switch
@@ -405,10 +358,6 @@ internal partial class VideoViewModel : ViewModelBase
         return display;
     }
 
-    /// <summary>
-    /// 发送需要显示的tip
-    /// </summary>
-    /// <param name="isSucceed"></param>
     private void PublishTip(bool isSucceed)
     {
         if (_isOnNavigatedTo)

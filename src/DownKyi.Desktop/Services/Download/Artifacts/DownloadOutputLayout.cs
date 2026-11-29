@@ -23,7 +23,6 @@ internal static class DownloadOutputLayout
             return outputBasePath + ".mp4";
         }
 
-        // The M4A (ipod) muxer accepts AAC, but not the Dolby E-AC-3 stream.
         return outputBasePath + (audioCodecId switch
         {
             FlacAudioCodecId => ".flac",

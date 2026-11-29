@@ -17,7 +17,6 @@ internal class ExtractMediaViewModel : ViewModelBase
 {
     public const string Tag = "PageToolboxExtractMedia";
 
-    // 是否正在执行任务
     private bool _isExtracting;
     private readonly IFilePickerService _filePickerService;
     private readonly FfmpegProcessor _ffmpegProcessor;
@@ -75,14 +74,10 @@ internal class ExtractMediaViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 选择视频事件
     private DownKyiAsyncDelegateCommand? _selectVideoCommand;
 
     public DownKyiAsyncDelegateCommand SelectVideoCommand => _selectVideoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteSelectVideoCommand, _logger);
 
-    /// <summary>
-    /// 选择视频事件
-    /// </summary>
     private async Task ExecuteSelectVideoCommand()
     {
         if (_isExtracting)
@@ -94,14 +89,10 @@ internal class ExtractMediaViewModel : ViewModelBase
         VideoPaths = await _filePickerService.SelectVideosAsync().ConfigureAwait(true);
     }
 
-    // 提取音频事件
     private DownKyiAsyncDelegateCommand? _extractAudioCommand;
 
     public DownKyiAsyncDelegateCommand ExtractAudioCommand => _extractAudioCommand ??= new DownKyiAsyncDelegateCommand(ExecuteExtractAudioCommand, _logger);
 
-    /// <summary>
-    /// 提取音频事件
-    /// </summary>
     private async Task ExecuteExtractAudioCommand()
     {
         if (_isExtracting)
@@ -136,14 +127,10 @@ internal class ExtractMediaViewModel : ViewModelBase
         }
     }
 
-    // 提取视频事件
     private DownKyiAsyncDelegateCommand? _extractVideoCommand;
 
     public DownKyiAsyncDelegateCommand ExtractVideoCommand => _extractVideoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteExtractVideoCommand, _logger);
 
-    /// <summary>
-    /// 提取视频事件
-    /// </summary>
     private async Task ExecuteExtractVideoCommand()
     {
         if (_isExtracting)
@@ -178,15 +165,10 @@ internal class ExtractMediaViewModel : ViewModelBase
         }
     }
 
-    // Status改变事件
     private RelayCommand<object>? _statusCommand;
 
     public RelayCommand<object> StatusCommand => _statusCommand ??= RequiredParameterCommand.Create<object>(ExecuteStatusCommand);
 
-    /// <summary>
-    /// Status改变事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteStatusCommand(object parameter)
     {
         if (parameter is not TextBox output)
@@ -194,7 +176,6 @@ internal class ExtractMediaViewModel : ViewModelBase
             return;
         }
 
-        // TextBox滚动到底部
         output.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.ScrollToEnd();
     }
 

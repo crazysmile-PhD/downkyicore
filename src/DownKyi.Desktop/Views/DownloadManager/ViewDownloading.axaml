@@ -62,7 +62,6 @@
                                         Source="{Binding ZoneImage}" />
                                 </Border>
 
-                                <!--  标题等视频信息  -->
                                 <StackPanel
                                     Grid.Column="1"
                                     Margin="0,0,16,0"
@@ -99,7 +98,6 @@
                                     </TextBlock>
                                 </StackPanel>
 
-                                <!--  进度条  -->
                                 <Grid
                                     Grid.Column="2"
                                     Margin="0,0,16,0"
@@ -183,7 +181,6 @@
                                     </Grid>
                                 </Grid>
 
-                                <!--  控制面板，暂停继续删除  -->
                                 <StackPanel
                                     Grid.Column="3"
                                     HorizontalAlignment="Right"

@@ -127,9 +127,6 @@ internal sealed class ApplicationLogRetentionManager
 
         try
         {
-            // Older releases wrote loose files in Logs. They share the same
-            // retention policy as current day files; Diagnostics remains a
-            // collection of indivisible bundles below.
             var logFiles = Directory.EnumerateFiles(
                     _options.LogDirectory, "*", SearchOption.TopDirectoryOnly)
                 .Concat(Directory.EnumerateDirectories(

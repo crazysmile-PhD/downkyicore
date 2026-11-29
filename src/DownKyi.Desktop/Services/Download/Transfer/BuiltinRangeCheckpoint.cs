@@ -5,10 +5,6 @@ using System.Threading.Tasks;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// Owns the existing JSON trailer in the partial file. Callers supply one writer
-/// and await it before closing or publishing the file.
-/// </summary>
 internal static class BuiltinRangeCheckpoint
 {
     private const int MaximumMetadataBytes = 4 * 1024 * 1024;

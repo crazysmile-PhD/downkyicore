@@ -49,11 +49,9 @@ namespace DownKyi.ViewModels.DownloadManager
 
         public DownloadingItem()
         {
-            // 暂停继续按钮
             StartOrPause = ButtonIcon.Pause;
         }
 
-        // model数据
         private Downloading _downloading = null!;
 
 
@@ -123,7 +121,6 @@ namespace DownKyi.ViewModels.DownloadManager
             ? string.Empty
             : DownloadActivityPresenter.FormatFailureDetails(_failure);
 
-        // 正在下载内容（音频、视频、弹幕、字幕、封面）
         public string? DownloadContent
         {
             get => Downloading.DownloadContent;
@@ -135,7 +132,6 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        // 下载状态显示
         public string? DownloadStatusTitle
         {
             get => Downloading.DownloadStatusTitle;
@@ -147,7 +143,6 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        // 下载进度
         public float Progress
         {
             get => Downloading.Progress;
@@ -159,7 +154,6 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        //  已下载大小/文件大小
         public string? DownloadingFileSize
         {
             get => Downloading.DownloadingFileSize;
@@ -171,7 +165,6 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        //  下载速度
         public string? SpeedDisplay
         {
             get => Downloading.SpeedDisplay;
@@ -183,7 +176,6 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        // 操作提示
         private string _operationTip = string.Empty;
 
         public string OperationTip

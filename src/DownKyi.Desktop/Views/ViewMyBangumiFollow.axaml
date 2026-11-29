@@ -27,7 +27,6 @@
                             <Grid Name="nameMediaPanel" Height="140" Margin="8" ColumnDefinitions="110,*">
                                 <Border Name="NameCover" Grid.Column="0" Width="110" Height="140" HorizontalAlignment="Center" CornerRadius="0">
                                     <Border.Background>
-                                        <!--  长宽比：1.6  -->
                                         <ImageBrush
                                             asyncImageLoader:ImageBrushLoader.Source="{Binding Cover}"
                                             asyncImageLoader:ImageBrushLoader.Width="110"
@@ -145,7 +144,6 @@
                 </ContentControl>
             </Button>
         </Grid>
-        <!--  顶部Tab  -->
         <ListBox
             Name="NameTabHeaders"
             Theme="{StaticResource PersonalTabs}"
@@ -260,7 +258,6 @@
                     Theme="{StaticResource PersonalActionButton}" />
             </Grid>
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             Grid.Row="2"
             HorizontalAlignment="Center"
@@ -270,7 +267,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="2" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

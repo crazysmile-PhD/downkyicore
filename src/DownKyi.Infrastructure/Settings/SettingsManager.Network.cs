@@ -5,34 +5,24 @@ namespace DownKyi.Infrastructure.Settings
 {
     public partial class SettingsManager
     {
-        // 是否开启解除地区限制
         private const AllowStatus IsLiftingOfRegion = AllowStatus.Yes;
 
-        // UserAgent
         private const string UserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
         private const NetworkProxy NetworkProxy = DownKyi.Application.Settings.NetworkProxy.None;
 
-        // 最大同时下载数(任务数)
         private const int MaxCurrentDownloads = 3;
 
-        // 单文件最大线程数
         private const int Split = 8;
 
-        // HttpProxy代理
         private const AllowStatus IsHttpProxy = AllowStatus.No;
         private readonly string _httpProxy = string.Empty;
         private const int HttpProxyListenPort = 0;
 
-        /// <summary>
-        /// 获取是否解除地区限制
-        /// </summary>
-        /// <returns></returns>
         public AllowStatus GetIsLiftingOfRegion()
         {
             if (_appSettings.Network.IsLiftingOfRegion == AllowStatus.None)
             {
-                // 第一次获取，先设置默认值
                 SetIsLiftingOfRegion(IsLiftingOfRegion);
                 return IsLiftingOfRegion;
             }
@@ -40,11 +30,6 @@ namespace DownKyi.Infrastructure.Settings
             return _appSettings.Network.IsLiftingOfRegion;
         }
 
-        /// <summary>
-        /// 设置是否解除地区限制
-        /// </summary>
-        /// <param name="isLiftingOfRegion"></param>
-        /// <returns></returns>
         public bool SetIsLiftingOfRegion(AllowStatus isLiftingOfRegion)
         {
             return SetProperty(
@@ -53,15 +38,10 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.IsLiftingOfRegion = v);
         }
 
-        /// <summary>
-        /// 获取UserAgent
-        /// </summary>
-        /// <returns></returns>
         public string GetUserAgent()
         {
             if (string.IsNullOrEmpty(_appSettings.Network.UserAgent))
             {
-                // 第一次获取，先设置默认值
                 SetUserAgent(UserAgent);
                 return UserAgent;
             }
@@ -69,11 +49,6 @@ namespace DownKyi.Infrastructure.Settings
             return _appSettings.Network.UserAgent;
         }
 
-        /// <summary>
-        /// 设置UserAgent
-        /// </summary>
-        /// <param name="userAgent"></param>
-        /// <returns></returns>
         public bool SetUserAgent(string userAgent)
         {
             return SetProperty(
@@ -82,10 +57,6 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.UserAgent = v);
         }
 
-        /// <summary>
-        /// 获取网络代理类型
-        /// </summary>
-        /// <returns></returns>
         public NetworkProxy GetNetworkProxy()
         {
             if (_appSettings.Network.NetworkProxy != NetworkProxy.None) return _appSettings.Network.NetworkProxy;
@@ -93,11 +64,6 @@ namespace DownKyi.Infrastructure.Settings
             return NetworkProxy;
         }
 
-        /// <summary>
-        /// 设置网络代理类型
-        /// </summary>
-        /// <param name="networkProxy"></param>
-        /// <returns></returns>
         public bool SetNetworkProxy(NetworkProxy networkProxy)
         {
             return SetProperty(
@@ -132,23 +98,13 @@ namespace DownKyi.Infrastructure.Settings
             }
         }
 
-        /// <summary>
-        /// 获取最大同时下载数(任务数)
-        /// </summary>
-        /// <returns></returns>
         public int GetMaxCurrentDownloads()
         {
             if (_appSettings.Network.MaxCurrentDownloads != -1) return _appSettings.Network.MaxCurrentDownloads;
-            // 第一次获取，先设置默认值
             SetMaxCurrentDownloads(MaxCurrentDownloads);
             return MaxCurrentDownloads;
         }
 
-        /// <summary>
-        /// 设置最大同时下载数(任务数)
-        /// </summary>
-        /// <param name="maxCurrentDownloads"></param>
-        /// <returns></returns>
         public bool SetMaxCurrentDownloads(int maxCurrentDownloads)
         {
             return SetProperty(
@@ -157,23 +113,13 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.MaxCurrentDownloads = v);
         }
 
-        /// <summary>
-        /// 获取单文件最大线程数
-        /// </summary>
-        /// <returns></returns>
         public int GetSplit()
         {
             if (_appSettings.Network.Split != -1) return _appSettings.Network.Split;
-            // 第一次获取，先设置默认值
             SetSplit(Split);
             return Split;
         }
 
-        /// <summary>
-        /// 设置单文件最大线程数
-        /// </summary>
-        /// <param name="split"></param>
-        /// <returns></returns>
         public bool SetSplit(int split)
         {
             return SetProperty(
@@ -182,23 +128,13 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.Split = v);
         }
 
-        /// <summary>
-        /// 获取是否开启Http代理
-        /// </summary>
-        /// <returns></returns>
         public AllowStatus GetIsHttpProxy()
         {
             if (_appSettings.Network.IsHttpProxy != AllowStatus.None) return _appSettings.Network.IsHttpProxy;
-            // 第一次获取，先设置默认值
             SetIsHttpProxy(IsHttpProxy);
             return IsHttpProxy;
         }
 
-        /// <summary>
-        /// 设置是否开启Http代理
-        /// </summary>
-        /// <param name="isHttpProxy"></param>
-        /// <returns></returns>
         public bool SetIsHttpProxy(AllowStatus isHttpProxy)
         {
             return SetProperty(
@@ -207,23 +143,13 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.IsHttpProxy = v);
         }
 
-        /// <summary>
-        /// 获取Http代理的地址
-        /// </summary>
-        /// <returns></returns>
         public string GetHttpProxy()
         {
             if (_appSettings.Network.HttpProxy != null) return _appSettings.Network.HttpProxy;
-            // 第一次获取，先设置默认值
             SetHttpProxy(_httpProxy);
             return _httpProxy;
         }
 
-        /// <summary>
-        /// 设置Aria的http代理的地址
-        /// </summary>
-        /// <param name="httpProxy"></param>
-        /// <returns></returns>
         public bool SetHttpProxy(string httpProxy)
         {
             return SetProperty(
@@ -232,23 +158,13 @@ namespace DownKyi.Infrastructure.Settings
                 v => _appSettings.Network.HttpProxy = v);
         }
 
-        /// <summary>
-        /// 获取Http代理的端口
-        /// </summary>
-        /// <returns></returns>
         public int GetHttpProxyListenPort()
         {
             if (_appSettings.Network.HttpProxyListenPort != -1) return _appSettings.Network.HttpProxyListenPort;
-            // 第一次获取，先设置默认值
             SetHttpProxyListenPort(HttpProxyListenPort);
             return HttpProxyListenPort;
         }
 
-        /// <summary>
-        /// 设置Http代理的端口
-        /// </summary>
-        /// <param name="httpProxyListenPort"></param>
-        /// <returns></returns>
         public bool SetHttpProxyListenPort(int httpProxyListenPort)
         {
             return SetProperty(

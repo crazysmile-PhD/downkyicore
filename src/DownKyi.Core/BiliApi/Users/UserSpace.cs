@@ -5,18 +5,10 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Users;
 
-/// <summary>
-/// 用户空间信息
-/// </summary>
 public static partial class UserSpace
 {
     #region 投稿
 
-    /// <summary>
-    /// 获取用户投稿视频的所有分区
-    /// </summary>
-    /// <param name="mid">用户id</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<SpacePublicationListTypeVideoZone>?> GetPublicationTypeAsync(
         this IBilibiliApiClient client,
         WbiKeys keys,
@@ -38,11 +30,6 @@ public static partial class UserSpace
         return GetPublicationType(publication?.List);
     }
 
-    /// <summary>
-    /// 获取用户投稿视频的所有分区
-    /// </summary>
-    /// <param name="publication"></param>
-    /// <returns></returns>
     public static IReadOnlyList<SpacePublicationListTypeVideoZone>? GetPublicationType(SpacePublicationList? publication)
     {
         if (publication == null)
@@ -55,9 +42,6 @@ public static partial class UserSpace
             .ToList();
     }
 
-    /// <summary>
-    /// 查询用户投稿视频及服务端分页信息。
-    /// </summary>
     public static async Task<SpacePublication?> GetPublicationPageAsync(
         this IBilibiliApiClient client,
         WbiKeys keys,
@@ -99,7 +83,6 @@ public static partial class UserSpace
 
         var serializerSettings = new JsonSerializerSettings
         {
-            // 忽略play的值为“--”时的类型错误
             Error = (sender, args) =>
             {
                 if (Equals(args.ErrorContext.Member, "play") && args.ErrorContext.OriginalObject?.GetType() == typeof(SpacePublicationListVideo))

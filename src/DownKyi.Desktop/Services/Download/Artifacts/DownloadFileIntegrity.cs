@@ -78,7 +78,6 @@ internal static class DownloadFileIntegrity
                 }
             }
 
-            // A matching root is insufficient until malformed content at the tail is ruled out.
             return rootName == expectedRoot
                 ? DownloadFileIntegrityResult.Valid()
                 : DownloadFileIntegrityResult.Invalid("XML file has an unexpected root element.");

@@ -323,8 +323,6 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = TimeSpan.FromSeconds(15),
-            // Reserve one connection so a speculative range is not queued behind
-            // the very workers it is meant to rescue.
             MaxConnectionsPerServer = checked(network.Split + 1),
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             UseCookies = false,

@@ -62,17 +62,12 @@ namespace DownKyi.ViewModels
 
         #region 命令申明
 
-        // 返回事件
         private RelayCommand? _backSpaceCommand;
 
         public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
-        /// <summary>
-        /// 返回事件
-        /// </summary>
         protected internal override void ExecuteBackSpace()
         {
-            //InitView();
 
 
             if (TryNavigateBack())
@@ -83,15 +78,10 @@ namespace DownKyi.ViewModels
             NavigateToParent();
         }
 
-        // 顶部tab点击事件
         private RelayCommand<object>? _tabHeadersCommand;
 
         public RelayCommand<object> TabHeadersCommand => _tabHeadersCommand ??= RequiredParameterCommand.Create<object>(ExecuteTabHeadersCommand);
 
-        /// <summary>
-        /// 顶部tab点击事件
-        /// </summary>
-        /// <param name="parameter"></param>
         private void ExecuteTabHeadersCommand(object parameter)
         {
             if (parameter is not TabHeader tabHeader)
@@ -99,23 +89,13 @@ namespace DownKyi.ViewModels
                 return;
             }
 
-            // TODO
-            // 此处应该根据具体状态传入true or false
             NavigationView(tabHeader.Id, true);
         }
 
         #endregion
 
-        /// <summary>
-        /// 进入子页面
-        /// </summary>
-        /// <param name="id"></param>
-        /// <param name="isFirst"></param>
         private void NavigationView(long id, bool isFirst)
         {
-            // isFirst参数表示是否是从PageFriends的headerTable的item点击进入的
-            // true表示加载PageFriends后第一次进入
-            // false表示从headerTable的item点击进入
             var parameters = new Dictionary<string, object?>
             {
                 ["mid"] = mid,
@@ -147,17 +127,12 @@ namespace DownKyi.ViewModels
             _ownedChild = activeChild == null ? null : new WeakReference<object>(activeChild);
         }
 
-        /// <summary>
-        /// 导航到页面时执行
-        /// </summary>
-        /// <param name="navigationContext"></param>
         public override void OnNavigatedTo(AppNavigationContext navigationContext)
         {
             ArgumentNullException.ThrowIfNull(navigationContext);
             base.OnNavigatedTo(navigationContext);
 
 
-            // 根据传入参数不同执行不同任务
             var parameter = navigationContext.Parameters.GetValue<Dictionary<string, object>>("Parameter");
             if (parameter == null)
             {

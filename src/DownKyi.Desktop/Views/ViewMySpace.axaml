@@ -202,7 +202,6 @@
                         </StackPanel>
                     </Border>
                     <Grid Grid.Column="1" Background="{DynamicResource SpaceCarbon}" RowDefinitions="*,Auto">
-                        <!-- Geometric layers are decoration, kept away from text and input. -->
                         <Viewbox Stretch="Uniform" ClipToBounds="True" IsHitTestVisible="False">
                             <Canvas Width="280" Height="200" ClipToBounds="True">
                                 <Ellipse Canvas.Left="112" Canvas.Top="-28" Width="190" Height="190" Fill="{DynamicResource SpaceCream}" />

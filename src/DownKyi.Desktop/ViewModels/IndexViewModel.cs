@@ -116,25 +116,17 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
 
     }
 
-    // 输入确认事件
     private RelayCommand? _inputCommand;
     public RelayCommand InputCommand => _inputCommand ??= new RelayCommand(ExecuteInput);
 
-    /// <summary>
-    /// 处理输入事件
-    /// </summary>
     private void ExecuteInput()
     {
         EnterBili();
     }
 
-    // 登录事件
     private RelayCommand? _loginCommand;
     public RelayCommand LoginCommand => _loginCommand ??= new RelayCommand(ExecuteLogin);
 
-    /// <summary>
-    /// 进入登录页面
-    /// </summary>
     private void ExecuteLogin()
     {
         var user = _settingsStore.Current.User;
@@ -143,14 +135,10 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
             : new AppNavigationRequest(AppRoute.Login, AppRoute.Index));
     }
 
-    // 进入设置页面
     private RelayCommand? _settingsCommand;
 
     public RelayCommand SettingsCommand => _settingsCommand ??= new RelayCommand(ExecuteSettingsCommand);
 
-    /// <summary>
-    /// 进入设置页面
-    /// </summary>
     private void ExecuteSettingsCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -158,14 +146,10 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
             AppRoute.Index));
     }
 
-    // 进入下载管理页面
     private RelayCommand? _downloadManagerCommand;
 
     public RelayCommand DownloadManagerCommand => _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-    /// <summary>
-    /// 进入下载管理页面
-    /// </summary>
     private void ExecuteDownloadManagerCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -173,14 +157,10 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
             AppRoute.Index));
     }
 
-    // 进入工具箱页面
     private RelayCommand? _toolboxCommand;
 
     public RelayCommand ToolboxCommand => _toolboxCommand ??= new RelayCommand(ExecuteToolboxCommand);
 
-    /// <summary>
-    /// 进入工具箱页面
-    /// </summary>
     private void ExecuteToolboxCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -189,11 +169,6 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
     }
 
 
-    /// <summary>
-    /// 进入B站链接的处理逻辑，
-    /// 只负责处理输入，并跳转到视频详情页。<para/>
-    /// 不是支持的格式，则保留输入并向使用者说明。
-    /// </summary>
     private void EnterBili()
     {
         if (string.IsNullOrEmpty(InputText))
@@ -212,9 +187,6 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
     }
 
 
-    /// <summary>
-    /// 更新用户登录信息
-    /// </summary>
     private async Task UpdateUserInfoAsync()
     {
         var cancellationToken = ReplaceCancellationSource(ref _userRefreshCancellation);

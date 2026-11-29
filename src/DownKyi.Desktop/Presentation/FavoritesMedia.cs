@@ -144,14 +144,10 @@ internal class FavoritesMedia : ObservableObject
 
     #region 命令申明
 
-    // 视频标题点击事件
     private RelayCommand? _titleCommand;
 
     public RelayCommand TitleCommand => _titleCommand ??= new RelayCommand(ExecuteTitleCommand);
 
-    /// <summary>
-    /// 视频标题点击事件
-    /// </summary>
     private void ExecuteTitleCommand()
     {
         if (IsUnavailable
@@ -166,14 +162,10 @@ internal class FavoritesMedia : ObservableObject
             new VideoNavigationPayload(input)));
     }
 
-    // 视频的UP主点击事件
     private RelayCommand? _videoUpperCommand;
 
     public RelayCommand VideoUpperCommand => _videoUpperCommand ??= new RelayCommand(ExecuteVideoUpperCommand);
 
-    /// <summary>
-    /// 视频的UP主点击事件
-    /// </summary>
     private void ExecuteVideoUpperCommand()
     {
         var route = _settingsStore.Current.User.Mid == UpMid

@@ -2,18 +2,18 @@ namespace DownKyi.Core.BiliApi.DanmakuApi.Models;
 
 public class BiliDanmaku
 {
-    public long Id { get; set; } //弹幕dmID
-    public int Progress { get; set; } //出现时间
-    public int Mode { get; set; } //弹幕类型
-    public int Fontsize { get; set; } //文字大小
-    public uint Color { get; set; } //弹幕颜色
-    public string MidHash { get; set; } = string.Empty; //发送者UID的HASH
-    public string Content { get; set; } = string.Empty; //弹幕内容
-    public long Ctime { get; set; } //发送时间
+    public long Id { get; set; }
+    public int Progress { get; set; }
+    public int Mode { get; set; }
+    public int Fontsize { get; set; }
+    public uint Color { get; set; }
+    public string MidHash { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public long Ctime { get; set; }
 
-    public int Weight { get; set; } //权重
+    public int Weight { get; set; }
 
-    public int Pool { get; set; } //弹幕池
+    public int Pool { get; set; }
 
     public override string ToString()
     {

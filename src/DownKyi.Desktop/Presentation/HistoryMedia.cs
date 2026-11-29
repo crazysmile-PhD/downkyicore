@@ -25,21 +25,16 @@ internal class HistoryMedia : ObservableObject
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
     }
 
-    // bvid
     public string Bvid { get; set; } = string.Empty;
 
-    // 播放url
     public string Url { get; set; } = string.Empty;
 
-    // UP主的mid
     public long UpMid { get; set; }
 
-    // 类型
     public string Business { get; set; } = string.Empty;
 
     #region 页面属性申明
 
-    // 是否选中
     private bool _isSelected;
 
     public bool IsSelected
@@ -48,7 +43,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _isSelected, value);
     }
 
-    // 封面
     private string _cover = string.Empty;
 
     public string Cover
@@ -57,7 +51,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _cover, value);
     }
 
-    // 视频标题
     private string _title = string.Empty;
 
     public string Title
@@ -66,7 +59,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _title, value);
     }
 
-    // 分P的标题
     private string _subTitle = string.Empty;
 
     public string SubTitle
@@ -75,7 +67,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _subTitle, value);
     }
 
-    // 时长
     private long _duration;
 
     public long Duration
@@ -84,7 +75,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _duration, value);
     }
 
-    // tag标签
     private string _tagName = string.Empty;
 
     public string TagName
@@ -93,7 +83,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _tagName, value);
     }
 
-    // new_desc 剧集或分P描述
     private string _partdesc = string.Empty;
 
     public string Partdesc
@@ -102,7 +91,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _partdesc, value);
     }
 
-    // 观看进度
     private string _progress = string.Empty;
 
     public string Progress
@@ -111,7 +99,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _progress, value);
     }
 
-    // 观看平台
     private VectorImage? _platform;
 
     public VectorImage? Platform
@@ -120,7 +107,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _platform, value);
     }
 
-    // UP主的昵称
     private string _upName = string.Empty;
 
     public string UpName
@@ -129,7 +115,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _upName, value);
     }
 
-    // UP主的头像
     private string _upHeader = string.Empty;
 
     public string UpHeader
@@ -138,7 +123,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _upHeader, value);
     }
 
-    // 是否显示Partdesc
     private bool _partdescVisibility;
 
     public bool PartdescVisibility
@@ -147,7 +131,6 @@ internal class HistoryMedia : ObservableObject
         set => SetProperty(ref _partdescVisibility, value);
     }
 
-    // 是否显示UP主信息和分区信息
     private bool _upAndTagVisibility;
 
     public bool UpAndTagVisibility
@@ -160,14 +143,10 @@ internal class HistoryMedia : ObservableObject
 
     #region 命令申明
 
-    // 视频标题点击事件
     private RelayCommand? _titleCommand;
 
     public RelayCommand TitleCommand => _titleCommand ??= new RelayCommand(ExecuteTitleCommand);
 
-    /// <summary>
-    /// 视频标题点击事件
-    /// </summary>
     private void ExecuteTitleCommand()
     {
         if (BilibiliInputParser.Parse(Url) is not BilibiliMediaInput input)
@@ -181,14 +160,10 @@ internal class HistoryMedia : ObservableObject
             new VideoNavigationPayload(input)));
     }
 
-    // UP主头像点击事件
     private RelayCommand? _upCommand;
 
     public RelayCommand UpCommand => _upCommand ??= new RelayCommand(ExecuteUpCommand);
 
-    /// <summary>
-    /// UP主头像点击事件
-    /// </summary>
     private void ExecuteUpCommand()
     {
         var route = _settingsStore.Current.User.Mid == UpMid

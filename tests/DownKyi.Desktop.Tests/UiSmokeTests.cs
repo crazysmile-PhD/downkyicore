@@ -1480,7 +1480,6 @@ public sealed class UiSmokeTests
 
     private static async Task AssertEveryTypedInteractionHasPresentationAsync(IServiceProvider services)
     {
-        // Load compiled production templates without running App.Initialize or starting a second Host.
         var presentation = new App();
         await using var presentationScope = presentation.ConfigureAwait(true);
         presentation.LoadPresentation();

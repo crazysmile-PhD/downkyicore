@@ -12,13 +12,8 @@ public class RelationFollowInfo : BaseModel
 
     [JsonProperty("special")] public int Special { get; set; }
 
-    // contract_info
     [JsonProperty("uname")] public string Name { get; set; } = string.Empty;
     [JsonProperty("face")] public string Face { get; set; } = string.Empty;
 
     [JsonProperty("sign")] public string Sign { get; set; } = string.Empty;
-    // face_nft
-    // official_verify
-    // vip
-    // nft_icon
 }

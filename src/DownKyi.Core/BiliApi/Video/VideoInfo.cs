@@ -9,12 +9,6 @@ namespace DownKyi.Core.BiliApi.Video;
 
 public static class VideoInfo
 {
-    /// <summary>
-    /// 获取视频详细信息(web端)
-    /// </summary>
-    /// <param name="bvid"></param>
-    /// <param name="aid"></param>
-    /// <returns></returns>
     public static async Task<VideoView?> VideoViewInfoAsync(
         this IBilibiliApiClient client,
         WbiKeys keys,
@@ -24,7 +18,6 @@ public static class VideoInfo
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(keys);
-        // https://api.bilibili.com/x/web-interface/view/detail?bvid=BV1Sg411F7cb&aid=969147110&need_operation_card=1&web_rm_repeat=1&need_elec=1&out_referer=https%3A%2F%2Fspace.bilibili.com%2F42018135%2Ffavlist%3Ffid%3D94341835
 
         var parameters = new Dictionary<string, object?>();
         if (bvid != null)

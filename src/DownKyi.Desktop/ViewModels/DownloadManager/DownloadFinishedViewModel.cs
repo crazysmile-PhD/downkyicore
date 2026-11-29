@@ -45,7 +45,6 @@ internal class DownloadFinishedViewModel : ViewModelBase
         ILogger<DownloadFinishedViewModel> logger
     ) : base(desktopInteractions)
     {
-        // 初始化DownloadedList
         _downloadLists = downloadLists ?? throw new ArgumentNullException(nameof(downloadLists));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _downloadManagerCoordinator = downloadManagerCoordinator
@@ -66,14 +65,9 @@ internal class DownloadFinishedViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 下载完成列表排序事件
     private RelayCommand<object>? _finishedSortCommand;
     public RelayCommand<object> FinishedSortCommand => _finishedSortCommand ??= RequiredParameterCommand.Create<object>(ExecuteFinishedSortCommand);
 
-    /// <summary>
-    /// 下载完成列表排序事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteFinishedSortCommand(object parameter)
     {
         if (parameter is not int index)
@@ -85,22 +79,18 @@ internal class DownloadFinishedViewModel : ViewModelBase
         {
             case 0:
                 _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadAsc);
-                // 更新设置
                 SetDownloadFinishedSort(DownloadFinishedSort.DownloadAsc);
                 break;
             case 1:
                 _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadDesc);
-                // 更新设置
                 SetDownloadFinishedSort(DownloadFinishedSort.DownloadDesc);
                 break;
             case 2:
                 _downloadLists.SortDownloaded(DownloadFinishedSort.Number);
-                // 更新设置
                 SetDownloadFinishedSort(DownloadFinishedSort.Number);
                 break;
             default:
                 _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadAsc);
-                // 更新设置
                 SetDownloadFinishedSort(DownloadFinishedSort.DownloadAsc);
                 break;
         }
@@ -115,13 +105,9 @@ internal class DownloadFinishedViewModel : ViewModelBase
         });
     }
 
-    // 清空下载完成列表事件
     private DownKyiAsyncDelegateCommand? _clearAllDownloadedCommand;
     public DownKyiAsyncDelegateCommand ClearAllDownloadedCommand => _clearAllDownloadedCommand ??= new DownKyiAsyncDelegateCommand(ExecuteClearAllDownloadedCommand, _logger);
 
-    /// <summary>
-    /// 清空下载完成列表事件
-    /// </summary>
     private async Task ExecuteClearAllDownloadedCommand()
     {
         try
@@ -143,13 +129,9 @@ internal class DownloadFinishedViewModel : ViewModelBase
         }
     }
 
-    // 打开视频事件
     private DownKyiAsyncDelegateCommand<DownloadedItem>? _openVideoCommand;
     public DownKyiAsyncDelegateCommand<DownloadedItem> OpenVideoCommand => _openVideoCommand ??= new DownKyiAsyncDelegateCommand<DownloadedItem>(ExecuteOpenVideoCommand, _logger);
 
-    /// <summary>
-    /// 打开视频事件
-    /// </summary>
     private async Task ExecuteOpenVideoCommand(DownloadedItem? downloadedItem)
     {
         if (downloadedItem?.DownloadBase == null)
@@ -161,15 +143,11 @@ internal class DownloadFinishedViewModel : ViewModelBase
         PublishOpenResult(result, DictionaryResource.GetString("OpenVideoFailed"));
     }
 
-    // 打开文件夹事件
     private DownKyiAsyncDelegateCommand<DownloadedItem>? _openFolderCommand;
 
     public DownKyiAsyncDelegateCommand<DownloadedItem> OpenFolderCommand => _openFolderCommand ??= new DownKyiAsyncDelegateCommand<DownloadedItem>(ExecuteOpenFolderCommand, _logger);
 
 
-    /// <summary>
-    /// 打开文件夹事件
-    /// </summary>
     private async Task ExecuteOpenFolderCommand(DownloadedItem? downloadedItem)
     {
         if (downloadedItem?.DownloadBase == null)
@@ -181,14 +159,10 @@ internal class DownloadFinishedViewModel : ViewModelBase
         PublishOpenResult(result, DictionaryResource.GetString("OpenFolderFailed"));
     }
 
-    // 删除事件
     private DownKyiAsyncDelegateCommand<DownloadedItem>? _removeVideoCommand;
 
     public DownKyiAsyncDelegateCommand<DownloadedItem> RemoveVideoCommand => _removeVideoCommand ??= new DownKyiAsyncDelegateCommand<DownloadedItem>(ExecuteRemoveVideoCommand, _logger);
 
-    /// <summary>
-    /// 删除事件
-    /// </summary>
     private async Task ExecuteRemoveVideoCommand(DownloadedItem? downloadedItem)
     {
         if (downloadedItem == null)

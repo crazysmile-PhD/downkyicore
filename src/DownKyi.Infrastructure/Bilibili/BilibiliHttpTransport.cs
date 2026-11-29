@@ -131,7 +131,6 @@ internal sealed class BilibiliHttpTransport
         Func<Stream> createDestination,
         CancellationToken cancellationToken)
     {
-        // HttpContent remains the sole owner of the source stream until this attempt ends.
         var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         Stream output;
         try
@@ -199,7 +198,6 @@ internal sealed class BilibiliHttpTransport
             }
         }
 
-        // Destination errors leave the retry executor as data, then regain their original type.
         if (outputFailure == null)
         {
             operationFailure?.Throw();
@@ -229,7 +227,6 @@ internal sealed class BilibiliHttpTransport
             TimeSpan retryDelay;
             try
             {
-                // ResponseHeadersRead does not apply HttpClient.Timeout to the response body.
                 using var timeout = new CancellationTokenSource(
                     BilibiliServiceCollectionExtensions.RequestTimeout,
                     _timeProvider);

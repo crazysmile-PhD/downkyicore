@@ -15,60 +15,36 @@ public static class ApplicationStorage
         return ApplicationDataPaths.IsPortableMode;
     }
 
-    /// <summary>
-    /// 获取Aria的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetAriaDir()
     {
         CreateDirectory(ApplicationDataPaths.Aria);
         return ApplicationDataPaths.Aria;
     }
 
-    /// <summary>
-    /// 获取日志的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetLogsDir()
     {
         CreateDirectory(ApplicationDataPaths.Logs);
         return ApplicationDataPaths.Logs;
     }
 
-    /// <summary>
-    /// 获取历史记录的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetDownload()
     {
         CreateDirectory(ApplicationDataPaths.Database);
         return ApplicationDataPaths.Download;
     }
 
-    /// <summary>
-    /// 获取历史记录的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetDbPath()
     {
         CreateDirectory(ApplicationDataPaths.Database);
         return ApplicationDataPaths.DbPath;
     }
 
-    /// <summary>
-    /// 获取设置的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetSettings()
     {
         CreateDirectory(ApplicationDataPaths.Config);
         return ApplicationDataPaths.Settings;
     }
 
-    /// <summary>
-    /// 获取登录cookies的文件路径
-    /// </summary>
-    /// <returns></returns>
     public static string GetLogin()
     {
         CreateDirectory(ApplicationDataPaths.Config);
@@ -90,11 +66,6 @@ public static class ApplicationStorage
         return Task.Run(() => RunMaintenance(cancellationToken), cancellationToken);
     }
 
-    /// <summary>
-    /// 若文件夹不存在，则创建文件夹
-    /// </summary>
-    /// <param name="directory"></param>
-    /// <returns></returns>
     private static string CreateDirectory(string directory)
     {
         if (!Directory.Exists(directory))

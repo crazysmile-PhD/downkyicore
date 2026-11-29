@@ -534,7 +534,7 @@ public sealed class SqliteDownloadStoreUpgradeTests : IDisposable
                 .ConfigureAwait(true));
         }
 
-        _fixture.ClearStorePool(); // A process restart does not reuse a pre-migration SQLite connection.
+        _fixture.ClearStorePool();
 
         using var reopened = _fixture.CreateStore();
         await reopened.InitializeAsync(TestContext.Current.CancellationToken);

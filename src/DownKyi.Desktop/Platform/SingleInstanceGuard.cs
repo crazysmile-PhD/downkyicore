@@ -37,7 +37,6 @@ internal sealed class SingleInstanceGuard : IDisposable
         }
         catch (UnauthorizedAccessException)
         {
-            // An existing global mutex may deny access to another Windows user.
             guard = null;
             return false;
         }

@@ -65,7 +65,6 @@
             Name="PublicFavoritesBody"
             RowDefinitions="*,Auto"
             Margin="0,16,0,0">
-            <!--  左侧  -->
             <Grid Grid.Column="0" Margin="0" RowDefinitions="*" Name="FavoritesSummary">
                 <ScrollViewer
                     Grid.Row="0"
@@ -210,7 +209,6 @@
                     </Grid>
                 </ScrollViewer>
             </Grid>
-            <!--  右侧内容区  -->
             <ListBox
                 x:Name="NameFavoritesMedias"
                 Grid.Column="2"
@@ -326,7 +324,6 @@
                     </ControlTheme>
                 </ListBox.ItemContainerTheme>
             </ListBox>
-            <!--  加载gif  -->
             <StackPanel
                 Grid.Column="2"
                 HorizontalAlignment="Center"
@@ -374,7 +371,6 @@
                 Theme="{StaticResource StudioEmptyState}"
                 IsVisible="{Binding MediaNoDataVisibility}" />
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             Grid.Row="2"
             HorizontalAlignment="Center"
@@ -384,7 +380,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="2" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

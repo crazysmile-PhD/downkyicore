@@ -17,7 +17,6 @@ on:
       - 'script/ffmpeg.sh'
   workflow_dispatch:
 
-# Superseded PR candidates are disposable; release/manual runs have unique groups.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -161,7 +160,6 @@ jobs:
             -ExpectedVersion $version `
             -View ValidationMatrix `
             -AsJson
-          # The catalog is the release-package owner. This job only adapts it to GitHub's matrix API.
           "validation_matrix=$matrix" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
 
   build-windows:

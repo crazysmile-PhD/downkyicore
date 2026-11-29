@@ -97,7 +97,6 @@
                 VerticalAlignment="Center"
                 DataContext="{Binding Pager}" />
         </Grid>
-        <!--  加载gif  -->
         <StackPanel
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
@@ -106,7 +105,6 @@
             <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
             <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource FollowerWait}" />
         </StackPanel>
-        <!--  没有数据提示  -->
         <ContentControl Theme="{StaticResource StudioEmptyState}" IsVisible="{Binding NoDataVisibility}" />
     </Grid>
 </UserControl>

@@ -27,7 +27,6 @@ internal class MyHistoryViewModel : ViewModelBase
     private readonly IPersonalMediaCoordinator _personalMediaCoordinator;
     private readonly ISettingsStore _settingsStore;
 
-    // 每页视频数量，暂时在此写死，以后在设置中增加选项
     private const int VideoNumberInPage = 30;
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _downloadCancellation;
@@ -123,14 +122,12 @@ internal class MyHistoryViewModel : ViewModelBase
 
         #region 属性初始化
 
-        // 初始化loading
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
 
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 下载管理按钮
         DownloadManage = ButtonIcon.DownloadManage;
         DownloadManage.Height = 24;
         DownloadManage.Width = 24;
@@ -142,16 +139,12 @@ internal class MyHistoryViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 返回事件
     private RelayCommand? _backSpaceCommand;
 
     public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
 
 
-    /// <summary>
-    /// 返回事件
-    /// </summary>
     protected internal override void ExecuteBackSpace()
     {
         CancelOperations();
@@ -166,15 +159,11 @@ internal class MyHistoryViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 前往下载管理页面
     private RelayCommand? _downloadManagerCommand;
 
     public RelayCommand DownloadManagerCommand =>
         _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-    /// <summary>
-    /// 前往下载管理页面
-    /// </summary>
     private void ExecuteDownloadManagerCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -182,16 +171,11 @@ internal class MyHistoryViewModel : ViewModelBase
             AppRoute.MyHistory));
     }
 
-    // 全选按钮点击事件
     private RelayCommand<object>? _selectAllCommand;
 
     public RelayCommand<object> SelectAllCommand =>
         _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
 
-    /// <summary>
-    /// 全选按钮点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteSelectAllCommand(object parameter)
     {
         if (IsSelectAll)
@@ -210,16 +194,11 @@ internal class MyHistoryViewModel : ViewModelBase
         }
     }
 
-    // 列表选择事件
     private RelayCommand<object>? _mediasCommand;
 
     public RelayCommand<object> MediasCommand =>
         _mediasCommand ??= RequiredParameterCommand.Create<object>(ExecuteMediasCommand);
 
-    /// <summary>
-    /// 列表选择事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteMediasCommand(object parameter)
     {
         if (parameter is not IList selectedMedia)
@@ -230,7 +209,6 @@ internal class MyHistoryViewModel : ViewModelBase
         IsSelectAll = selectedMedia.Count == Medias.Count;
     }
 
-    // 添加选中项到下载列表事件
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddToDownloadCommand =>
@@ -240,10 +218,6 @@ internal class MyHistoryViewModel : ViewModelBase
             executionGate: DownloadCommandGate,
             executionRejected: ShowDownloadPreparationConflict);
 
-    /// <summary>
-    /// 添加选中项到下载列表事件
-    /// </summary>
-    // 添加所有视频到下载列表事件
     private DownKyiAsyncDelegateCommand? _addAllToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddAllToDownloadCommand =>
@@ -285,15 +259,8 @@ internal class MyHistoryViewModel : ViewModelBase
             Volatile.Read(ref _loadVersion),
             _loadCancellation.Token).ConfigureAwait(true);
     }
-    /// <summary>
-    /// 添加所有视频到下载列表事件
-    /// </summary>
     #endregion
 
-    /// <summary>
-    /// 添加到下载
-    /// </summary>
-    /// <param name="isOnlySelected"></param>
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
@@ -402,9 +369,6 @@ internal class MyHistoryViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 初始化页面数据
-    /// </summary>
     private void InitView()
     {
 
@@ -425,10 +389,6 @@ internal class MyHistoryViewModel : ViewModelBase
         IsSelectAll = false;
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
@@ -449,7 +409,6 @@ internal class MyHistoryViewModel : ViewModelBase
 
         if (_mid == 0) return;
 
-        // Navigation history retains this instance. Renew reads without discarding committed pages.
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
         if (!_hasLoadedPage || _resumeInterruptedPage)
         {

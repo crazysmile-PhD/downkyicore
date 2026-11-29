@@ -40,8 +40,6 @@ private final class OpenResult: @unchecked Sendable {
 private let lifecycleObservationInterval: TimeInterval = 0.05
 
 private func advanceMainRunLoop() {
-    // The date bounds one observation interval only. It is not a launch or
-    // termination deadline; the CI job owns the single 20-minute hang limit.
     RunLoop.current.run(until: Date(timeIntervalSinceNow: lifecycleObservationInterval))
 }
 

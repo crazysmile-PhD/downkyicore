@@ -40,7 +40,6 @@ internal static class SettingsSchemaMigrator
 
     private static void MigrateVersionZeroToOne(AppSettings settings)
     {
-        // Version 1 formalizes the existing DTO shape without renaming persisted fields.
         settings.SchemaVersion = 1;
     }
 }
