@@ -37,7 +37,6 @@ public sealed class PersonalSpaceLayoutTests
                     foreach (var button in header.Children.OfType<Button>())
                     {
                         button.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => { });
-                        // Populate bound icons without an account or a network request.
                         foreach (var icon in button.GetVisualDescendants().OfType<ShapePath>())
                         {
                             icon.Width = 24;

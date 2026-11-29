@@ -8,7 +8,6 @@ using DownKyi.Utils;
 
 namespace DownKyi.ViewModels.DownloadManager;
 
-// A view-only grouping of existing tasks; it never owns scheduling or task identity.
 internal sealed class DownloadQueueGroup(DownloadQueueSourceViewState viewState) : ObservableObject
 {
     private bool _filtering;

@@ -90,7 +90,6 @@ public sealed class DownloadTaskRowLayoutTests
                 Assert.False(detailsPanel.IsVisible);
                 Assert.Equal(86, row.Bounds.Height);
 
-                // Empty content must not replace the status binding with a captured string.
                 item.DownloadContent = "视频";
                 item.DownloadStatusTitle = "准备重试";
                 window.UpdateLayout();

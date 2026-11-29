@@ -5,18 +5,8 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Users;
 
-/// <summary>
-/// 用户关系相关
-/// </summary>
 public static class UserRelation
 {
-    /// <summary>
-    /// 查询用户粉丝明细
-    /// </summary>
-    /// <param name="mid">目标用户UID</param>
-    /// <param name="pn">页码</param>
-    /// <param name="ps">每页项数</param>
-    /// <returns></returns>
     public static async Task<RelationFollow?> GetFollowersAsync(
         this IBilibiliApiClient client,
         long mid,
@@ -37,14 +27,6 @@ public static class UserRelation
         return BiliApiRequest.RequirePayload(relationFollower.Data);
     }
 
-    /// <summary>
-    /// 查询用户关注明细
-    /// </summary>
-    /// <param name="mid">目标用户UID</param>
-    /// <param name="pn">页码</param>
-    /// <param name="ps">每页项数</param>
-    /// <param name="order">排序方式</param>
-    /// <returns></returns>
     public static async Task<RelationFollow?> GetFollowingsAsync(
         this IBilibiliApiClient client,
         long mid,
@@ -74,10 +56,6 @@ public static class UserRelation
 
     #region 关注分组相关，只能查询当前登录账户的信息
 
-    /// <summary>
-    /// 查询关注分组列表
-    /// </summary>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<FollowingGroup>?> GetFollowingGroupAsync(
         this IBilibiliApiClient client,
         CancellationToken cancellationToken = default)
@@ -95,14 +73,6 @@ public static class UserRelation
         return BiliApiRequest.RequirePayload(followingGroup.Data);
     }
 
-    /// <summary>
-    /// 查询关注分组明细
-    /// </summary>
-    /// <param name="tagId">分组ID</param>
-    /// <param name="pn">页数</param>
-    /// <param name="ps">每页项数</param>
-    /// <param name="order">排序方式</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<RelationFollowInfo>?> GetFollowingGroupContentAsync(
         this IBilibiliApiClient client,
         long tagId,

@@ -84,7 +84,6 @@ public sealed class UiThemeArchitectureTests
             .SelectMany(source => Regex.Matches(source.Source, "\\bx:Key=\"(?<key>[^\"]+)\"")
                 .Select(match => match.Groups["key"].Value))
             .ToHashSet(StringComparer.Ordinal);
-        // These control resources are supplied by Avalonia's FluentTheme.
         var fluentThemeKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             "DataGridTextColumnCellTextBlockMargin",

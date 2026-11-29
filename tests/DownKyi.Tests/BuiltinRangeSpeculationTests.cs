@@ -29,8 +29,6 @@ public sealed class BuiltinRangeSpeculationTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transfer);
             Assert.True(handler.PrimaryStopped);
             Assert.True(handler.BackupStopped);
-            // Cancellation joins the sole observer before the final checkpoint.
-            // Inspect the wire format independently of its reader.
             var partial = await File.ReadAllBytesAsync(
                 Path.Combine(directory, "media.download"), TestContext.Current.CancellationToken);
             using var checkpoint = JsonDocument.Parse(partial.AsMemory(handler.Payload.Length));
@@ -68,8 +66,6 @@ public sealed class BuiltinRangeSpeculationTests
                 TestContext.Current.CancellationToken);
             Assert.Equal(handler.Payload.Length, result.ReceivedBytes);
             Assert.Equal(2, handler.RangeRequests);
-            // The backup read 4080 bytes of a 4096-byte allowance. Completing
-            // the file or initializing another attempt must not refill it.
             clock.Advance(TimeSpan.FromSeconds(1));
             policy.InitializeBudget(100 * 1024 * 1024);
             var candidate = new BuiltinRangeSample(new BuiltinRangeChunk(0, 31, 0), 32,

@@ -106,7 +106,6 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             item.DownloadBase.FilePath = admittedBasePath;
 
             await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(true);
-            // Once persisted, admission must finish even if the originating UI operation is canceled.
             _downloadLists.AddDownloading(item);
             var taskId = new DownloadTaskId(item.DownloadBase.Id);
             await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);

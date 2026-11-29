@@ -51,8 +51,6 @@ public sealed class LegacyPatternArchitectureTests
     [Fact]
     public void NewArchitectureCannotSynchronouslyReadTaskResult()
     {
-        // Core has wire DTO properties named Result; this guard targets the four
-        // application layers, as it did before all product projects moved to src.
         var violations = ApplicationLayerProjects
             .SelectMany(project => EnumerateSourceFiles(Path.Combine(RepositoryRoot, "src", project)))
             .Where(path => Regex.IsMatch(

@@ -78,8 +78,6 @@ internal sealed class SqliteDownloadStoreOutputReservations(SqliteDownloadStoreD
         ArgumentException.ThrowIfNullOrWhiteSpace(basePath);
         if (ignoreCase != DownloadOutputPathKey.UsesCaseInsensitiveComparison)
         {
-            // Persisted keys only index the policy of this store's platform.
-            // An explicit alternate-policy query must derive identities from paths.
             var requestedKey = DownloadOutputPathKey.Create(basePath, ignoreCase);
             var keys = await GetActiveOutputReservationKeysAsync(ignoreCase, cancellationToken)
                 .ConfigureAwait(false);
@@ -174,7 +172,6 @@ internal sealed class SqliteDownloadStoreOutputReservations(SqliteDownloadStoreD
         }
 
         var prefix = Path.EndsInDirectorySeparator(key) ? key : key + Path.DirectorySeparatorChar;
-        // The next separator character bounds precisely this directory's descendants.
         var prefixEnd = prefix[..^1] + (char)(prefix[^1] + 1);
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();

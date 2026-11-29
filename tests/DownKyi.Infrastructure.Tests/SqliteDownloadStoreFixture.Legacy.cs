@@ -31,8 +31,6 @@ internal sealed partial class SqliteDownloadStoreFixture
 
     internal async Task CreateArchiveV1024DatabaseAsync()
     {
-        // archive/v1.0.24 commit 0ee21336bab983668396c61d435a376f5eb07f71
-        // created this unversioned relational schema in DownloadStorageService.EnsureSchema.
         using var connection = await OpenNewDatabaseAsync().ConfigureAwait(false);
         using var command = connection.CreateCommand();
         command.CommandText = """

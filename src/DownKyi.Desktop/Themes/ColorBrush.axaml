@@ -39,7 +39,6 @@
     <SolidColorBrush x:Key="BrushToggleTrack" Color="{DynamicResource ColorToggleTrack}" />
     <SolidColorBrush x:Key="BrushToggleThumbOff" Color="{DynamicResource ColorToggleThumbOff}" />
 
-    <!-- Fluent ComboBox template resources are redirected to the same neutral interaction owner. -->
     <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{DynamicResource ColorSurfaceOverlay}" />
     <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{DynamicResource ColorBorderSubtle}" />
     <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="{DynamicResource ColorControlFillHover}" />

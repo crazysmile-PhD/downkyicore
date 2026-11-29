@@ -3,8 +3,6 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Users.Models;
 
-// https://api.bilibili.com/x/relation/followers?vmid={mid}&pn={pn}&ps={ps}
-// https://api.bilibili.com/x/relation/followings?vmid={mid}&pn={pn}&ps={ps}&order_type={orderType}
 public class RelationFollowOrigin : BaseModel
 {
     [JsonProperty("data")] public RelationFollow? Data { get; set; }
@@ -14,7 +12,5 @@ public class RelationFollow : BaseModel
 {
     [JsonProperty("list")] public IReadOnlyList<RelationFollowInfo> List { get; set; } = Array.Empty<RelationFollowInfo>();
 
-    //[JsonProperty("re_version")]
-    //public long reVersion { get; set; }
     [JsonProperty("total")] public int Total { get; set; }
 }

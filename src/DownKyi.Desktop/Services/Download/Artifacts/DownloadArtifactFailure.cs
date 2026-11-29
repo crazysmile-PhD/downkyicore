@@ -3,7 +3,6 @@ using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>Stable failure codes shared by artifact operations and their presenter.</summary>
 internal static class DownloadArtifactFailure
 {
     internal const string SubtitleResponseReadFailureCode =

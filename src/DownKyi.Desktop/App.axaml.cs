@@ -30,7 +30,6 @@ internal partial class App : Avalonia.Application, IAsyncDisposable
     private Task? _disposeTask;
 
 #if !DEBUG
-    // Keep the admission identity alive until the process exits. Host shutdown can time out.
     private static SingleInstanceGuard? _processInstanceGuard;
 #endif
 

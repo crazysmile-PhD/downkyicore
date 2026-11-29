@@ -141,7 +141,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
 
         #region 属性初始化
 
-        // 初始化loading
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
@@ -152,7 +151,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
 
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 下载管理按钮
         DownloadManage = ButtonIcon.DownloadManage;
         DownloadManage.Height = 24;
         DownloadManage.Width = 24;
@@ -164,17 +162,12 @@ internal class PublicFavoritesViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 返回
     private RelayCommand? _backSpaceCommand;
 
     public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
-    /// <summary>
-    /// 返回
-    /// </summary>
     protected internal override void ExecuteBackSpace()
     {
-        // 结束任务
         CancelOperations();
 
         if (TryNavigateBack())
@@ -185,14 +178,10 @@ internal class PublicFavoritesViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 前往下载管理页面
     private RelayCommand? _downloadManagerCommand;
 
     public RelayCommand DownloadManagerCommand => _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-    /// <summary>
-    /// 前往下载管理页面
-    /// </summary>
     private void ExecuteDownloadManagerCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -200,28 +189,19 @@ internal class PublicFavoritesViewModel : ViewModelBase
             AppRoute.PublicFavorites));
     }
 
-    // 复制封面URL事件
     private DownKyiAsyncDelegateCommand? _copyCoverUrlCommand;
 
     public DownKyiAsyncDelegateCommand CopyCoverUrlCommand => _copyCoverUrlCommand ??= new DownKyiAsyncDelegateCommand(ExecuteCopyCoverUrlCommand, _logger);
 
-    /// <summary>
-    /// 复制封面URL事件
-    /// </summary>
     private async Task ExecuteCopyCoverUrlCommand()
     {
-        // 复制封面url到剪贴板
         await _clipboardService.SetTextAsync(Favorites.CoverUrl).ConfigureAwait(true);
         _logger.LogInformationMessage("Favorites cover URL copied to the clipboard.");
     }
 
-    // 前往UP主页事件
     private RelayCommand? _upperCommand;
     public RelayCommand UpperCommand => _upperCommand ??= new RelayCommand(ExecuteUpperCommand);
 
-    /// <summary>
-    /// 前往UP主页事件
-    /// </summary>
     private void ExecuteUpperCommand()
     {
         var route = _settingsStore.Current.User.Mid == Favorites.UpperMid
@@ -233,7 +213,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
             Favorites.UpperMid));
     }
 
-    // 添加选中项到下载列表事件
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddToDownloadCommand => _addToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -242,10 +221,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
         executionGate: DownloadCommandGate,
         executionRejected: ShowDownloadPreparationConflict);
 
-    /// <summary>
-    /// 添加选中项到下载列表事件
-    /// </summary>
-    // 添加所有视频到下载列表事件
     private DownKyiAsyncDelegateCommand? _addAllToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddAllToDownloadCommand => _addAllToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -264,9 +239,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
         Notifications.Show(DictionaryResource.GetString("TipDownloadPreparationAlreadyRunning"));
     }
 
-    /// <summary>
-    /// 添加所有视频到下载列表事件
-    /// </summary>
     #endregion
 
     private async Task AddToDownloadAsync(bool isOnlySelected)
@@ -303,9 +275,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 初始化页面元素
-    /// </summary>
     private void InitView()
     {
         _logger.LogDebugMessage("Initializing public favorites view.");
@@ -323,10 +292,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
         FavoritesMedias.Clear();
     }
 
-    /// <summary>
-    /// 接收收藏夹id参数
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
@@ -338,7 +303,6 @@ internal class PublicFavoritesViewModel : ViewModelBase
     {
         try
         {
-            // 根据传入参数不同执行不同任务
             var parameter = navigationContext.Parameters.GetValue<long>("Parameter");
             if (parameter == 0)
             {

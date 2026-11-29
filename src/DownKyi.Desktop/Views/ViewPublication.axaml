@@ -26,7 +26,6 @@
                         <StackPanel Name="nameItemPanel" Background="{TemplateBinding Background}" Margin="0,16,20,12" Cursor="Hand" Orientation="Vertical" Width="208">
                             <Border Name="nameCover" Width="208" Height="130" HorizontalAlignment="Center" CornerRadius="0">
                                 <Border.Background>
-                                    <!--  长宽比：1.6  -->
                                     <ImageBrush
                                         asyncImageLoader:ImageBrushLoader.Source="{Binding CoverUrl}"
                                         asyncImageLoader:ImageBrushLoader.Width="190"
@@ -46,7 +45,6 @@
                                     </Border>
                                 </Grid>
                             </Border>
-                            <!-- Avalonia Bug 如果有emoji TextTrimming="CharacterEllipsis" 会崩溃 -->
                             <Button Name="MediaTitleLink" Theme="{StaticResource PersonalMediaLink}" Command="{Binding TitleCommand}" AutomationProperties.Name="{Binding Title}" Height="44" Margin="0,10,0,0">
                                 <TextBlock
                                     Name="nameTitle"
@@ -132,7 +130,6 @@
         </Grid>
         <TextBlock Grid.Row="1" Background="{DynamicResource SpaceRule}" />
         <Grid Grid.Row="2" ColumnDefinitions="184,*" Name="PublicationBody" RowDefinitions="Auto,*" Margin="0,16,0,0">
-            <!--  左侧tab header  -->
             <ListBox
                 Name="NameLeftTabHeaders"
                 Grid.Column="0"
@@ -211,7 +208,6 @@
                         </ControlTheme>
                     </ListBox.Theme>
                 </ListBox>
-                <!--  加载gif  -->
                 <StackPanel
                     Grid.Row="1"
                     HorizontalAlignment="Center"
@@ -221,7 +217,6 @@
                     <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
                     <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
                 </StackPanel>
-                <!--  没有数据提示  -->
                 <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="1" IsVisible="{Binding NoDataVisibility}" />
                 <TextBlock Grid.Row="2" Background="{DynamicResource SpaceRule}" />
                 <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" Name="LibraryToolbar" RowDefinitions="Auto,48" Margin="0,8,0,0">

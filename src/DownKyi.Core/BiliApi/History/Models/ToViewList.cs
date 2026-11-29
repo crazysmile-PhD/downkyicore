@@ -7,35 +7,15 @@ namespace DownKyi.Core.BiliApi.History.Models
     {
         [JsonProperty("aid")]
         public long Aid { get; set; }
-        // videos
-        // tid
-        // tname
-        // copyright
         [JsonProperty("pic")]
         public string Pic { get; set; } = string.Empty;
         [JsonProperty("title")]
         public string Title { get; set; } = string.Empty;
-        // pubdate
-        // ctime
-        // desc
-        // state
-        // duration
-        // rights
         [JsonProperty("owner")]
         public VideoOwner Owner { get; set; } = new();
-        // stat
-        // dynamic
-        // dimension
-        // short_link_v2
-        // first_frame
-        // page
-        // count
         [JsonProperty("cid")]
         public long Cid { get; set; }
-        // progress
         [JsonProperty("bvid")]
         public string Bvid { get; set; } = string.Empty;
-        // uri
-        // viewed
     }
 }

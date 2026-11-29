@@ -154,7 +154,6 @@ internal static class DownloadTaskDraftFactory
                     OrderFormat.LeadingZeros => page.Order.ToString(
                         "D" + Math.Abs(section.VideoPages.Count).ToString(CultureInfo.InvariantCulture).Length,
                         CultureInfo.InvariantCulture),
-                    // Preserve the legacy placeholder when no order format is selected.
                     _ => "ORDER"
                 },
                 FileNamePart.Section => Format.FormatFileName(sectionCount > 1 ? section.Title : string.Empty),

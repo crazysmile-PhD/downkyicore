@@ -4,7 +4,6 @@ using System.Linq;
 
 namespace DownKyi.ViewModels.DownloadManager;
 
-// Session-only view state survives tab recreation without changing stored download tasks.
 internal sealed class DownloadQueueViewState
 {
     private readonly Dictionary<string, DownloadQueueSourceViewState> _sources = new(StringComparer.Ordinal);

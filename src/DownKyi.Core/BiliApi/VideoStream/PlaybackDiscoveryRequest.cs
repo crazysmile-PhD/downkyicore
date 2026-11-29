@@ -3,10 +3,6 @@ using DownKyi.Core.BiliApi.VideoStream.Models;
 
 namespace DownKyi.Core.BiliApi.VideoStream;
 
-/// <summary>
-/// Describes the media that playback discovery must make available before it can
-/// accept the webpage response without querying the API.
-/// </summary>
 public sealed record PlaybackDiscoveryRequest(
     int PreferredVideoQuality,
     int PreferredAudioQuality,

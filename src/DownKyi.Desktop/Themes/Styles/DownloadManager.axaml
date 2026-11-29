@@ -10,7 +10,6 @@
             <SolidColorBrush x:Key="DownloadWarning">#FF8270</SolidColorBrush>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <!-- The download workspace shares the personal-space palette with denser controls. -->
     <ControlTheme x:Key="DownloadSectionItem" TargetType="ListBoxItem" x:DataType="vmp:TabHeader">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" />

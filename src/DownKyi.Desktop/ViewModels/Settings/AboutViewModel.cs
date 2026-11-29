@@ -90,22 +90,16 @@ internal class AboutViewModel : ViewModelBase
         #endregion
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
 
         _isOnNavigatedTo = true;
 
-        // 是否接收测试版更新
         var about = _settingsStore.Current.About;
         var isReceiveBetaVersion = about.IsReceiveBetaVersion;
         IsReceiveBetaVersion = isReceiveBetaVersion == AllowStatus.Yes;
 
-        // 是否在启动时自动检查更新
         var isAutoUpdateWhenLaunch = about.AutoUpdateWhenLaunch;
         AutoUpdateWhenLaunch = isAutoUpdateWhenLaunch == AllowStatus.Yes;
 
@@ -114,28 +108,20 @@ internal class AboutViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 访问主页事件
     private DownKyiAsyncDelegateCommand? _appNameCommand;
 
     public DownKyiAsyncDelegateCommand AppNameCommand => _appNameCommand ??= new DownKyiAsyncDelegateCommand(ExecuteAppNameCommand, _logger);
 
-    /// <summary>
-    /// 访问主页事件
-    /// </summary>
     private async Task ExecuteAppNameCommand()
     {
         await OpenUriAsync($"https://github.com/{AppConstant.RepoOwner}/{AppConstant.RepoName}/releases").ConfigureAwait(true);
     }
 
-    // 检查更新事件
     private ICommand? _checkUpdateCommand;
 
     public ICommand CheckUpdateCommand => _checkUpdateCommand ??= new DownKyiAsyncDelegateCommand(ExecuteCheckUpdateCommand, _logger);
 
 
-    /// <summary>
-    /// 检查更新事件
-    /// </summary>
     private async Task ExecuteCheckUpdateCommand()
     {
         try
@@ -176,14 +162,10 @@ internal class AboutViewModel : ViewModelBase
         }
     }
 
-    // 意见反馈事件
     private DownKyiAsyncDelegateCommand? _feedbackCommand;
 
     public DownKyiAsyncDelegateCommand FeedbackCommand => _feedbackCommand ??= new DownKyiAsyncDelegateCommand(ExecuteFeedbackCommand, _logger);
 
-    /// <summary>
-    /// 意见反馈事件
-    /// </summary>
     internal async Task ExecuteFeedbackCommand()
     {
         try
@@ -206,7 +188,6 @@ internal class AboutViewModel : ViewModelBase
         }
     }
 
-    // 打开日志目录事件
     private DownKyiAsyncDelegateCommand? _openLogsCommand;
 
     public DownKyiAsyncDelegateCommand OpenLogsCommand => _openLogsCommand ??= new DownKyiAsyncDelegateCommand(ExecuteOpenLogsCommand, _logger);
@@ -221,7 +202,6 @@ internal class AboutViewModel : ViewModelBase
         }
     }
 
-    // 导出脱敏诊断日志事件
     private DownKyiAsyncDelegateCommand? _exportDiagnosticLogCommand;
 
     public DownKyiAsyncDelegateCommand ExportDiagnosticLogCommand =>
@@ -243,14 +223,10 @@ internal class AboutViewModel : ViewModelBase
         }
     }
 
-    // 是否接收测试版更新事件
     private RelayCommand? _receiveBetaVersionCommand;
 
     public RelayCommand ReceiveBetaVersionCommand => _receiveBetaVersionCommand ??= new RelayCommand(ExecuteReceiveBetaVersionCommand);
 
-    /// <summary>
-    /// 是否接收测试版更新事件
-    /// </summary>
     private void ExecuteReceiveBetaVersionCommand()
     {
         var isReceiveBetaVersion = IsReceiveBetaVersion ? AllowStatus.Yes : AllowStatus.No;
@@ -263,14 +239,10 @@ internal class AboutViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 是否在启动时自动检查更新事件
     private RelayCommand? _autoUpdateWhenLaunchCommand;
 
     public RelayCommand AutoUpdateWhenLaunchCommand => _autoUpdateWhenLaunchCommand ??= new RelayCommand(ExecuteAutoUpdateWhenLaunchCommand);
 
-    /// <summary>
-    /// 是否在启动时自动检查更新事件
-    /// </summary>
     private void ExecuteAutoUpdateWhenLaunchCommand()
     {
         var isAutoUpdateWhenLaunch = AutoUpdateWhenLaunch ? AllowStatus.Yes : AllowStatus.No;
@@ -308,10 +280,6 @@ internal class AboutViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 发送需要显示的tip
-    /// </summary>
-    /// <param name="isSucceed"></param>
     private void PublishTip(bool isSucceed)
     {
         if (_isOnNavigatedTo)

@@ -5,31 +5,16 @@ namespace DownKyi.Core.Danmaku2Ass;
 
 internal static class DanmakuAssFormatting
 {
-    /// <summary>
-    /// 向上取整，返回int类型
-    /// </summary>
-    /// <param name="number"></param>
-    /// <returns></returns>
     public static int IntCeiling(float number)
     {
         return (int)Math.Ceiling(number);
     }
 
-    /// <summary>
-    /// 字符长度，1个汉字当2个英文
-    /// </summary>
-    /// <param name="text"></param>
-    /// <returns></returns>
     public static int DisplayLength(string text)
     {
         return Encoding.Default.GetBytes(text).Length;
     }
 
-    /// <summary>
-    /// 修正一些评论者的拼写错误
-    /// </summary>
-    /// <param name="text"></param>
-    /// <returns></returns>
     public static string CorrectTypos(string text)
     {
         text = text.Replace("/n", "\\N", StringComparison.Ordinal);
@@ -38,11 +23,6 @@ internal static class DanmakuAssFormatting
         return text;
     }
 
-    /// <summary>
-    /// 秒数转 时:分:秒 格式
-    /// </summary>
-    /// <param name="seconds"></param>
-    /// <returns></returns>
     public static string Second2hms(float seconds)
     {
         if (seconds < 0)
@@ -66,21 +46,11 @@ internal static class DanmakuAssFormatting
         return $"{hour:D}:{min:D2}:{second:D2}.{dec:D2}";
     }
 
-    /// <summary>
-    /// 颜色值，整型转 RGB
-    /// </summary>
-    /// <param name="integer"></param>
-    /// <returns></returns>
     public static string Int2rgb(int integer)
     {
         return integer.ToString("X", CultureInfo.InvariantCulture).PadLeft(6, '0');
     }
 
-    /// <summary>
-    /// 颜色值，整型转 BGR
-    /// </summary>
-    /// <param name="integer"></param>
-    /// <returns></returns>
     public static string Int2bgr(int integer)
     {
         var rgb = Int2rgb(integer);
@@ -88,11 +58,6 @@ internal static class DanmakuAssFormatting
         return bgr;
     }
 
-    /// <summary>
-    /// 颜色值，整型转 HLS
-    /// </summary>
-    /// <param name="integer"></param>
-    /// <returns></returns>
     public static float[] Int2hls(int integer)
     {
         var rgb = Int2rgb(integer);
@@ -114,14 +79,6 @@ internal static class DanmakuAssFormatting
         return hls;
     }
 
-    /// <summary>
-    /// HLS: Hue, Luminance, Saturation
-    /// H: position in the spectrum
-    /// L: color lightness
-    /// S: color saturation
-    /// </summary>
-    /// <param name="rgb"></param>
-    /// <returns></returns>
     private static float[] Rgb2hls(int[] rgb)
     {
         float[] hls = { 0, 0, 0 };
@@ -162,11 +119,6 @@ internal static class DanmakuAssFormatting
         return hls;
     }
 
-    /// <summary>
-    /// 是否属于暗色
-    /// </summary>
-    /// <param name="integer"></param>
-    /// <returns></returns>
     public static bool IsDark(int integer)
     {
         if (integer == 0)
@@ -180,9 +132,6 @@ internal static class DanmakuAssFormatting
 
         switch (hue)
         {
-            // HSL 色轮见
-            // http://zh.wikipedia.org/zh-cn/HSL和HSV色彩空间
-            // 以下的数值都是我的主观判断认为是暗色
             case > 30 and < 210 when lightness < 33:
             case < 30 or > 210 when lightness < 66:
                 return true;

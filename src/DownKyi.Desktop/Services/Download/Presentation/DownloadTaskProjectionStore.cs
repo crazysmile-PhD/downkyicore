@@ -18,10 +18,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// Projects persisted Domain aggregates into desktop list items.
-/// Runtime state changes enter through <see cref="IDownloadTaskStateService"/>.
-/// </summary>
 internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposable
 {
     private readonly IDownloadTaskCatalog _tasks;
@@ -317,7 +313,6 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
                 preceding != null && pending.Version == preceding.Version && task.Progress == preceding.Progress &&
                 task.Phase is DownloadPhase.Downloading or DownloadPhase.Pausing)
             {
-                // Activity-only commits do not supersede accepted live progress.
                 pending.Version = task.Version;
             }
             else
@@ -346,7 +341,6 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             }
             if (_uiDispatcher == null)
             {
-                // Unbound compatibility models do not have a desktop dispatcher.
                 update();
                 return;
             }
@@ -371,15 +365,11 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
         }
         catch (OperationCanceledException) when (_shutdownToken.IsCancellationRequested)
         {
-            // Shutdown can finish after the dispatcher stops servicing queued work.
-            // The disposed guard also makes any later dispatcher callback inert.
             return;
         }
         catch (Exception exception) when (exception is InvalidOperationException
             or ArgumentException or KeyNotFoundException or OperationCanceledException)
         {
-            // A presentation failure cannot change an already committed command result.
-            // This owned chain is drained before asynchronous disposal completes.
             _logger.LogErrorMessage("Download presentation update failed.", exception);
         }
     }

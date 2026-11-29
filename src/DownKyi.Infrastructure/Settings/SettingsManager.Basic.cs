@@ -13,20 +13,16 @@ public partial class SettingsManager
             value => _appSettings.Basic.UiLanguage = value);
     }
 
-    // 默认下载完成后的操作
     private const AfterDownloadOperation AfterDownload = AfterDownloadOperation.None;
 
-    // 是否监听剪贴板
     private const AllowStatus IsListenClipboard = AllowStatus.Yes;
 
-    // 下载完成列表排序
     private const DownloadFinishedSort FinishedSort = DownloadFinishedSort.DownloadAsc;
 
     public ThemeMode GetThemeMode()
     {
         if (_appSettings.Basic.ThemeMode == ThemeMode.Default)
         {
-            // 第一次获取，先设置默认值
             SetThemeMode(ThemeMode.Default);
             return ThemeMode.Default;
         }
@@ -42,15 +38,10 @@ public partial class SettingsManager
             v => _appSettings.Basic.ThemeMode = v);
     }
 
-    /// <summary>
-    /// 获取下载完成后的操作
-    /// </summary>
-    /// <returns></returns>
     public AfterDownloadOperation GetAfterDownloadOperation()
     {
         if (_appSettings.Basic.AfterDownload == AfterDownloadOperation.NotSet)
         {
-            // 第一次获取，先设置默认值
             SetAfterDownloadOperation(AfterDownload);
             return AfterDownload;
         }
@@ -58,11 +49,6 @@ public partial class SettingsManager
         return _appSettings.Basic.AfterDownload;
     }
 
-    /// <summary>
-    /// 设置下载完成后的操作
-    /// </summary>
-    /// <param name="afterDownload"></param>
-    /// <returns></returns>
     public bool SetAfterDownloadOperation(AfterDownloadOperation afterDownload)
     {
         return SetProperty(
@@ -71,15 +57,10 @@ public partial class SettingsManager
             v => _appSettings.Basic.AfterDownload = v);
     }
 
-    /// <summary>
-    /// 是否监听剪贴板
-    /// </summary>
-    /// <returns></returns>
     public AllowStatus GetIsListenClipboard()
     {
         if (_appSettings.Basic.IsListenClipboard == AllowStatus.None)
         {
-            // 第一次获取，先设置默认值
             SetIsListenClipboard(IsListenClipboard);
             return IsListenClipboard;
         }
@@ -87,11 +68,6 @@ public partial class SettingsManager
         return _appSettings.Basic.IsListenClipboard;
     }
 
-    /// <summary>
-    /// 是否监听剪贴板
-    /// </summary>
-    /// <param name="isListen"></param>
-    /// <returns></returns>
     public bool SetIsListenClipboard(AllowStatus isListen)
     {
         return SetProperty(
@@ -100,15 +76,10 @@ public partial class SettingsManager
             v => _appSettings.Basic.IsListenClipboard = v);
     }
 
-    /// <summary>
-    /// 获取下载完成列表排序
-    /// </summary>
-    /// <returns></returns>
     public DownloadFinishedSort GetDownloadFinishedSort()
     {
         if (_appSettings.Basic.DownloadFinishedSort == DownloadFinishedSort.NotSet)
         {
-            // 第一次获取，先设置默认值
             SetDownloadFinishedSort(FinishedSort);
             return FinishedSort;
         }
@@ -116,11 +87,6 @@ public partial class SettingsManager
         return _appSettings.Basic.DownloadFinishedSort;
     }
 
-    /// <summary>
-    /// 设置下载完成列表排序
-    /// </summary>
-    /// <param name="finishedSort"></param>
-    /// <returns></returns>
     public bool SetDownloadFinishedSort(DownloadFinishedSort finishedSort)
     {
         return SetProperty(

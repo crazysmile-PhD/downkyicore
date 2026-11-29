@@ -45,7 +45,6 @@ internal static class ImageBrushLoader
         {
             if (newValue is not null)
             {
-                // 注意缩放比例
                 var width = GetWidth(imageBrush);
                 var height = GetHeight(imageBrush);
                 PixelSize? size = null;

@@ -30,7 +30,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
     private int _activeTabId = -1;
     private int _activePage = 1;
 
-    // mid
     private long mid = -1;
 
     public UserSpaceViewModel(
@@ -46,10 +45,8 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
         #region 属性初始化
 
-        // 返回按钮
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 初始化loading
         Loading = true;
 
         TabLeftBanners = new ObservableCollection<TabLeftBanner>();
@@ -60,14 +57,10 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 返回事件
     private RelayCommand? _backSpaceCommand;
 
     public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
-    /// <summary>
-    /// 返回事件
-    /// </summary>
     protected internal override void ExecuteBackSpace()
     {
         if (TryNavigateBack())
@@ -78,15 +71,10 @@ internal partial class UserSpaceViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 左侧tab点击事件
     private RelayCommand<object>? _tabLeftBannersCommand;
 
     public RelayCommand<object> TabLeftBannersCommand => _tabLeftBannersCommand ??= RequiredParameterCommand.Create<object>(ExecuteTabLeftBannersCommand);
 
-    /// <summary>
-    /// 左侧tab点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteTabLeftBannersCommand(object parameter)
     {
         if (parameter is not TabLeftBanner banner)
@@ -132,14 +120,10 @@ internal partial class UserSpaceViewModel : ViewModelBase
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
-    // 右侧tab点击事件
     private RelayCommand<object>? _tabRightBannersCommand;
 
     public RelayCommand<object> TabRightBannersCommand => _tabRightBannersCommand ??= RequiredParameterCommand.Create<object>(ExecuteTabRightBannersCommand);
 
-    /// <summary>
-    /// 右侧tab点击事件
-    /// </summary>
     private void ExecuteTabRightBannersCommand(object parameter)
     {
         if (!(parameter is TabRightBanner banner))
@@ -180,9 +164,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 初始化页面
-    /// </summary>
     private void InitView()
     {
         _loadedMid = null;
@@ -203,7 +184,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
         SelectedRightBanner = -1;
 
-        // 将内容置空，使其不指向任何页面
         Navigation.ClearRegion(AppNavigationRegion.UserSpace);
 
         ContentVisibility = false;
@@ -212,9 +192,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
         NoDataVisibility = false;
     }
 
-    /// <summary>
-    /// 更新用户信息
-    /// </summary>
     private async Task UpdateSpaceInfoAsync()
     {
         var cancellationToken = ResetLoadCancellation();
@@ -252,7 +229,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
     {
         var userInfo = snapshot.User;
 
-        // 是否获取到数据
         if (userInfo == null)
         {
             Background = null;
@@ -264,7 +240,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
         }
         else
         {
-            // 头像
             Header = userInfo.Face;
             UserName = userInfo.Name;
             var sexUri = userInfo.Sex switch
@@ -273,9 +248,7 @@ internal partial class UserSpaceViewModel : ViewModelBase
                 "女" => new Uri("avares://DownKyi.Desktop/Resources/sex/female.png"),
                 _ => null
             };
-            // 性别
             Sex = sexUri == null ? null : ImageHelper.LoadFromResource(sexUri);
-            // 等级
             Level = ImageHelper.LoadFromResource(new Uri($"avares://DownKyi.Desktop/Resources/level/lv{userInfo.Level}.png"));
             VipType = userInfo.Vip?.Label?.Text ?? string.Empty;
             VipTypeVisibility = !string.IsNullOrEmpty(VipType);
@@ -325,7 +298,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
             IconColor = "#FFFF6699",
             Title = DictionaryResource.GetString("PublicFavorites")
         });
-        // 关系状态数
         var relationStat = snapshot.Relation;
         if (relationStat != null)
         {
@@ -345,7 +317,6 @@ internal partial class UserSpaceViewModel : ViewModelBase
             });
         }
 
-        // UP主状态数，需要任意用户登录，否则不会返回任何数据
         var upStat = snapshot.Statistics;
         if (upStat is { Archive: not null, Article: not null })
         {
@@ -378,16 +349,11 @@ internal partial class UserSpaceViewModel : ViewModelBase
         NavigateTab(0);
     }
 
-    /// <summary>
-    /// 接收mid参数
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
 
-        // 根据传入参数不同执行不同任务
         var parameter = navigationContext.Parameters.GetValue<long>("Parameter");
         if (parameter == 0)
         {

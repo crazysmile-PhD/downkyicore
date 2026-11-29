@@ -1,9 +1,6 @@
 using DownKyi.Application.Settings;
 namespace DownKyi.Infrastructure.Settings.Models;
 
-/// <summary>
-/// 基本
-/// </summary>
 public class BasicSettings
 {
     public ThemeMode ThemeMode { get; set; } = ThemeMode.Default;

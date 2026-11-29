@@ -41,7 +41,6 @@
                 </StackPanel>
             </Button>
         </Grid>
-        <!--  顶部Tab  -->
         <ListBox
             Name="NameTabHeaders"
             Theme="{StaticResource PersonalTabs}"
@@ -70,7 +69,6 @@
             </ListBox.ItemsPanel>
         </ListBox>
 
-        <!--  内容区  -->
         <ContentControl Grid.Row="2" Content="{Binding RegionContent}" />
     </Grid>
 </UserControl>

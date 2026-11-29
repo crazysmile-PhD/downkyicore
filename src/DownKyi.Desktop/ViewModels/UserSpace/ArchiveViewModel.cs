@@ -12,9 +12,6 @@ using DownKyi.Utils;
 
 namespace DownKyi.ViewModels.UserSpace;
 
-/// <summary>
-/// 投稿页面
-/// </summary>
 internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
 {
     public const string Tag = "PageUserSpaceArchive";
@@ -57,15 +54,10 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
 
     #region 命令申明
 
-    // 视频选择事件
     private RelayCommand<object>? _publicationZonesCommand;
 
     public RelayCommand<object> PublicationZonesCommand => _publicationZonesCommand ??= RequiredParameterCommand.Create<object>(ExecutePublicationZonesCommand);
 
-    /// <summary>
-    /// 视频选择事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecutePublicationZonesCommand(object parameter)
     {
         if (parameter is not PublicationZone zone)
@@ -80,7 +72,6 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
                 .Select(item => new PublicationNavigationZone(item.Tid, item.Name, item.Count))
                 .ToArray());
 
-        // 进入视频页面
         Navigation.Navigate(new AppNavigationRequest(
             AppRoute.Publication,
             AppRoute.UserSpace,
@@ -99,10 +90,6 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
         SelectedItem = -1;
     }
 
-    /// <summary>
-    /// 接收mid参数
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
@@ -112,7 +99,6 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
         PublicationZones.Clear();
         SelectedItem = -1;
 
-        // 根据传入参数不同执行不同任务
         var parameter = navigationContext.Parameters
             .GetValue<IReadOnlyList<SpacePublicationListTypeVideoZone>>("object");
         if (parameter == null)
@@ -120,7 +106,6 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
             return;
         }
 
-        // 传入mid
         _mid = navigationContext.Parameters.GetValue<long>("mid");
 
         var videoCount = 0;
@@ -143,7 +128,6 @@ internal class ArchiveViewModel : ViewModelBase, IUserSpacePageLifetime
             });
         }
 
-        // 全部
         _publicationZones.Insert(0, new PublicationZone
         {
             Tid = 0,

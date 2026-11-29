@@ -65,7 +65,6 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
 
     public bool HasSubtitleLoadFailed => SubtitleDiscoveryStatus == DownloadSettingsDialog.SubtitleTrackDiscoveryStatus.Failed;
 
-    // 历史文件夹的数量
     private const int MaxDirectoryListCount = 20;
 
     #region 页面属性申明
@@ -234,7 +233,6 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
 
         FolderIcon = NormalIcon.Current.Folder;
 
-        // 下载内容
         var videoSettings = _settingsStore.Current.Video;
         var videoContent = videoSettings.Content;
 
@@ -259,7 +257,6 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
 
         UpdateDownloadAll();
 
-        // 历史下载目录
         DirectoryList = new ObservableCollection<string>(videoSettings.HistoryVideoRootPaths);
         var directory = videoSettings.SaveVideoRootPath;
         if (!DirectoryList.Contains(directory))
@@ -316,7 +313,6 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
         }
 
         _subtitleCancellation ??= new CancellationTokenSource();
-        // Retained until close so every query, including a failed query, is observed by the dialog lifetime.
         _subtitleLoad = LoadSubtitleTracksAsync(_subtitlePage, _subtitleCancellation.Token);
     }
 
@@ -369,14 +365,10 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
 
     #region 命令申明
 
-    // 浏览文件夹事件
     private DownKyiAsyncDelegateCommand? _browseCommand;
 
     public DownKyiAsyncDelegateCommand BrowseCommand => _browseCommand ??= new DownKyiAsyncDelegateCommand(ExecuteBrowseCommand, _logger);
 
-    /// <summary>
-    /// 浏览文件夹事件
-    /// </summary>
     private async Task ExecuteBrowseCommand()
     {
         var directory = await SetDirectory().ConfigureAwait(true);
@@ -397,14 +389,10 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
         }
     }
 
-    // 所有内容选择事件
     private RelayCommand? _downloadAllCommand;
 
     public RelayCommand DownloadAllCommand => _downloadAllCommand ??= new RelayCommand(ExecuteDownloadAllCommand);
 
-    /// <summary>
-    /// 所有内容选择事件
-    /// </summary>
     private void ExecuteDownloadAllCommand()
     {
         if (DownloadAll)
@@ -514,15 +502,11 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
                       DownloadCover;
     }
 
-    // 确认下载事件
     private RelayCommand? _downloadCommand;
 
     public RelayCommand DownloadCommand => _downloadCommand ??= new RelayCommand(ExecuteDownloadCommand,
         () => !DownloadSubtitle || !IsSubtitleLoading);
 
-    /// <summary>
-    /// 确认下载事件
-    /// </summary>
     private void ExecuteDownloadCommand()
     {
         if (DownloadSubtitle && IsSubtitleLoading) return;
@@ -531,14 +515,10 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
             return;
         }
 
-        // 将Directory移动到第一项
-        // 如果直接在ComboBox中选择的就需要
-        // 否则选中项不会在下次出现在第一项
         var selectedDirectory = Directory;
         ListHelper.InsertUnique(DirectoryList, selectedDirectory, 0);
         Directory = selectedDirectory;
 
-        // 返回数据
         var requestedContent = new DownloadContentSelection(
             DownloadAudio,
             DownloadVideo,
@@ -597,14 +577,8 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
 
     #endregion
 
-    /// <summary>
-    /// 设置下载路径
-    /// </summary>
-    /// <returns></returns>
     private async Task<string?> SetDirectory()
     {
-        // 下载目录
-        // 弹出选择下载目录的窗口
         return await _filePickerService.SelectFolderAsync().ConfigureAwait(true);
     }
 }

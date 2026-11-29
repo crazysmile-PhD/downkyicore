@@ -3,15 +3,8 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Core.BiliApi.Favorites.Models;
 
-// https://api.bilibili.com/x/v3/fav/folder/info
 public class FavoritesMetaInfoOrigin : BaseModel
 {
-    //[JsonProperty("code")]
-    //public int Code { get; set; }
-    //[JsonProperty("message")]
-    //public string Message { get; set; } = string.Empty;
-    //[JsonProperty("ttl")]
-    //public int Ttl { get; set; }
     [JsonProperty("data")] public FavoritesMetaInfo? Data { get; set; }
 }
 
@@ -22,22 +15,18 @@ public class FavoritesMetaInfo : BaseModel
 
     [JsonProperty("mid")] public long Mid { get; set; }
 
-    // attr
     [JsonProperty("title")] public string Title { get; set; } = string.Empty;
     [JsonProperty("cover")] public string Cover { get; set; } = string.Empty;
 
     [JsonProperty("upper")] public FavUpper Upper { get; set; } = new();
 
-    // cover_type
     [JsonProperty("cnt_info")] public FavStatus CntInfo { get; set; } = new();
 
-    // type
     [JsonProperty("intro")] public string Intro { get; set; } = string.Empty;
     [JsonProperty("ctime")] public long Ctime { get; set; }
 
     [JsonProperty("mtime")] public long Mtime { get; set; }
 
-    // state
     [JsonProperty("fav_state")] public int FavState { get; set; }
     [JsonProperty("like_state")] public int LikeState { get; set; }
     [JsonProperty("media_count")] public int MediaCount { get; set; }

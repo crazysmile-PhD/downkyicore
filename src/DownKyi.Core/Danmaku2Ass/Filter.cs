@@ -3,9 +3,6 @@ using System.Text;
 
 namespace DownKyi.Core.Danmaku2Ass;
 
-/// <summary>
-/// 过滤器基类
-/// </summary>
 public abstract class Filter
 {
     public abstract IReadOnlyList<Danmaku> DoFilter(IReadOnlyList<Danmaku> danmakus);
@@ -19,9 +16,6 @@ public abstract class Filter
     }
 }
 
-/// <summary>
-/// 顶部样式过滤器
-/// </summary>
 public class TopFilter : Filter
 {
     public override IReadOnlyList<Danmaku> DoFilter(IReadOnlyList<Danmaku> danmakus)
@@ -30,9 +24,6 @@ public class TopFilter : Filter
     }
 }
 
-/// <summary>
-/// 底部样式过滤器
-/// </summary>
 public class BottomFilter : Filter
 {
     public override IReadOnlyList<Danmaku> DoFilter(IReadOnlyList<Danmaku> danmakus)
@@ -41,9 +32,6 @@ public class BottomFilter : Filter
     }
 }
 
-/// <summary>
-/// 滚动样式过滤器
-/// </summary>
 public class ScrollFilter : Filter
 {
     public override IReadOnlyList<Danmaku> DoFilter(IReadOnlyList<Danmaku> danmakus)
@@ -52,9 +40,6 @@ public class ScrollFilter : Filter
     }
 }
 
-/// <summary>
-/// 自定义弹幕过滤器
-/// </summary>
 public sealed class CustomDanmakuFilter : Filter
 {
     private readonly bool _removeEmojiAndSpecialCharacters;

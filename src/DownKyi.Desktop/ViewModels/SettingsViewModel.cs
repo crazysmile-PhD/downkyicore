@@ -63,14 +63,10 @@ internal class SettingsViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 返回事件
     private RelayCommand? _backSpaceCommand;
 
     public RelayCommand BackSpaceCommand => _backSpaceCommand ??= new RelayCommand(ExecuteBackSpace);
 
-    /// <summary>
-    /// 返回事件
-    /// </summary>
     protected internal override void ExecuteBackSpace()
     {
         if (TryNavigateBack())
@@ -81,15 +77,10 @@ internal class SettingsViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 左侧tab点击事件
     private RelayCommand<object>? _leftTabHeadersCommand;
 
     public RelayCommand<object> LeftTabHeadersCommand => _leftTabHeadersCommand ??= RequiredParameterCommand.Create<object>(ExecuteLeftTabHeadersCommand);
 
-    /// <summary>
-    /// 左侧tab点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteLeftTabHeadersCommand(object parameter)
     {
         if (parameter is not TabHeader tabHeader)
@@ -121,9 +112,6 @@ internal class SettingsViewModel : ViewModelBase
 
     public RelayCommand LoadedCommand => _loadedCommand ??= new RelayCommand(ExecuteLoadedCommand);
 
-    /// <summary>
-    /// region加载完成事件
-    /// </summary>
     private void ExecuteLoadedCommand()
     {
         Navigation.NavigateRegion(AppNavigationRegion.Settings, AppRoute.SettingsBasic);
@@ -131,15 +119,10 @@ internal class SettingsViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
 
-        // 进入设置页面时显示的设置项
         SelectTabId = 0;
 
         PropertyChangeAsync(() =>

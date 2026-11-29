@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>Ephemeral network observations; the chunk remains the position owner.</summary>
 internal sealed class BuiltinRangeActivity(BuiltinRangeChunk chunk, TimeProvider clock, TimeSpan smoothingWindow)
 {
     private readonly Lock _gate = new();
@@ -76,8 +75,6 @@ internal sealed class BuiltinRangeActivity(BuiltinRangeChunk chunk, TimeProvider
             if (elapsed > 0)
             {
                 var measured = (_bytes - _sampleBytes) / elapsed;
-                // A sliding estimate forgets early bursts and decays during a
-                // read stall. Local disk/bandwidth waits add no network time.
                 var alpha = 1 - Math.Exp(-elapsed / smoothingWindow.TotalSeconds);
                 _rate = _hasRate && _rate > 0 ? _rate + alpha * (measured - _rate) : measured;
                 _hasRate = true;
@@ -85,8 +82,6 @@ internal sealed class BuiltinRangeActivity(BuiltinRangeChunk chunk, TimeProvider
                 _sampleBytes = _bytes;
             }
 
-            // Expire a burst after a full silent window. EMA alone can otherwise
-            // hide a stalled read until the whole-source watchdog replaces it.
             if (seconds - _lastByteSeconds >= smoothingWindow.TotalSeconds * 2)
             {
                 _rate = 0;

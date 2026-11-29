@@ -50,8 +50,6 @@ public sealed class SqliteDownloadTaskStore :
         _outputReservations = new SqliteDownloadStoreOutputReservations(_database);
     }
 
-    // SQLite is synchronous. Dispatch foreground calls, and reuse an existing
-    // pool thread without a synchronization context for background calls.
     public Task InitializeAsync(CancellationToken cancellationToken) =>
         ExecuteAsync(() => _database.InitializeAsync(cancellationToken), cancellationToken);
 

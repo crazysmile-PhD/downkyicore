@@ -13,12 +13,10 @@
              xmlns:userSpaceVm="using:DownKyi.ViewModels.UserSpace"
              xmlns:userSpaceViews="using:DownKyi.Views.UserSpace"
              x:Class="DownKyi.App">
-    <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
 
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- Startup fallback; DesktopLanguageController replaces it before views are created. -->
                 <ResourceInclude Source="/Languages/zh-CN.axaml" />
                 <ResourceInclude Source="/Themes/DesignTokens.axaml" />
                 <ResourceInclude Source="/Themes/ThemeDefault.axaml" />

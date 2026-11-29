@@ -255,8 +255,6 @@ internal sealed class BilibiliLoginSession : IBilibiliLoginSession
 
     private static bool IsPersistableCookieDomain(string domain)
     {
-        // The production cookie provider emits one shared header, so only cookies
-        // explicitly scoped to the Bilibili parent domain may leave this session.
         return domain.TrimStart('.').Equals(
             "bilibili.com",
             StringComparison.OrdinalIgnoreCase);

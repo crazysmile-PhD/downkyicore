@@ -35,7 +35,6 @@
                             </Interaction.Behaviors>
                             <Border Name="nameCover" Width="208" Height="130" HorizontalAlignment="Center" CornerRadius="0">
                                 <Border.Background>
-                                    <!--  长宽比：1.6  -->
                                     <ImageBrush
                                         asyncImageLoader:ImageBrushLoader.Source="{Binding Cover}"
                                         asyncImageLoader:ImageBrushLoader.Width="190"
@@ -180,7 +179,6 @@
                     </ControlTheme>
                 </ListBox.Theme>
             </ListBox>
-            <!--  加载gif  -->
             <StackPanel
                 Grid.Row="0"
                 HorizontalAlignment="Center"
@@ -190,7 +188,6 @@
                 <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding Loading}" />
                 <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource PublicationWait}" />
             </StackPanel>
-            <!--  没有数据提示  -->
             <ContentControl Theme="{StaticResource StudioEmptyState}" Grid.Row="0" IsVisible="{Binding NoDataVisibility}" />
             <TextBlock Grid.Row="1" Background="{DynamicResource SpaceRule}" />
             <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" Name="LibraryToolbar" RowDefinitions="Auto,48" Margin="0,8,0,0">

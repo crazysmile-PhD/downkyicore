@@ -46,9 +46,6 @@ public static class DanmakuSender
         return crcstart;
     }
 
-    /// <summary>
-    /// 将 Bilibili 用户 UID 转换为弹幕中的 midHash。
-    /// </summary>
     public static string GetMidHash(long userId)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(userId);
@@ -87,7 +84,7 @@ public static class DanmakuSender
         var resultArray = new object[2];
 
         var result = "";
-        uint tc; // = 0x00;
+        uint tc;
         var hashcode = Crc32(i.ToString(CultureInfo.InvariantCulture));
         tc = (uint)(hashcode & 0xff ^ index[2]);
 
@@ -118,18 +115,12 @@ public static class DanmakuSender
         }
 
         result += (tc - 48).ToString(CultureInfo.InvariantCulture);
-        //hashcode = crctable[index[0]] ^ (hashcode >> 8);
 
         resultArray[0] = 1;
         resultArray[1] = result;
         return resultArray;
     }
 
-    /// <summary>
-    /// 查询弹幕发送者
-    /// </summary>
-    /// <param name="userId"></param>
-    /// <returns></returns>
     public static string FindDanmakuSender(string userId)
     {
         return FindDanmakuSender(userId, CancellationToken.None);

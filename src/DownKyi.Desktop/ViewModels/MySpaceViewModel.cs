@@ -28,7 +28,6 @@ internal partial class MySpaceViewModel : ViewModelBase
     private readonly ISettingsStore _settingsStore;
     private CancellationTokenSource? _loadCancellation;
 
-    // mid
     private long _mid = -1;
 
     public MySpaceViewModel(
@@ -44,16 +43,12 @@ internal partial class MySpaceViewModel : ViewModelBase
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         #region 属性初始化
 
-        // 返回按钮
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 退出登录按钮
         Logout = NavigationIcon.CreateLogout();
 
-        // 初始化loading
         Loading = true;
 
-        // B站图标
         CoinIcon = NormalIcon.Current.CoinIcon;
         MoneyIcon = NormalIcon.Current.MoneyIcon;
         BindingEmail = NormalIcon.Current.BindingEmail;
@@ -87,12 +82,8 @@ internal partial class MySpaceViewModel : ViewModelBase
 
     public RelayCommand LogoutCommand => _logoutCommand ??= new RelayCommand(ExecuteLogoutCommand);
 
-    /// <summary>
-    /// 退出登录事件
-    /// </summary>
     private void ExecuteLogoutCommand()
     {
-        // 注销
         LoginHelper.Logout(_settingsStore);
 
         if (!TryNavigateBack())
@@ -105,9 +96,6 @@ internal partial class MySpaceViewModel : ViewModelBase
 
     public RelayCommand StatusListCommand => _statusListCommand ??= new RelayCommand(ExecuteStatusListCommand);
 
-    /// <summary>
-    /// 页面选择事件
-    /// </summary>
     private void ExecuteStatusListCommand()
     {
         if (SelectedStatus == -1)
@@ -144,7 +132,6 @@ internal partial class MySpaceViewModel : ViewModelBase
         SelectedStatus = -1;
     }
 
-    // 页面选择事件
     private DownKyiAsyncDelegateCommand? _packageListCommand;
 
     public DownKyiAsyncDelegateCommand PackageListCommand =>
@@ -152,9 +139,6 @@ internal partial class MySpaceViewModel : ViewModelBase
             ExecutePackageListCommandAsync,
             _logger);
 
-    /// <summary>
-    /// 页面选择事件
-    /// </summary>
     private async Task ExecutePackageListCommandAsync()
     {
         var selectedPackage = SelectedPackage;
@@ -200,9 +184,6 @@ internal partial class MySpaceViewModel : ViewModelBase
 
     #endregion
 
-    /// <summary>
-    /// 初始化页面
-    /// </summary>
     private void InitView()
     {
         Background = null;
@@ -268,9 +249,6 @@ internal partial class MySpaceViewModel : ViewModelBase
         NoDataVisibility = false;
     }
 
-    /// <summary>
-    /// 更新用户信息
-    /// </summary>
     private async Task UpdateSpaceInfoAsync()
     {
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
@@ -352,16 +330,11 @@ internal partial class MySpaceViewModel : ViewModelBase
         NoDataVisibility = true;
     }
 
-    /// <summary>
-    /// 接收mid参数
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
 
-        // 根据传入参数不同执行不同任务
         var parameter = navigationContext.Parameters.GetValue<long>("Parameter");
         if (parameter == 0)
         {

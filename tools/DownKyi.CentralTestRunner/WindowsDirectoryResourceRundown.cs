@@ -49,8 +49,6 @@ internal static class WindowsDirectoryResourceRundown
                 throw new DirectoryResourceRundownTimeoutException(resourcePath, timeout, error);
             }
 
-            // Windows has no notification for a path's sharing state. Yield and
-            // re-check the actual DELETE-access condition until the deadline.
             await Task.Yield();
         }
     }

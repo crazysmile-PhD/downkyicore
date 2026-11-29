@@ -33,7 +33,6 @@ internal class DelogoViewModel : ViewModelBase
 {
     public const string Tag = "PageToolboxDelogo";
 
-    // 是否正在执行去水印任务
     private bool _isDelogo;
     private readonly IFilePickerService _filePickerService;
     private readonly Func<string, TimeSpan, CancellationToken, Task<MemoryStream>> _extractFrameAsync;
@@ -184,15 +183,11 @@ internal class DelogoViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 选择视频事件
     private DownKyiAsyncDelegateCommand? _selectVideoCommand;
 
     public DownKyiAsyncDelegateCommand SelectVideoCommand => _selectVideoCommand ??= new DownKyiAsyncDelegateCommand(
         ExecuteSelectVideoCommand, _logger, () => !IsDisposed);
 
-    /// <summary>
-    /// 选择视频事件
-    /// </summary>
     private async Task ExecuteSelectVideoCommand()
     {
         if (_isDelogo)
@@ -245,7 +240,6 @@ internal class DelogoViewModel : ViewModelBase
         var previous = _source;
         _videoPath = videoPath;
         _source = frame;
-        // The page owns the frame before bindings observe the new selection.
         frame = null;
         try
         {
@@ -258,7 +252,6 @@ internal class DelogoViewModel : ViewModelBase
         }
     }
 
-    // 去水印事件
     private DownKyiAsyncDelegateCommand? _delogoCommand;
 
     private RelayCommand<string>? _logoWidthCommand;
@@ -288,9 +281,6 @@ internal class DelogoViewModel : ViewModelBase
 
     public DownKyiAsyncDelegateCommand DelogoCommand => _delogoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteDelogoCommand, _logger);
 
-    /// <summary>
-    /// 去水印事件
-    /// </summary>
     private async Task ExecuteDelogoCommand()
     {
         if (_isDelogo)
@@ -329,7 +319,6 @@ internal class DelogoViewModel : ViewModelBase
             return;
         }
 
-        // 新文件名
         var newFileName = VideoPath.Insert(VideoPath.Length - 4, "_delogo");
         var appendOutput = _output.BeginOperation();
 
@@ -374,15 +363,10 @@ internal class DelogoViewModel : ViewModelBase
         OnPropertyChanged(propertyName);
     }
 
-    // Status改变事件
     private RelayCommand<object>? _statusCommand;
 
     public RelayCommand<object> StatusCommand => _statusCommand ??= RequiredParameterCommand.Create<object>(ExecuteStatusCommand);
 
-    /// <summary>
-    /// Status改变事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteStatusCommand(object parameter)
     {
         if (parameter is not TextBox output)

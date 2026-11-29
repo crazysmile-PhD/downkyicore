@@ -286,8 +286,6 @@ public sealed class TargetedResourceForensicsWindowsTests
                 DeleteAccessState.SharingViolation,
                 TargetedResourceForensics.ProbeDeleteAccess(targetDirectory).State);
             forensics.MarkCancellationRequested();
-            // Controlled fault: publish cleanup-return while the known owner is
-            // deliberately alive, then prove the recorder correlates its rundown.
             Assert.Equal(
                 DeleteAccessState.SharingViolation,
                 forensics.MarkCleanupReturned().State);

@@ -21,9 +21,6 @@ using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// Owns one add-to-download session from media selection through queue admission.
-/// </summary>
 internal sealed class AddToDownloadService : IAddToDownloadSession
 {
     private readonly DownloadTaskAdmissionService _admission;

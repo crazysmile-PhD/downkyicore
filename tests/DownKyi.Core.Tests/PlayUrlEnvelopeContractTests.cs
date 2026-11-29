@@ -340,7 +340,7 @@ public sealed class PlayUrlEnvelopeContractTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Single(discovered!.Dash.Video);
-        Assert.Equal(1, requests); // Unselected audio does not trigger a supplement.
+        Assert.Equal(1, requests);
         Assert.Equal(0, provider.ValidKeyRequestCount);
     }
 

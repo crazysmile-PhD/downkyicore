@@ -11,16 +11,12 @@ namespace DownKyi.ViewModels.Settings;
 
 internal partial class VideoViewModel
 {
-    // 修改默认下载目录事件
     private DownKyiAsyncDelegateCommand? _changeSaveVideoDirectoryCommand;
 
     public DownKyiAsyncDelegateCommand ChangeSaveVideoDirectoryCommand =>
         _changeSaveVideoDirectoryCommand ??=
             new DownKyiAsyncDelegateCommand(ExecuteChangeSaveVideoDirectoryCommand, _logger);
 
-    /// <summary>
-    /// 修改默认下载目录事件
-    /// </summary>
     private async Task ExecuteChangeSaveVideoDirectoryCommand()
     {
         var directory = await _filePickerService.SelectFolderAsync().ConfigureAwait(true);
@@ -43,14 +39,10 @@ internal partial class VideoViewModel
         }
     }
 
-    // 所有内容选择事件
     private RelayCommand? _downloadAllCommand;
 
     public RelayCommand DownloadAllCommand => _downloadAllCommand ??= new RelayCommand(ExecuteDownloadAllCommand);
 
-    /// <summary>
-    /// 所有内容选择事件
-    /// </summary>
     private void ExecuteDownloadAllCommand()
     {
         if (DownloadAll)
@@ -107,17 +99,12 @@ internal partial class VideoViewModel
         SetVideoContent();
     }
 
-    // 选中文件名字段右键点击事件
     private RelayCommand<object>? _selectedFileNameRightCommand;
 
     public RelayCommand<object> SelectedFileNameRightCommand =>
         _selectedFileNameRightCommand ??=
             RequiredParameterCommand.Create<object>(ExecuteSelectedFileNameRightCommand);
 
-    /// <summary>
-    /// 选中文件名字段右键点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteSelectedFileNameRightCommand(object parameter)
     {
         if (parameter == null)
@@ -135,16 +122,11 @@ internal partial class VideoViewModel
         SelectedOptionalField = -1;
     }
 
-    // 可选文件名字段点击事件
     private RelayCommand<object>? _optionalFieldsCommand;
 
     public RelayCommand<object> OptionalFieldsCommand =>
         _optionalFieldsCommand ??= RequiredParameterCommand.Create<object>(ExecuteOptionalFieldsCommand);
 
-    /// <summary>
-    /// 可选文件名字段点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteOptionalFieldsCommand(object parameter)
     {
         if (SelectedOptionalField == -1)
@@ -164,13 +146,9 @@ internal partial class VideoViewModel
         SelectedOptionalField = -1;
     }
 
-    // 重置选中文件名字段
     private RelayCommand? _resetCommand;
     public RelayCommand ResetCommand => _resetCommand ??= new RelayCommand(ExecuteResetCommand);
 
-    /// <summary>
-    /// 重置选中文件名字段
-    /// </summary>
     private void ExecuteResetCommand()
     {
         var updated = UpdateVideo(settings => settings with
@@ -191,17 +169,12 @@ internal partial class VideoViewModel
         SelectedOptionalField = -1;
     }
 
-    // 文件命名中的时间格式事件
     private RelayCommand<object>? _fileNamePartTimeFormatCommand;
 
     public RelayCommand<object> FileNamePartTimeFormatCommand =>
         _fileNamePartTimeFormatCommand ??=
             RequiredParameterCommand.Create<object>(ExecuteFileNamePartTimeFormatCommand);
 
-    /// <summary>
-    /// 文件命名中的时间格式事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteFileNamePartTimeFormatCommand(object parameter)
     {
         if (parameter is not string timeFormat)
@@ -216,16 +189,11 @@ internal partial class VideoViewModel
         PublishTip(isSucceed);
     }
 
-    // 文件命名中的序号格式事件
     private RelayCommand<object>? _orderFormatCommand;
 
     public RelayCommand<object> OrderFormatCommand =>
         _orderFormatCommand ??= RequiredParameterCommand.Create<object>(ExecuteOrderFormatCommandCommand);
 
-    /// <summary>
-    /// 文件命名中的序号格式事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteOrderFormatCommandCommand(object parameter)
     {
         if (parameter is not OrderFormatDisplay orderFormatDisplay)

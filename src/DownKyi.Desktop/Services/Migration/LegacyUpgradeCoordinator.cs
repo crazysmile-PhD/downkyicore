@@ -139,8 +139,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            // History and a complete SQLite snapshot are committed, and source
-            // handles are closed before retiring the legacy file set.
             File.Delete(databasePath);
             File.Delete(databasePath + "-wal");
             File.Delete(databasePath + "-shm");
@@ -298,8 +296,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         return possiblePaths.FirstOrDefault(File.Exists);
     }
 
-    // The passphrase is part of the published legacy file format. Keep one
-    // authoritative value for the importer and its compatibility fixtures.
     internal static string GetLegacyDatabasePassword()
     {
         return "bdb8eb69-3698-4af9-b722-9312d0fba623";
@@ -317,8 +313,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         }
         catch (SqliteException e) when (e.SqliteErrorCode == 26)
         {
-            // Only an unreadable format warrants the legacy plaintext fallback.
-            // Once opened, schema/record/persistence errors retain their cause.
             cancellationToken.ThrowIfCancellationRequested();
             progress.Report(new LegacyUpgradeProgress(DictionaryResource.GetString("MigrationTryingAlternateConnection", "尝试备用连接方式")));
             return new SqliteDatabase(databasePath);
@@ -353,8 +347,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             throw new InvalidDataException("不支持的旧下载数据库结构: 缺少 downloaded 表");
         }
 
-        // Old versions created download_base only when a download was used.
-        // An empty completed-history table needs no detail table or conversion.
         var hasDownloads = false;
         database.ExecuteQuery(
             command => command.CommandText = "SELECT EXISTS(SELECT 1 FROM downloaded)",

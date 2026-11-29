@@ -1,17 +1,14 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
-    <!--  App  -->
     <system:String x:Key="AppName">嗶哩下載姬</system:String>
     <system:String x:Key="Unknown">未知</system:String>
     <system:String x:Key="InterfaceLanguage">介面語言</system:String>
     <system:String x:Key="RestartToApplyLanguage">語言設定已儲存，請重新啟動 DownKyi 以套用。</system:String>
     <system:String x:Key="LanguageRestartHint">重新啟動程式後會套用所選語言。</system:String>
 
-    <!--  系统  -->
     <system:String x:Key="Close">關閉</system:String>
 
-    <!--  Index  -->
     <system:String x:Key="IndexPosterInputHint">貼上 B 站連結或 BV / av 號</system:String>
     <system:String x:Key="IndexParse">解析</system:String>
     <system:String x:Key="IndexCategory">影片下載工具</system:String>
@@ -26,7 +23,6 @@
     <system:String x:Key="UserSpaceLoadFailed">無法載入此欄目，請檢查網路後重試。</system:String>
     <system:String x:Key="UserSpaceRetry">重試</system:String>
 
-    <!--  Login  -->
     <system:String x:Key="LoginStudioHeadline" xml:space="preserve">登入&#x000A;你的空間</system:String>
     <system:String x:Key="LoginScannedConfirmation">已掃碼，請在手機上確認</system:String>
     <system:String x:Key="MigrationHeading">資料移轉</system:String>
@@ -43,7 +39,6 @@
     <system:String x:Key="BrowserCookieWatermark">貼上瀏覽器的 Cookie 標頭</system:String>
     <system:String x:Key="BrowserCookieInvalid">沒有找到有效的瀏覽器 Cookie</system:String>
 
-    <!--  MySpace  -->
     <system:String x:Key="PersonalLibrary">我的內容</system:String>
     <system:String x:Key="PersonalSpaceHeadline">我的空間</system:String>
     <system:String x:Key="PersonalCoinBalance">硬幣</system:String>
@@ -66,7 +61,6 @@
     <system:String x:Key="Normal">正常</system:String>
     <system:String x:Key="Ban">封停</system:String>
 
-    <!--  UserSpace  -->
     <system:String x:Key="UserSpace">個人空間</system:String>
     <system:String x:Key="Followed">已關注</system:String>
     <system:String x:Key="NotFollowed">未關注</system:String>
@@ -82,33 +76,27 @@
     <system:String x:Key="SeasonsSeries">合集與列表</system:String>
     <system:String x:Key="UserSpaceWait">請稍候…</system:String>
 
-    <!--  PublicFavorites  -->
     <system:String x:Key="PublicFavorites">收藏夾</system:String>
     <system:String x:Key="FavoritesMediaCount">項內容</system:String>
 
-    <!--  MyFavorites  -->
     <system:String x:Key="FavoritesPlayNumber">播放：</system:String>
     <system:String x:Key="FavoritesFavoriteNumber">收藏：</system:String>
     <system:String x:Key="FavoritesUpName">UP 主：</system:String>
     <system:String x:Key="FavoritesCreateTime">投稿：</system:String>
     <system:String x:Key="FavoritesFavTime">收藏於：</system:String>
 
-    <!--  MyBangumiFollow  -->
     <system:String x:Key="MyBangumiFollow">我的訂閱</system:String>
     <system:String x:Key="FollowAnime">追番</system:String>
     <system:String x:Key="FollowMovie">追劇</system:String>
     <system:String x:Key="BangumiNotWatched">尚未觀看</system:String>
 
-    <!--  MyHistory  -->
     <system:String x:Key="MyHistory">歷史記錄</system:String>
     <system:String x:Key="HistoryFinished">已看完</system:String>
     <system:String x:Key="HistoryStarted">剛開始</system:String>
     <system:String x:Key="HistoryWatch">看到</system:String>
 
-    <!--  MyToView  -->
     <system:String x:Key="MyToView">稍後再看</system:String>
 
-    <!--  Publication  -->
     <system:String x:Key="DownloadSelectedPublication">下載所選項目</system:String>
     <system:String x:Key="DownloadAllPublication">下載全部</system:String>
     <system:String x:Key="PreparingDownloads">正在準備下載</system:String>
@@ -119,7 +107,6 @@
     <system:String x:Key="PreparingCollectionDownloads">已找到 {0} 部影片，正在準備下載</system:String>
     <system:String x:Key="PreparingCollectionDownloadItems">正在準備下載項目 {0}/{1}</system:String>
 
-    <!--  Friend  -->
     <system:String x:Key="Friend">好友</system:String>
     <system:String x:Key="FriendFollowing">關注</system:String>
     <system:String x:Key="FriendFollower">粉絲</system:String>
@@ -129,7 +116,6 @@
 
     <system:String x:Key="VideoDetailHeading">影片解析</system:String>
     <system:String x:Key="DownloadOptionsHeading">下載選項</system:String>
-    <!--  VideoDetail  -->
     <system:String x:Key="CopyCoverUrl">複製封面URL</system:String>
     <system:String x:Key="Play">播放</system:String>
     <system:String x:Key="Danmaku">彈幕</system:String>
@@ -178,7 +164,6 @@
     <system:String x:Key="TipAddDownloadingFinishedWithSkipped">已新增 {0} 項，並跳過 {1} 個無法下載的項目。</system:String>
     <system:String x:Key="TipAddDownloadingSkipped">已跳過 {1} 個無法下載的項目，沒有新增下載任務。</system:String>
 
-    <!--  DownloadManager  -->
     <system:String x:Key="DownloadTaskColumn">影片與規格</system:String>
     <system:String x:Key="DownloadTransferColumn">進度 / 傳輸</system:String>
     <system:String x:Key="DownloadCompletedColumn">完成時間</system:String>
@@ -249,7 +234,6 @@
     <system:String x:Key="OpenFolder">開啟資料夾</system:String>
     <system:String x:Key="OpenVideo">播放</system:String>
 
-    <!--  Settings  -->
     <system:String x:Key="PressEnterToApplySettingTip">按 Enter 鍵套用設定</system:String>
     <system:String x:Key="Basic">基本</system:String>
     <system:String x:Key="Theme">主題</system:String>
@@ -380,7 +364,6 @@
     <system:String x:Key="Disclaimer5">5. 不得用於任何商業營利目的；違反者須自行承擔相關後果。</system:String>
     <system:String x:Key="Disclaimer6">6. 軟體作者不對使用本軟體所衍生的著作權問題負責。</system:String>
 
-    <!--  Toolbox  -->
     <system:String x:Key="BiliHelper">Bilibili 工具</system:String>
     <system:String x:Key="AvidAndBvidConversion">AV 與 BV 編號互轉</system:String>
     <system:String x:Key="AvidAndBvidConversionTip">AV 編號格式如「av123」，BV 編號格式如「BVxxx」。</system:String>
@@ -408,7 +391,6 @@
     <system:String x:Key="ExtractAudio">提取音訊</system:String>
     <system:String x:Key="ExtractVideo">提取影片</system:String>
 
-    <!--  Dialog  -->
     <system:String x:Key="Info">資訊</system:String>
     <system:String x:Key="Warning">警告</system:String>
     <system:String x:Key="Error">錯誤</system:String>
@@ -448,7 +430,6 @@
     <system:String x:Key="DownloadOutputCollision">無法保留下載輸出路徑，請選擇其他下載資料夾後重試。</system:String>
 
 
-    <!--  DownloadSetterDialog  -->
     <system:String x:Key="DownloadSetter">下載設定</system:String>
     <system:String x:Key="Location">位置：</system:String>
     <system:String x:Key="Browse">瀏覽</system:String>
@@ -533,12 +514,10 @@
     <system:String x:Key="SkipQualityBatch">略過這 {0} 部</system:String>
 
 
-    <!-- CustomControl -->
     <system:String x:Key="Page">頁</system:String>
     <system:String x:Key="JumpTo">跳至</system:String>
     <system:String x:Key="EmptyStateTitle">暫無內容</system:String>
     <system:String x:Key="EmptyStateDescription">這裡還沒有可顯示的內容。</system:String>
-    <!-- Localized desktop messages -->
     <system:String x:Key="MigrationCancelConfirmation">確定要取消資料移轉嗎？已寫入的資料會保留；剩餘資料可於下次啟動時繼續移轉。</system:String>
     <system:String x:Key="MigrationCancel">取消移轉</system:String>
     <system:String x:Key="MigrationContinue">繼續移轉</system:String>
@@ -578,7 +557,6 @@
     <system:String x:Key="SettingsSectionCaption">系統 / 偏好設定</system:String>
     <system:String x:Key="UnavailableMediaTitle">已失效影片</system:String>
 
-    <!-- Download queue organization -->
     <system:String x:Key="DownloadCollapseGroup">收合此群組</system:String>
     <system:String x:Key="DownloadExpandGroup">展開此群組</system:String>
     <system:String x:Key="DownloadGroupSummary">{0} 項 · 下載中 {1} · 暫停 {2} · 失敗 {3}</system:String>

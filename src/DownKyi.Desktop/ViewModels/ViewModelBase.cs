@@ -82,19 +82,11 @@ internal class ViewModelBase : ObservableObject, IAppNavigationAware, IDisposabl
         Navigation.NavigationChanged += NavigationOnNavigationChanged;
     }
 
-    /// <summary>
-    /// 异步修改绑定到UI的属性
-    /// </summary>
-    /// <param name="callback"></param>
     protected void PropertyChangeAsync(Action callback)
     {
         UiDispatcher.InvokeAsync(callback);
     }
 
-    /// <summary>
-    /// 同步修改绑定到UI的属性
-    /// </summary>
-    /// <param name="callback"></param>
     protected void PropertyChange(Action callback)
     {
         UiDispatcher.Invoke(callback);

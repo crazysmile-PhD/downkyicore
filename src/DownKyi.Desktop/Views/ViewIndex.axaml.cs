@@ -17,10 +17,8 @@ internal partial class ViewIndex : UserControl
     {
         base.OnSizeChanged(e);
 
-        // Reflow the existing controls so resizing preserves input, focus and commands.
         var portrait = e.NewSize.Width < e.NewSize.Height * 1.15;
         Classes.Set("portrait", portrait);
-        // Narrower typesetting lets taller windows enlarge both lines without distorting glyphs.
         IndexWordmarkLayout.Width = portrait
             ? Math.Clamp(e.NewSize.Width / e.NewSize.Height * 640, 400, 680)
             : double.NaN;

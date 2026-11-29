@@ -156,7 +156,6 @@ internal partial class DownloadingViewModel
             if (!group.HasHeader || group.IsExpanded) desired.AddRange(group.Matches);
         }
 
-        // Keep unaffected containers, focus and scroll position. Progress never rebuilds this list.
         var desiredSet = desired.ToHashSet();
         if (_selectionAnchor != null && !desiredSet.Contains(_selectionAnchor)) _selectionAnchor = null;
         SetSelection(DownloadingList.Where(item => !desiredSet.Contains(item)).ToArray(), false);
@@ -260,7 +259,6 @@ internal partial class DownloadingViewModel
 
     private async Task DeleteScopeAsync()
     {
-        // Capture the targets before awaiting confirmation, so later selection changes cannot widen deletion.
         var targets = HasSelection ? SelectedSnapshot() : DownloadingList.ToArray();
         if (targets.Length == 0 || !CanOperateQueue) return;
         var message = DictionaryResource.Format("DownloadConfirmRemoveCount",

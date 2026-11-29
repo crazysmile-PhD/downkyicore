@@ -9,8 +9,6 @@ public class BangumiEpisode : BaseModel
 
     [JsonProperty("badge")] public string Badge { get; set; } = string.Empty;
 
-    // badge_info
-    // badge_type
     [JsonProperty("bvid")] public string Bvid { get; set; } = string.Empty;
     [JsonProperty("cid")] public long Cid { get; set; }
     [JsonProperty("ep_id")] public long EpisodeId { get; set; }
@@ -24,15 +22,11 @@ public class BangumiEpisode : BaseModel
 
     [JsonProperty("pub_time")] public long PubTime { get; set; }
 
-    // pv
-    // release_date
-    // rights
     [JsonProperty("share_copy")] public string ShareCopy { get; set; } = string.Empty;
     [JsonProperty("share_url")] public string ShareAddress { get; set; } = string.Empty;
 
     [JsonProperty("short_link")] public string ShortLink { get; set; } = string.Empty;
 
-    // stat
     [JsonProperty("status")] public int Status { get; set; }
     [JsonProperty("subtitle")] public string Subtitle { get; set; } = string.Empty;
     [JsonProperty("title")] public string Title { get; set; } = string.Empty;

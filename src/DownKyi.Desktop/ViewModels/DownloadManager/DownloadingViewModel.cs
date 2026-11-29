@@ -33,7 +33,6 @@ namespace DownKyi.ViewModels.DownloadManager
             _downloadManagerCoordinator = downloadManagerCoordinator
                 ?? throw new ArgumentNullException(nameof(downloadManagerCoordinator));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            // 初始化DownloadingList
             DownloadingList = (downloadLists ?? throw new ArgumentNullException(nameof(downloadLists))).Downloading;
             _queueView = downloadLists.QueueView;
             InitializeQueue();
@@ -41,15 +40,11 @@ namespace DownKyi.ViewModels.DownloadManager
 
         #region 命令申明
 
-        // 暂停所有下载事件
         private RelayCommand? _pauseAllDownloadingCommand;
 
         public RelayCommand PauseAllDownloadingCommand =>
             _pauseAllDownloadingCommand ??= new RelayCommand(ExecutePauseAllDownloadingCommand);
 
-        /// <summary>
-        /// 暂停所有下载事件
-        /// </summary>
         private void ExecutePauseAllDownloadingCommand()
         {
             RunFireAndForget(
@@ -58,15 +53,11 @@ namespace DownKyi.ViewModels.DownloadManager
                 _logger);
         }
 
-        // 继续所有下载事件
         private RelayCommand? _continueAllDownloadingCommand;
 
         public RelayCommand ContinueAllDownloadingCommand =>
             _continueAllDownloadingCommand ??= new RelayCommand(ExecuteContinueAllDownloadingCommand);
 
-        /// <summary>
-        /// 继续所有下载事件
-        /// </summary>
         private void ExecuteContinueAllDownloadingCommand()
         {
             RunFireAndForget(
@@ -104,14 +95,10 @@ namespace DownKyi.ViewModels.DownloadManager
             }
         }
 
-        // 删除所有下载事件
         private DownKyiAsyncDelegateCommand? _deleteAllDownloadingCommand;
 
         public DownKyiAsyncDelegateCommand DeleteAllDownloadingCommand => _deleteAllDownloadingCommand ??= new DownKyiAsyncDelegateCommand(ExecuteDeleteAllDownloadingCommand, _logger);
 
-        /// <summary>
-        /// 删除所有下载事件
-        /// </summary>
         private async Task ExecuteDeleteAllDownloadingCommand()
         {
             var alertService = new AlertService(AppDialogs);
@@ -127,13 +114,9 @@ namespace DownKyi.ViewModels.DownloadManager
         }
 
 
-        // 下载列表删除事件
         private DownKyiAsyncDelegateCommand<DownloadingItem>? _deleteCommand;
         public DownKyiAsyncDelegateCommand<DownloadingItem> DeleteCommand => _deleteCommand ??= new DownKyiAsyncDelegateCommand<DownloadingItem>(ExecuteDeleteCommand, _logger);
 
-        /// <summary>
-        /// 下载列表删除事件
-        /// </summary>
         private async Task ExecuteDeleteCommand(DownloadingItem? downloadingItem)
         {
             if (downloadingItem == null)

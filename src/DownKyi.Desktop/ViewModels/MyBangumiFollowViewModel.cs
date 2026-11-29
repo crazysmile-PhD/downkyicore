@@ -35,7 +35,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
 
     private long _mid = -1;
 
-    // 每页视频数量，暂时在此写死，以后在设置中增加选项
     private const int VideoNumberInPage = 15;
 
     #region 页面属性申明
@@ -78,14 +77,12 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
 
         #region 属性初始化
 
-        // 初始化loading
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
 
         ArrowBack = NavigationIcon.CreateArrowBack();
 
-        // 下载管理按钮
         DownloadManage = ButtonIcon.DownloadManage;
         DownloadManage.Height = 24;
         DownloadManage.Width = 24;
@@ -122,14 +119,10 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    // 前往下载管理页面
     private RelayCommand? _downloadManagerCommand;
 
     public RelayCommand DownloadManagerCommand => _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-    /// <summary>
-    /// 前往下载管理页面
-    /// </summary>
     private void ExecuteDownloadManagerCommand()
     {
         Navigation.Navigate(new AppNavigationRequest(
@@ -137,15 +130,10 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
             AppRoute.MyBangumiFollow));
     }
 
-    // 顶部tab点击事件
     private RelayCommand<object>? _tabHeadersCommand;
 
     public RelayCommand<object> TabHeadersCommand => _tabHeadersCommand ??= RequiredParameterCommand.Create<object>(ExecuteTabHeadersCommand, CanExecuteTabHeadersCommand);
 
-    /// <summary>
-    /// 顶部tab点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteTabHeadersCommand(object parameter)
     {
         if (parameter is not TabHeader tabHeader)
@@ -153,33 +141,21 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
             return;
         }
 
-        // 顶部tab点击后，隐藏Content
         ContentVisibility = false;
 
-        // 页面选择
         Pager = new CustomPagerViewModel(1, 1);
         Pager.Current = 1;
     }
 
-    /// <summary>
-    /// 顶部tab点击事件是否允许执行
-    /// </summary>
-    /// <param name="parameter"></param>
-    /// <returns></returns>
     private bool CanExecuteTabHeadersCommand(object parameter)
     {
         return IsEnabled;
     }
 
-    // 全选按钮点击事件
     private RelayCommand<object>? _selectAllCommand;
 
     public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
 
-    /// <summary>
-    /// 全选按钮点击事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteSelectAllCommand(object parameter)
     {
         if (IsSelectAll)
@@ -198,15 +174,10 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         }
     }
 
-    // 列表选择事件
     private RelayCommand<object>? _mediasCommand;
 
     public RelayCommand<object> MediasCommand => _mediasCommand ??= RequiredParameterCommand.Create<object>(ExecuteMediasCommand);
 
-    /// <summary>
-    /// 列表选择事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteMediasCommand(object parameter)
     {
         if (!(parameter is IList selectedMedia))
@@ -224,7 +195,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         }
     }
 
-    // 添加选中项到下载列表事件
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddToDownloadCommand => _addToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -233,10 +203,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         executionGate: DownloadCommandGate,
         executionRejected: ShowDownloadPreparationConflict);
 
-    /// <summary>
-    /// 添加选中项到下载列表事件
-    /// </summary>
-    // 添加所有视频到下载列表事件
     private DownKyiAsyncDelegateCommand? _addAllToDownloadCommand;
 
     public DownKyiAsyncDelegateCommand AddAllToDownloadCommand => _addAllToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -255,15 +221,8 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         Notifications.Show(DictionaryResource.GetString("TipDownloadPreparationAlreadyRunning"));
     }
 
-    /// <summary>
-    /// 添加所有视频到下载列表事件
-    /// </summary>
     #endregion
 
-    /// <summary>
-    /// 添加到下载
-    /// </summary>
-    /// <param name="isOnlySelected"></param>
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
@@ -322,8 +281,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         LoadingVisibility = true;
         NoDataVisibility = false;
 
-        // 是否正在获取数据
-        // 在所有的退出分支中都需要设为true
         IsEnabled = false;
 
         var tab = TabHeaders[SelectTabId];
@@ -367,9 +324,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 初始化页面数据
-    /// </summary>
     private void InitView()
     {
 
@@ -381,10 +335,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         IsSelectAll = false;
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
@@ -394,7 +344,6 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         DownloadManage.Height = 24;
         DownloadManage.Width = 24;
 
-        // 根据传入参数不同执行不同任务
         _mid = navigationContext.Parameters.GetValue<long>("Parameter");
         if (_mid == 0)
         {
@@ -403,10 +352,8 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
 
         InitView();
 
-        // 初始选中项
         SelectTabId = 0;
 
-        // 页面选择
         Pager = new CustomPagerViewModel(1, 1);
         Pager.Current = 1;
     }

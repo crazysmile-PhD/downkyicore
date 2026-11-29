@@ -24,10 +24,8 @@ internal class FollowerViewModel : ViewModelBase
     private readonly ISettingsStore _settingsStore;
     private CancellationTokenSource? _loadCancellation;
 
-    // mid
     private long _mid = -1;
 
-    // 每页数量，暂时在此写死，以后在设置中增加选项
     private const int NumberInPage = 20;
 
     private bool _isEnabled = true;
@@ -102,7 +100,6 @@ internal class FollowerViewModel : ViewModelBase
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         #region 属性初始化
 
-        // 初始化loading
         Loading = true;
         LoadingVisibility = false;
         NoDataVisibility = false;
@@ -116,8 +113,6 @@ internal class FollowerViewModel : ViewModelBase
     private async Task UpdateContentAsync(int current)
     {
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
-        // 是否正在获取数据
-        // 在所有的退出分支中都需要设为true
         IsEnabled = false;
 
         Contents.Clear();
@@ -215,9 +210,6 @@ internal class FollowerViewModel : ViewModelBase
         RunFireAndForget(UpdateContentAsync(((CustomPagerViewModel)sender!).ProposedCurrent), nameof(UpdateContentAsync), _logger);
     }
 
-    /// <summary>
-    /// 初始化页面数据
-    /// </summary>
     private void InitView()
     {
         IsEnabled = true;
@@ -228,16 +220,11 @@ internal class FollowerViewModel : ViewModelBase
         Contents.Clear();
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
 
-        // 传入mid
         var parameter = navigationContext.Parameters.GetValue<long>("mid");
         if (parameter == 0)
         {
@@ -246,16 +233,11 @@ internal class FollowerViewModel : ViewModelBase
 
         _mid = parameter;
 
-        // 是否是从PageFriends的headerTable的item点击进入的
-        // true表示加载PageFriends后第一次进入此页面
-        // false表示从headerTable的item点击进入的
         var isFirst = navigationContext.Parameters.GetValue<bool>("isFirst");
         if (!isFirst) return;
         InitView();
 
-        //UpdateContent(1);
 
-        // 页面选择
         ReplacePager(new CustomPagerViewModel(1, (int)Math.Ceiling((double)1 / NumberInPage)));
         Pager.Current = 1;
     }

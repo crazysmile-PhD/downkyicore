@@ -11,7 +11,6 @@ namespace DownKyi.Services.Download;
 
 internal sealed partial class BuiltinTransferBackend
 {
-    // A bounded read, not a HEAD request: quick headers cannot hide a drip-feed body.
     public async Task<DownloadSourceObservation> ProbeAsync(
         string address, CancellationToken cancellationToken)
     {

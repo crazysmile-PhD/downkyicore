@@ -9,10 +9,6 @@ public class PlayUrlDash : BaseModel
     private IReadOnlyList<PlayUrlDashVideo> _audio = Array.Empty<PlayUrlDashVideo>();
     [JsonProperty("duration")] public long Duration { get; set; }
 
-    //[JsonProperty("minBufferTime")]
-    //public float minBufferTime { get; set; }
-    //[JsonProperty("min_buffer_time")]
-    //public float min_buffer_time { get; set; }
     [JsonProperty("video")]
     public IReadOnlyList<PlayUrlDashVideo> Video
     {

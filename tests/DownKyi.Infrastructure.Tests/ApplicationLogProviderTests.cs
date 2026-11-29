@@ -1070,8 +1070,6 @@ public sealed class ApplicationLogProviderTests : IDisposable
 
     private static IEnumerable<string> ReadAllLinesWithWriterSharing(string path)
     {
-        // Match the production exporter: a flushed sink may remain alive while persisted
-        // records are inspected, so the reader must not deny the writer's existing access.
         using var stream = new FileStream(
             path,
             FileMode.Open,

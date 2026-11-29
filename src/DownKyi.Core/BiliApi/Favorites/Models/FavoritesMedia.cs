@@ -24,7 +24,4 @@ public class FavoritesMedia : BaseModel
     [JsonProperty("bv_id")] public string LegacyBvid { get; set; } = string.Empty;
 
     [JsonProperty("bvid")] public string Bvid { get; set; } = string.Empty;
-    // season
-    // ogv
-    // ugc
 }

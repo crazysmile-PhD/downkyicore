@@ -15,7 +15,5 @@ public class SpaceSeasonsSeriesArchives : BaseModel
 
     [JsonProperty("stat")] public SpaceSeasonsSeriesStat Stat { get; set; } = new();
 
-    // state
     [JsonProperty("title")] public string Title { get; set; } = string.Empty;
-    // ugc_pay
 }

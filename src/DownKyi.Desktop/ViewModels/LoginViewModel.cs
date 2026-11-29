@@ -93,9 +93,6 @@ internal class LoginViewModel : ViewModelBase
         NavigateToParent("login");
     }
 
-    /// <summary>
-    /// 登录
-    /// </summary>
     private async Task LoginAsync(CancellationToken cancellationToken)
     {
         try
@@ -151,10 +148,6 @@ internal class LoginViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 循环查询登录状态
-    /// </summary>
-    /// <param name="oauthKey"></param>
     private async Task GetLoginStatusAsync(string oauthKey, CancellationToken cancellationToken)
     {
         while (true)
@@ -175,18 +168,14 @@ internal class LoginViewModel : ViewModelBase
             switch (loginData.Code)
             {
                 case 86038:
-                    // 二维码已失效
-                    // 发送通知
                     Notifications.Show(DictionaryResource.GetString("LoginTimeOut"));
                     _logger.LogInformationMessage("Login QR code timed out.");
 
                     await RestartLoginAsync().ConfigureAwait(true);
                     return;
                 case 86101:
-                    // 未扫码
                     break;
                 case 86090:
-                    // 已扫码，未确认
                     PropertyChangeAsync(() =>
                     {
                         if (cancellationToken.IsCancellationRequested) return;
@@ -195,7 +184,6 @@ internal class LoginViewModel : ViewModelBase
                     });
                     break;
                 case 0:
-                    // 确认登录
                     var redirectUri = new Uri(loginData.RedirectAddress, UriKind.Absolute);
                     await FinishLoginAttemptAsync(
                         () => _loginCoordinator.SaveLoginCookiesAsync(
@@ -314,9 +302,6 @@ internal class LoginViewModel : ViewModelBase
     }
 
 
-    /// <summary>
-    /// 初始化状态
-    /// </summary>
     private void InitStatus()
     {
         ReplaceQrCode(null);

@@ -23,7 +23,6 @@
     <SolidColorBrush x:Key="SpaceCarbon">#191B1A</SolidColorBrush>
     <SolidColorBrush x:Key="SpaceCream">#F2EFE6</SolidColorBrush>
 
-    <!-- Shared poster palette and artwork for the personal library section. -->
     <ControlTheme x:Key="PersonalHeaderArtwork" TargetType="ContentControl">
         <Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="Focusable" Value="False" />
@@ -118,7 +117,6 @@
         </Style>
     </ControlTheme>
 
-    <!-- Collection items retain their layout while sharing all interaction states. -->
     <ControlTheme x:Key="PersonalCollectionItem" TargetType="ListBoxItem">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -151,7 +149,6 @@
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
         </Style>
     </ControlTheme>
-    <!-- A real button gives media links a padded hit target and keyboard activation. -->
     <ControlTheme x:Key="PersonalMediaLink" TargetType="Button">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Padding" Value="4,2" />

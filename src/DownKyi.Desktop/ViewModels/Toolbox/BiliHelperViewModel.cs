@@ -72,14 +72,10 @@ internal class BiliHelperViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 输入avid事件
     private DownKyiAsyncDelegateCommand<string>? _avidCommand;
 
     public DownKyiAsyncDelegateCommand<string> AvidCommand => _avidCommand ??= new DownKyiAsyncDelegateCommand<string>(ExecuteAvidCommand, _logger);
 
-    /// <summary>
-    /// 输入avid事件
-    /// </summary>
     private Task ExecuteAvidCommand(string? parameter)
     {
         var bvid = _coordinator.ConvertAvidToBvid(parameter);
@@ -91,15 +87,10 @@ internal class BiliHelperViewModel : ViewModelBase
         return Task.CompletedTask;
     }
 
-    // 输入bvid事件
     private DownKyiAsyncDelegateCommand<string>? _bvidCommand;
 
     public DownKyiAsyncDelegateCommand<string> BvidCommand => _bvidCommand ??= new DownKyiAsyncDelegateCommand<string>(ExecuteBvidCommand, _logger);
 
-    /// <summary>
-    /// 输入bvid事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private Task ExecuteBvidCommand(string? parameter)
     {
         var avid = _coordinator.ConvertBvidToAvid(parameter);
@@ -111,14 +102,10 @@ internal class BiliHelperViewModel : ViewModelBase
         return Task.CompletedTask;
     }
 
-    // 访问网页事件
     private DownKyiAsyncDelegateCommand? _gotoWebCommand;
 
     public DownKyiAsyncDelegateCommand GotoWebCommand => _gotoWebCommand ??= new DownKyiAsyncDelegateCommand(ExecuteGotoWebCommand, _logger);
 
-    /// <summary>
-    /// 访问网页事件
-    /// </summary>
     private async Task ExecuteGotoWebCommand()
     {
         var uri = new Uri($"https://www.bilibili.com/video/{Bvid}");
@@ -128,14 +115,10 @@ internal class BiliHelperViewModel : ViewModelBase
         }
     }
 
-    // 查询弹幕发送者事件
     private DownKyiAsyncDelegateCommand? _findDanmakuSenderCommand;
 
     public DownKyiAsyncDelegateCommand FindDanmakuSenderCommand => _findDanmakuSenderCommand ??= new DownKyiAsyncDelegateCommand(ExecuteFindDanmakuSenderCommand, _logger);
 
-    /// <summary>
-    /// 查询弹幕发送者事件
-    /// </summary>
     private async Task ExecuteFindDanmakuSenderCommand()
     {
         var cancellationToken = ReplaceCancellationSource(ref _lookupCancellation, _pageLifetime);
@@ -164,14 +147,10 @@ internal class BiliHelperViewModel : ViewModelBase
         }
     }
 
-    // 访问用户空间事件
     private DownKyiAsyncDelegateCommand? _visitUserSpaceCommand;
 
     public DownKyiAsyncDelegateCommand VisitUserSpaceCommand => _visitUserSpaceCommand ??= new DownKyiAsyncDelegateCommand(ExecuteVisitUserSpaceCommand, _logger);
 
-    /// <summary>
-    /// 访问用户空间事件
-    /// </summary>
     private async Task ExecuteVisitUserSpaceCommand()
     {
         if (UserMid == null)

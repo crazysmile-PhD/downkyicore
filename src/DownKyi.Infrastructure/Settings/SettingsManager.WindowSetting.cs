@@ -10,7 +10,6 @@ public partial class SettingsManager
     {
         if (_appSettings.WindowSettings == null)
         {
-            // 第一次获取，先设置默认值
             SettingWindowSettings(_windowSettings);
             return _windowSettings;
         }

@@ -7,8 +7,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DownKyi.ProcessSupervision;
 
-// One test invocation owns one OS group. The small child host joins that group
-// before it launches the test, so no test code can run outside the scope.
 internal sealed class OwnedProcessScope : IDisposable
 {
     private const int SigKill = 9;
@@ -36,7 +34,6 @@ internal sealed class OwnedProcessScope : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Unix named pipes include the temporary directory in a short socket path.
         var pipeName = Guid.NewGuid().ToString("N");
         using var control = new NamedPipeServerStream(
             pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
@@ -101,7 +98,6 @@ internal sealed class OwnedProcessScope : IDisposable
                 }
                 catch (OperationCanceledException) when (connectionCancellation.IsCancellationRequested)
                 {
-                    // The ownership host exited before it could connect.
                 }
 
                 throw new InvalidOperationException(
@@ -138,13 +134,11 @@ internal sealed class OwnedProcessScope : IDisposable
                 TerminateWindowsJob(job);
                 if (host is { HasExited: false })
                 {
-                    // The host may not have joined the job yet when startup is cancelled.
                     host.Kill();
                 }
             }
             else if (host is { HasExited: false })
             {
-                // The host may already have created its group and launched the test.
                 var groupTerminated = NativeMethods.KillProcessGroup(host.Id, SigKill) == 0;
                 if (!groupTerminated && !host.HasExited)
                 {
@@ -229,8 +223,6 @@ internal sealed class OwnedProcessScope : IDisposable
 
     private static bool MacProcessGroupHasMembers(int groupId)
     {
-        // Darwin killpg skips zombies, so signal 0 can return EPERM for a group
-        // that only contains zombies. libproc counts those members directly.
         var member = new int[1];
         var count = NativeMethods.ListProcessGroupPids(groupId, member, sizeof(int));
         return count >= 0
@@ -269,7 +261,6 @@ internal sealed class OwnedProcessScope : IDisposable
     {
         if (!terminationAttempted && !OperatingSystem.IsWindows())
         {
-            // Emergency release when a caller faults before the bounded cleanup path.
             _ = NativeMethods.KillProcessGroup(Host.Id, SigKill);
         }
 

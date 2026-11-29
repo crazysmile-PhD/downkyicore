@@ -100,8 +100,6 @@ public partial class SettingsManager
             return false;
         }
 
-        // Records compare ImmutableArray members by storage identity. Once their
-        // contents match, reuse the right-hand arrays for the remaining value comparison.
         return left with
         {
             Video = left.Video with

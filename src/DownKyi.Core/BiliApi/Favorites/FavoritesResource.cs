@@ -7,9 +7,6 @@ namespace DownKyi.Core.BiliApi.Favorites;
 
 public static class FavoritesResource
 {
-    /// <summary>
-    /// 获取收藏夹内容和服务端的后续分页标记。
-    /// </summary>
     public static async Task<FavoritesMediaResource> GetFavoritesMediaResourceAsync(
         this IBilibiliApiClient client,
         long mediaId,
@@ -40,11 +37,6 @@ public static class FavoritesResource
             : $"{url}&keyword={Uri.EscapeDataString(normalizedKeyword)}";
     }
 
-    /// <summary>
-    /// 获取收藏夹内容明细列表（全部）
-    /// </summary>
-    /// <param name="mediaId">收藏夹ID</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<FavoritesMedia>> GetAllFavoritesMediaAsync(
         this IBilibiliApiClient client,
         long mediaId,

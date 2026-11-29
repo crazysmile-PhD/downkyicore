@@ -491,7 +491,6 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                 }
                 catch (DownloadPausedException)
                 {
-                    // Pause is confirmed in finally, after the pipeline has drained.
                     continue;
                 }
                 catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)

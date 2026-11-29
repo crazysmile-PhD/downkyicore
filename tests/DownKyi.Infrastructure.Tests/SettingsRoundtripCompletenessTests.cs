@@ -99,8 +99,6 @@ public sealed class SettingsRoundtripCompletenessTests
 
                 if (leaf.Path == nameof(ApplicationSettings.SchemaVersion))
                 {
-                    // A future schema is retained on disk, while SettingsStore validates and applies
-                    // the supported schema to SettingsManager's live snapshot.
                     Assert.Equal(
                         futureSettings,
                         await File.ReadAllTextAsync(settingsPath, TestContext.Current.CancellationToken));

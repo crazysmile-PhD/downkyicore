@@ -31,10 +31,6 @@ internal partial class NetworkViewModel : ViewModelBase
         Splits = options.Splits;
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
@@ -43,7 +39,6 @@ internal partial class NetworkViewModel : ViewModelBase
 
         var network = _coordinator.Current;
 
-        // UserAgent
         UserAgent = network.UserAgent;
 
         NetworkProxy = network.NetworkProxy;
@@ -52,24 +47,19 @@ internal partial class NetworkViewModel : ViewModelBase
 
         HighSpeedDownloadMode = network.HighSpeedDownloadMode == AllowStatus.Yes;
 
-        // builtin同时下载数
         SelectedMaxCurrentDownload = network.MaxCurrentDownloads;
 
-        // builtin最大线程数
         SelectedSplit = network.Split;
 
         MaxOverallDownloadLimit = network.MaxOverallDownloadLimit;
 
         MaxDownloadLimit = network.MaxDownloadLimit;
 
-        // 是否开启builtin http代理
         var isHttpProxy = network.IsHttpProxy;
         IsHttpProxy = isHttpProxy == AllowStatus.Yes;
 
-        // builtin的http代理的地址
         HttpProxy = network.HttpProxy;
 
-        // builtin的http代理的端口
         HttpProxyPort = network.HttpProxyListenPort;
 
         _isOnNavigatedTo = false;
@@ -77,14 +67,10 @@ internal partial class NetworkViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 设置UserAgent事件
     private RelayCommand? _userAgentCommand;
 
     public RelayCommand UserAgentCommand => _userAgentCommand ??= new RelayCommand(ExecuteUserAgentCommand);
 
-    /// <summary>
-    /// 设置UserAgent事件
-    /// </summary>
     private void ExecuteUserAgentCommand()
     {
         ApplyNetwork(
@@ -130,15 +116,10 @@ internal partial class NetworkViewModel : ViewModelBase
             settings => settings.NetworkProxy == networkProxy).ConfigureAwait(true);
     }
 
-    // builtin的http代理的地址事件
     private RelayCommand<string>? _customNetworkProxyCommand;
 
     public RelayCommand<string> CustomNetworkProxyCommand => _customNetworkProxyCommand ??= RequiredParameterCommand.Create<string>(ExecuteCustomNetworkProxyCommand);
 
-    /// <summary>
-    /// builtin的http代理的地址事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteCustomNetworkProxyCommand(string parameter)
     {
         ApplyNetwork(
@@ -147,36 +128,24 @@ internal partial class NetworkViewModel : ViewModelBase
     }
 
 
-    // builtin同时下载数事件
     private DownKyiAsyncDelegateCommand<object>? _maxCurrentDownloadsCommand;
 
     public DownKyiAsyncDelegateCommand<object> MaxCurrentDownloadsCommand => _maxCurrentDownloadsCommand ??= new DownKyiAsyncDelegateCommand<object>(ExecuteMaxCurrentDownloadsCommand, _logger);
 
-    /// <summary>
-    /// builtin同时下载数事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private async Task ExecuteMaxCurrentDownloadsCommand(object? parameter)
     {
-        // SelectedMaxCurrentDownload = (int)parameter;
         if (parameter == null) return;
         await ApplyNetworkWithRestartPromptAsync(
             settings => settings with { MaxCurrentDownloads = SelectedMaxCurrentDownload },
             settings => settings.MaxCurrentDownloads == SelectedMaxCurrentDownload).ConfigureAwait(true);
     }
 
-    // builtin最大线程数事件
     private RelayCommand<object>? _splitsCommand;
 
     public RelayCommand<object> SplitsCommand => _splitsCommand ??= RequiredParameterCommand.Create<object>(ExecuteSplitsCommand);
 
-    /// <summary>
-    /// builtin最大线程数事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteSplitsCommand(object parameter)
     {
-        // SelectedSplit = (int)parameter;
 
         ApplyNetwork(
             settings => settings with { Split = SelectedSplit },
@@ -216,14 +185,10 @@ internal partial class NetworkViewModel : ViewModelBase
             settings => settings.MaxDownloadLimit == MaxDownloadLimit);
     }
 
-    // 是否开启builtin http代理事件
     private RelayCommand? _isHttpProxyCommand;
 
     public RelayCommand IsHttpProxyCommand => _isHttpProxyCommand ??= new RelayCommand(ExecuteIsHttpProxyCommand);
 
-    /// <summary>
-    /// 是否开启builtin http代理事件
-    /// </summary>
     private void ExecuteIsHttpProxyCommand()
     {
         var isHttpProxy = IsHttpProxy ? AllowStatus.Yes : AllowStatus.No;
@@ -233,15 +198,10 @@ internal partial class NetworkViewModel : ViewModelBase
             settings => settings.IsHttpProxy == isHttpProxy);
     }
 
-    // builtin的http代理的地址事件
     private RelayCommand<string>? _httpProxyCommand;
 
     public RelayCommand<string> HttpProxyCommand => _httpProxyCommand ??= RequiredParameterCommand.Create<string>(ExecuteHttpProxyCommand);
 
-    /// <summary>
-    /// builtin的http代理的地址事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteHttpProxyCommand(string parameter)
     {
         ApplyNetwork(
@@ -249,15 +209,10 @@ internal partial class NetworkViewModel : ViewModelBase
             settings => settings.HttpProxy == parameter);
     }
 
-    // builtin的http代理的端口事件
     private RelayCommand<string>? _httpProxyPortCommand;
 
     public RelayCommand<string> HttpProxyPortCommand => _httpProxyPortCommand ??= RequiredParameterCommand.Create<string>(ExecuteHttpProxyPortCommand);
 
-    /// <summary>
-    /// builtin的http代理的端口事件
-    /// </summary>
-    /// <param name="parameter"></param>
     private void ExecuteHttpProxyPortCommand(string parameter)
     {
         var parsed = Number.GetInt(parameter);

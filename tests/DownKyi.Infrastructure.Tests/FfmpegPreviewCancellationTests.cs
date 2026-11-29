@@ -64,7 +64,6 @@ public sealed class FfmpegPreviewCancellationTests
                 }
                 catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException or IOException)
                 {
-                    // Observe the owned preview task during failed-test cleanup too.
                 }
 
                 await Task.WhenAll(delogo, audio).ConfigureAwait(true);

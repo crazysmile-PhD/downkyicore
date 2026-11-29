@@ -10,6 +10,4 @@ public class FavUpper : BaseModel
     [JsonProperty("face")] public string Face { get; set; } = string.Empty;
 
     [JsonProperty("followed")] public bool Followed { get; set; }
-    // vip_type
-    // vip_statue
 }

@@ -7,11 +7,6 @@ namespace DownKyi.Core.BiliApi.Bangumi;
 
 public static class BangumiInfo
 {
-    /// <summary>
-    /// 剧集基本信息（mediaId方式）
-    /// </summary>
-    /// <param name="mediaId"></param>
-    /// <returns></returns>
     public static async Task<BangumiMedia?> BangumiMediaInfoAsync(
         this IBilibiliApiClient client,
         long mediaId,
@@ -30,12 +25,6 @@ public static class BangumiInfo
         return BiliApiRequest.RequirePayload(media.Result, "result").Media;
     }
 
-    /// <summary>
-    /// 获取剧集明细（web端）（seasonId/episodeId方式）
-    /// </summary>
-    /// <param name="seasonId"></param>
-    /// <param name="episodeId"></param>
-    /// <returns></returns>
     public static async Task<BangumiSeason?> BangumiSeasonInfoAsync(
         this IBilibiliApiClient client,
         long seasonId = -1,

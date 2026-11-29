@@ -543,8 +543,6 @@ internal sealed class WindowsEtwResourceFlightRecorder : IDisposable
         process.WaitForExit();
         var exitCode = process.ExitCode;
 
-        // Root exit is the completion signal. Closing any remaining owned
-        // descendants makes inherited output handles reach their terminal state.
         scope.TerminateAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         string output;

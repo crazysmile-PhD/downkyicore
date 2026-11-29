@@ -116,17 +116,12 @@ internal class BasicViewModel : ViewModelBase
         _clipboardMonitor = clipboardMonitor ?? throw new ArgumentNullException(nameof(clipboardMonitor));
     }
 
-    /// <summary>
-    /// 导航到页面时执行
-    /// </summary>
-    /// <param name="navigationContext"></param>
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         base.OnNavigatedTo(navigationContext);
 
         _isOnNavigatedTo = true;
 
-        // 主题
         var basic = _settingsStore.Current.Basic;
         var themeMode = basic.ThemeMode;
         switch (themeMode)
@@ -148,11 +143,9 @@ internal class BasicViewModel : ViewModelBase
         LanguageEnglish = basic.UiLanguage == UiLanguage.English;
         LanguageJapanese = basic.UiLanguage == UiLanguage.Japanese;
 
-        // 下载完成后的操作
         var afterDownload = basic.AfterDownload;
         SetAfterDownloadOperation(afterDownload);
 
-        // 是否监听剪贴板
         var isListenClipboard = basic.IsListenClipboard;
         ListenClipboard = isListenClipboard == AllowStatus.Yes;
 
@@ -161,15 +154,11 @@ internal class BasicViewModel : ViewModelBase
 
     #region 命令申明
 
-    // 主题事件
     private RelayCommand<ThemeMode>? _themeCommand;
 
     public RelayCommand<ThemeMode> ThemeCommand =>
         _themeCommand ??= new RelayCommand<ThemeMode>(ExecuteThemeCommand);
 
-    /// <summary>
-    /// 主题事件
-    /// </summary>
     private void ExecuteThemeCommand(ThemeMode themeMode)
     {
         var isSucceed = _themeController.SetMode(themeMode);
@@ -189,14 +178,10 @@ internal class BasicViewModel : ViewModelBase
             : "TipSettingFailed"));
     }
 
-    // 下载完成后的操作事件
     private RelayCommand<string>? _afterDownloadOperationCommand;
 
     public RelayCommand<string> AfterDownloadOperationCommand => _afterDownloadOperationCommand ??= RequiredParameterCommand.Create<string>(ExecuteAfterDownloadOperationCommand);
 
-    /// <summary>
-    /// 下载完成后的操作事件
-    /// </summary>
     private void ExecuteAfterDownloadOperationCommand(string parameter)
     {
         AfterDownloadOperation afterDownload;
@@ -220,14 +205,10 @@ internal class BasicViewModel : ViewModelBase
         PublishTip(isSucceed);
     }
 
-    // 是否监听剪贴板事件
     private RelayCommand? _listenClipboardCommand;
 
     public RelayCommand ListenClipboardCommand => _listenClipboardCommand ??= new RelayCommand(ExecuteListenClipboardCommand);
 
-    /// <summary>
-    /// 是否监听剪贴板事件
-    /// </summary>
     private void ExecuteListenClipboardCommand()
     {
         var isListenClipboard = ListenClipboard ? AllowStatus.Yes : AllowStatus.No;
@@ -249,10 +230,6 @@ internal class BasicViewModel : ViewModelBase
         }).Basic;
     }
 
-    /// <summary>
-    /// 设置下载完成后的操作
-    /// </summary>
-    /// <param name="afterDownload"></param>
     private void SetAfterDownloadOperation(AfterDownloadOperation afterDownload)
     {
         switch (afterDownload)
@@ -271,10 +248,6 @@ internal class BasicViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 发送需要显示的tip
-    /// </summary>
-    /// <param name="isSucceed"></param>
     private void PublishTip(bool isSucceed)
     {
         if (_isOnNavigatedTo)

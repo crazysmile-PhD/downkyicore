@@ -136,8 +136,6 @@ internal sealed class SqliteDownloadStoreQueries(
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         if (sort == DownloadFinishedSort.Number)
         {
-            // Keep the UI's UTF-16 ordinal ordering, including supplementary Unicode.
-            // Query-only collation leaves old versions and external SQLite readers compatible.
             connection.CreateCollation("DOWNKYI_ORDINAL", string.CompareOrdinal);
         }
         using var command = connection.CreateCommand();

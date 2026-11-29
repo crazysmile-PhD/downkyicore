@@ -19,8 +19,6 @@ public class UgcArc : BaseModel
 
     [JsonProperty("duration")] public long Duration { get; set; }
 
-    //[JsonProperty("rights")]
-    //public VideoRights Rights { get; set; } = new();
     [JsonProperty("author")] public VideoOwner Author { get; set; } = new();
     [JsonProperty("stat")] public VideoStat Stat { get; set; } = new();
     [JsonProperty("dynamic")] public string Dynamic { get; set; } = string.Empty;

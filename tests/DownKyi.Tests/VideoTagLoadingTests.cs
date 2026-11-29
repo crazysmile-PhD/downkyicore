@@ -31,7 +31,6 @@ namespace DownKyi.Tests;
 
 public sealed class VideoTagLoadingTests : IDisposable
 {
-    // Admission stores physical paths; temp directories can have aliased ancestors.
     private readonly string _directory = new FileSystemPhysicalOutputPathResolver()
         .ResolvePhysicalBasePath(Path.Combine(
             Path.GetTempPath(),

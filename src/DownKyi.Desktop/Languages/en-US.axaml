@@ -1,17 +1,14 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
-    <!--  App  -->
     <system:String x:Key="AppName">DownKyi</system:String>
     <system:String x:Key="Unknown">Unknown</system:String>
     <system:String x:Key="InterfaceLanguage">Interface language</system:String>
     <system:String x:Key="RestartToApplyLanguage">Language saved. Restart DownKyi to apply it.</system:String>
     <system:String x:Key="LanguageRestartHint">The selected language takes effect after a restart.</system:String>
 
-    <!--  系统  -->
     <system:String x:Key="Close">Close</system:String>
 
-    <!--  Index  -->
     <system:String x:Key="IndexPosterInputHint">Paste a Bilibili link or BV/av ID</system:String>
     <system:String x:Key="IndexParse">Parse</system:String>
     <system:String x:Key="IndexCategory">Video download tool</system:String>
@@ -26,7 +23,6 @@
     <system:String x:Key="UserSpaceLoadFailed">Could not load this section. Check your connection and try again.</system:String>
     <system:String x:Key="UserSpaceRetry">Try again</system:String>
 
-    <!--  Login  -->
     <system:String x:Key="LoginStudioHeadline" xml:space="preserve">Log in&#x000A;to your space</system:String>
     <system:String x:Key="LoginScannedConfirmation">QR code scanned. Confirm on your phone.</system:String>
     <system:String x:Key="MigrationHeading">Data migration</system:String>
@@ -43,7 +39,6 @@
     <system:String x:Key="BrowserCookieWatermark">Paste the browser Cookie header</system:String>
     <system:String x:Key="BrowserCookieInvalid">No valid browser Cookie was found</system:String>
 
-    <!--  MySpace  -->
     <system:String x:Key="PersonalLibrary">My content</system:String>
     <system:String x:Key="PersonalSpaceHeadline">My space</system:String>
     <system:String x:Key="PersonalCoinBalance">Coins</system:String>
@@ -66,7 +61,6 @@
     <system:String x:Key="Normal">Normal</system:String>
     <system:String x:Key="Ban">Suspended</system:String>
 
-    <!--  UserSpace  -->
     <system:String x:Key="UserSpace">User space</system:String>
     <system:String x:Key="Followed">Following</system:String>
     <system:String x:Key="NotFollowed">Not following</system:String>
@@ -82,33 +76,27 @@
     <system:String x:Key="SeasonsSeries">Collections and series</system:String>
     <system:String x:Key="UserSpaceWait">Please wait…</system:String>
 
-    <!--  PublicFavorites  -->
     <system:String x:Key="PublicFavorites">Favorites</system:String>
     <system:String x:Key="FavoritesMediaCount">items</system:String>
 
-    <!--  MyFavorites  -->
     <system:String x:Key="FavoritesPlayNumber">Views:</system:String>
     <system:String x:Key="FavoritesFavoriteNumber">Saves:</system:String>
     <system:String x:Key="FavoritesUpName">Creator:</system:String>
     <system:String x:Key="FavoritesCreateTime">Posted:</system:String>
     <system:String x:Key="FavoritesFavTime">Saved:</system:String>
 
-    <!--  MyBangumiFollow  -->
     <system:String x:Key="MyBangumiFollow">My subscriptions</system:String>
     <system:String x:Key="FollowAnime">Anime</system:String>
     <system:String x:Key="FollowMovie">Shows</system:String>
     <system:String x:Key="BangumiNotWatched">Not watched</system:String>
 
-    <!--  MyHistory  -->
     <system:String x:Key="MyHistory">Watch history</system:String>
     <system:String x:Key="HistoryFinished">Finished</system:String>
     <system:String x:Key="HistoryStarted">Started</system:String>
     <system:String x:Key="HistoryWatch">Watched up to</system:String>
 
-    <!--  MyToView  -->
     <system:String x:Key="MyToView">Watch later</system:String>
 
-    <!--  Publication  -->
     <system:String x:Key="DownloadSelectedPublication">Download selected</system:String>
     <system:String x:Key="DownloadAllPublication">Download all</system:String>
     <system:String x:Key="PreparingDownloads">Preparing downloads</system:String>
@@ -119,7 +107,6 @@
     <system:String x:Key="PreparingCollectionDownloads">Found {0} videos. Preparing downloads…</system:String>
     <system:String x:Key="PreparingCollectionDownloadItems">Preparing download items {0}/{1}</system:String>
 
-    <!--  Friend  -->
     <system:String x:Key="Friend">Friends</system:String>
     <system:String x:Key="FriendFollowing">Following</system:String>
     <system:String x:Key="FriendFollower">Followers</system:String>
@@ -129,7 +116,6 @@
 
     <system:String x:Key="VideoDetailHeading">Video parser</system:String>
     <system:String x:Key="DownloadOptionsHeading">Download options</system:String>
-    <!--  VideoDetail  -->
     <system:String x:Key="CopyCoverUrl">Copy cover URL</system:String>
     <system:String x:Key="Play">Play</system:String>
     <system:String x:Key="Danmaku">Danmaku</system:String>
@@ -178,7 +164,6 @@
     <system:String x:Key="TipAddDownloadingFinishedWithSkipped">{0} items added successfully, {1} unavailable items skipped.</system:String>
     <system:String x:Key="TipAddDownloadingSkipped">{1} unavailable items skipped, no downloads added.</system:String>
 
-    <!--  DownloadManager  -->
     <system:String x:Key="DownloadTaskColumn">Video and format</system:String>
     <system:String x:Key="DownloadTransferColumn">Progress / transfer</system:String>
     <system:String x:Key="DownloadCompletedColumn">Completed at</system:String>
@@ -249,7 +234,6 @@
     <system:String x:Key="OpenFolder">Open folder</system:String>
     <system:String x:Key="OpenVideo">Play</system:String>
 
-    <!--  Settings  -->
     <system:String x:Key="PressEnterToApplySettingTip">Press Enter to apply settings</system:String>
     <system:String x:Key="Basic">Basic</system:String>
     <system:String x:Key="Theme">Theme</system:String>
@@ -380,7 +364,6 @@
     <system:String x:Key="Disclaimer5">5. Commercial use is prohibited. You are responsible for any consequences of such use.</system:String>
     <system:String x:Key="Disclaimer6">6. The software author is not responsible for any copyright issues arising from the use of this software.</system:String>
 
-    <!--  Toolbox  -->
     <system:String x:Key="BiliHelper">Bilibili tools</system:String>
     <system:String x:Key="AvidAndBvidConversion">Convert AV and BV IDs</system:String>
     <system:String x:Key="AvidAndBvidConversionTip">AV IDs look like “av123”; BV IDs look like “BVxxx”.</system:String>
@@ -408,7 +391,6 @@
     <system:String x:Key="ExtractAudio">Extract audio</system:String>
     <system:String x:Key="ExtractVideo">Extract video</system:String>
 
-    <!--  Dialog  -->
     <system:String x:Key="Info">Information</system:String>
     <system:String x:Key="Warning">Warning</system:String>
     <system:String x:Key="Error">Error</system:String>
@@ -448,7 +430,6 @@
     <system:String x:Key="DownloadOutputCollision">The output path could not be reserved. Choose another download folder and retry.</system:String>
 
 
-    <!--  DownloadSetterDialog  -->
     <system:String x:Key="DownloadSetter">Download settings</system:String>
     <system:String x:Key="Location">Location:</system:String>
     <system:String x:Key="Browse">Browse</system:String>
@@ -533,12 +514,10 @@
     <system:String x:Key="SkipQualityBatch">Skip these {0} videos</system:String>
 
 
-    <!-- CustomControl -->
     <system:String x:Key="Page">Page</system:String>
     <system:String x:Key="JumpTo">Go to</system:String>
     <system:String x:Key="EmptyStateTitle">No content yet</system:String>
     <system:String x:Key="EmptyStateDescription">There is nothing to show here yet.</system:String>
-    <!-- Localized desktop messages -->
     <system:String x:Key="MigrationCancelConfirmation">Are you sure you want to cancel data migration? Data that has been written is retained; remaining migrations can be retried at the next startup.</system:String>
     <system:String x:Key="MigrationCancel">Cancel migration</system:String>
     <system:String x:Key="MigrationContinue">Continue migration</system:String>
@@ -578,7 +557,6 @@
     <system:String x:Key="SettingsSectionCaption">SYSTEM / PREFERENCES</system:String>
     <system:String x:Key="UnavailableMediaTitle">Unavailable video</system:String>
 
-    <!-- Download queue organization -->
     <system:String x:Key="DownloadCollapseGroup">Collapse group</system:String>
     <system:String x:Key="DownloadExpandGroup">Expand group</system:String>
     <system:String x:Key="DownloadGroupSummary">{0} tasks · Active {1} · Paused {2} · Failed {3}</system:String>

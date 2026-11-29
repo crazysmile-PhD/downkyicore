@@ -2,9 +2,6 @@ using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Storage.Database;
 
-/// <summary>
-/// Owns one read-only snapshot of a legacy SQLite database for an import.
-/// </summary>
 public sealed class SqliteDatabase : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -19,8 +16,6 @@ public sealed class SqliteDatabase : IDisposable
         {
             _connection.Open();
             _transaction = _connection.BeginTransaction(deferred: true);
-            // Opening SQLite alone does not always read a page. Probe the format
-            // before schema validation, and pin the WAL snapshot for this import.
             ExecuteQuery(command => command.CommandText = "SELECT name FROM sqlite_master LIMIT 1", reader => reader.Read());
         }
         catch
@@ -49,8 +44,6 @@ public sealed class SqliteDatabase : IDisposable
 
     public void CreateBackup(string backupPath)
     {
-        // Claim the output so failure cleanup cannot overwrite or remove an
-        // existing backup owned by another import.
         using (new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
         }
@@ -60,7 +53,6 @@ public sealed class SqliteDatabase : IDisposable
             using var destination = new SqliteConnection(
                 CreateConnectionString(backupPath, _secretKey, SqliteOpenMode.ReadWrite));
             destination.Open();
-            // SQLite copies the pinned snapshot, including committed WAL pages.
             _connection.BackupDatabase(destination);
         }
         catch

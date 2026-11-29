@@ -28,12 +28,4 @@ public class SubtitleAuthor : BaseModel
     [JsonProperty("face")] public string Face { get; set; } = string.Empty;
 
     [JsonProperty("sign")] public string Sign { get; set; } = string.Empty;
-    //[JsonProperty("rank")]
-    //public int Rank { get; set; }
-    //[JsonProperty("birthday")]
-    //public int Birthday { get; set; }
-    //[JsonProperty("is_fake_account")]
-    //public int IsFakeAccount { get; set; }
-    //[JsonProperty("is_deleted")]
-    //public int IsDeleted { get; set; }
 }

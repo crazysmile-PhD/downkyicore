@@ -1,7 +1,6 @@
 is_global = true
 global_level = 100
 
-# Reviewed Issue #194 rules enforced by the normal strict build.
 dotnet_diagnostic.CA1005.severity = error
 dotnet_diagnostic.CA1017.severity = error
 dotnet_diagnostic.CA1021.severity = error

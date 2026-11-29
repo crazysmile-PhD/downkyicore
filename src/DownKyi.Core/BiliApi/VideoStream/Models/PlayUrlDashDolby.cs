@@ -6,7 +6,6 @@ namespace DownKyi.Core.BiliApi.VideoStream.Models;
 public class PlayUrlDashDolby : BaseModel
 {
     private IReadOnlyList<PlayUrlDashVideo> _audio = Array.Empty<PlayUrlDashVideo>();
-    // type
     [JsonProperty("audio")]
     public IReadOnlyList<PlayUrlDashVideo> Audio
     {

@@ -85,7 +85,6 @@ public sealed class WindowsEtwResourceFlightRecorderTests
             }
             catch (IOException)
             {
-                // The fixture has created the marker but has not closed its write handle.
             }
 
             await Task.Delay(20, TestContext.Current.CancellationToken).ConfigureAwait(false);

@@ -9,6 +9,5 @@ internal sealed class BuiltinDownloadEmergencyCleanup : IDownloadEmergencyCleanu
 {
     public void KillTrackedRuntime(string reason)
     {
-        // Built-in transfers run in-process and are cancelled by the normal runtime shutdown path.
     }
 }

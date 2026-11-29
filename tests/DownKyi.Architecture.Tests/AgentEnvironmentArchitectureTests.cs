@@ -244,7 +244,21 @@ public sealed class AgentEnvironmentArchitectureTests
         Assert.Contains("directories:", dependabot, StringComparison.Ordinal);
         Assert.Contains("      - /.github/actions/*", dependabot, StringComparison.Ordinal);
         var actionlint = Read(".github/actionlint.yaml");
-        Assert.Contains("GitHub's recommended same-repository $/ action syntax", actionlint, StringComparison.Ordinal);
+        var ignoredDiagnostic = Assert.Single(Regex.Matches(
+            actionlint, @"(?m)^\s+- '(?<pattern>[^'\r\n]+)'\s*$"));
+        var ignoredDiagnosticPattern = new Regex(
+            ignoredDiagnostic.Groups["pattern"].Value,
+            RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(2));
+        foreach (var (localName, _) in actionOwners)
+        {
+            Assert.Matches(ignoredDiagnosticPattern,
+                $"specifying action \"$/.github/actions/{localName}\" in invalid format because ref is missing.");
+        }
+        Assert.DoesNotMatch(ignoredDiagnosticPattern,
+            "specifying action \"actions/checkout\" in invalid format because ref is missing.");
+        Assert.DoesNotMatch(ignoredDiagnosticPattern,
+            "specifying action \"$/.github/actions/unregistered\" in invalid format because ref is missing.");
     }
 
     [Fact]

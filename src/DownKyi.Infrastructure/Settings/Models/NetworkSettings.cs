@@ -3,9 +3,6 @@ using Newtonsoft.Json;
 
 namespace DownKyi.Infrastructure.Settings.Models;
 
-/// <summary>
-/// 网络
-/// </summary>
 public class NetworkSettings
 {
     public AllowStatus IsLiftingOfRegion { get; set; } = AllowStatus.None;
@@ -39,8 +36,6 @@ public class NetworkSettings
     public int MaxCurrentDownloads { get; set; } = -1;
     public int Split { get; set; } = -1;
 
-    // Keep the persisted aria2 keys so an existing user's limits migrate to the
-    // built-in downloader without maintaining a second settings owner.
     [JsonProperty("AriaMaxOverallDownloadLimit")]
     public int MaxOverallDownloadLimit { get; set; } = -1;
 

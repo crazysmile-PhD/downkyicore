@@ -146,7 +146,6 @@
                 Content="{DynamicResource AutoUpdateWhenLaunch}"
                 Foreground="{DynamicResource SpaceInk}"
                 IsChecked="{Binding AutoUpdateWhenLaunch, Mode=TwoWay}" />
-            <!--  免责申明  -->
             <StackPanel
                 x:Name="NameDisclaimerSection"
                 MaxWidth="880"

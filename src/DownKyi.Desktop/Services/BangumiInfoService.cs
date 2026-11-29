@@ -86,10 +86,6 @@ internal class BangumiInfoService : IInfoService
             : new BangumiInfoService(bangumiSeason, settingsStore, client);
     }
 
-    /// <summary>
-    /// 获取视频剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoPage> GetVideoPages(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -116,13 +112,10 @@ internal class BangumiInfoService : IInfoService
             cancellationToken.ThrowIfCancellationRequested();
             order++;
 
-            // 标题
             string name;
 
-            // 将share_copy作为name，删除《》中的标题
             name = Regex.Replace(episode.ShareCopy, @"^《.*?》", "");
 
-            // 删除前后空白符
             name = name.Trim();
 
             var page = new VideoPage
@@ -139,7 +132,6 @@ internal class BangumiInfoService : IInfoService
                 LoadTagsAsync = CreateLocalTagLoader(_bangumiSeason.Styles)
             };
 
-            // UP主信息
             if (_bangumiSeason.UpInfo != null)
             {
                 page.Owner = new VideoOwner
@@ -159,8 +151,7 @@ internal class BangumiInfoService : IInfoService
                 };
             }
 
-            // 视频发布时间
-            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local); // 当地时区
+            var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local);
             var dateTime = startTime.AddSeconds(episode.PubTime);
             page.PublishTime = dateTime.ToString(timeFormat, CultureInfo.CurrentCulture);
             page.OriginalPublishTime = dateTime;
@@ -170,10 +161,6 @@ internal class BangumiInfoService : IInfoService
         return pages;
     }
 
-    /// <summary>
-    /// 获取视频章节与剧集
-    /// </summary>
-    /// <returns></returns>
     public IList<VideoSection>? GetVideoSections(bool noUgc = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -193,7 +180,6 @@ internal class BangumiInfoService : IInfoService
             }
         };
 
-        // 不需要其他季或花絮内容
         if (noUgc)
         {
             return videoSections;
@@ -220,7 +206,6 @@ internal class BangumiInfoService : IInfoService
                 cancellationToken.ThrowIfCancellationRequested();
                 order++;
 
-                // 标题
                 var name = !string.IsNullOrEmpty(episode.LongTitle) ? $"{episode.Title} {episode.LongTitle}" : episode.Title;
                 var ordinaryVideo = BilibiliInputParser.Parse(episode.Link);
                 var isOrdinaryVideo = ordinaryVideo is BilibiliBvidInput or BilibiliAvidInput;
@@ -246,7 +231,6 @@ internal class BangumiInfoService : IInfoService
                     LoadTagsAsync = CreateLocalTagLoader(_bangumiSeason.Styles)
                 };
 
-                // UP主信息
                 if (_bangumiSeason.UpInfo != null)
                 {
                     page.Owner = new VideoOwner
@@ -266,8 +250,7 @@ internal class BangumiInfoService : IInfoService
                     };
                 }
 
-                // 视频发布时间
-                var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local); // 当地时区
+                var startTime = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(1970, 1, 1), TimeZoneInfo.Local);
                 var dateTime = startTime.AddSeconds(episode.PubTime);
                 page.OriginalPublishTime = dateTime;
                 page.PublishTime = dateTime.ToString(timeFormat, CultureInfo.CurrentCulture);
@@ -319,10 +302,6 @@ internal class BangumiInfoService : IInfoService
             cancellationToken: cancellationToken);
     }
 
-    /// <summary>
-    /// 获取视频信息
-    /// </summary>
-    /// <returns></returns>
     public VideoInfoView? GetVideoView(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -331,12 +310,8 @@ internal class BangumiInfoService : IInfoService
             return null;
         }
 
-        // 查询、保存封面
-        // 将SeasonId保存到avid字段中
-        // 每集封面的cid保存到cid字段，EpisodeId保存到bvid字段中
         var coverUrl = _bangumiSeason.Cover;
 
-        // 获取用户头像
         string upName;
         if (_bangumiSeason.UpInfo != null)
         {

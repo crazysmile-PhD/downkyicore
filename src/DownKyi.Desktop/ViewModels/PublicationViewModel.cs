@@ -34,7 +34,6 @@ namespace DownKyi.ViewModels
 
         private long _mid = -1;
 
-        // 每页视频数量，暂时在此写死，以后在设置中增加选项
         private const int VideoNumberInPage = 30;
 
         #region 页面属性申明
@@ -169,7 +168,6 @@ namespace DownKyi.ViewModels
 
             #region 属性初始化
 
-            // 初始化loading
             Loading = true;
             LoadingVisibility = false;
             NoDataVisibility = false;
@@ -178,7 +176,6 @@ namespace DownKyi.ViewModels
 
             _arrowBack = NavigationIcon.CreateArrowBack();
 
-            // 下载管理按钮
             _downloadManage = ButtonIcon.DownloadManage;
             _downloadManage.Height = 24;
             _downloadManage.Width = 24;
@@ -209,14 +206,10 @@ namespace DownKyi.ViewModels
             NavigateToParent();
         }
 
-        // 前往下载管理页面
         private RelayCommand? _downloadManagerCommand;
 
         public RelayCommand DownloadManagerCommand => _downloadManagerCommand ??= new RelayCommand(ExecuteDownloadManagerCommand);
 
-        /// <summary>
-        /// 前往下载管理页面
-        /// </summary>
         private void ExecuteDownloadManagerCommand()
         {
             Navigation.Navigate(new AppNavigationRequest(
@@ -224,16 +217,11 @@ namespace DownKyi.ViewModels
                 AppRoute.Publication));
         }
 
-        // 左侧tab点击事件
         private RelayCommand<object>? _leftTabHeadersCommand;
 
         public RelayCommand<object> LeftTabHeadersCommand =>
             _leftTabHeadersCommand ??= RequiredParameterCommand.Create<object>(ExecuteLeftTabHeadersCommand, CanExecuteLeftTabHeadersCommand);
 
-        /// <summary>
-        /// 左侧tab点击事件
-        /// </summary>
-        /// <param name="parameter"></param>
         private void ExecuteLeftTabHeadersCommand(object parameter)
         {
             if (_suppressTabSelection || parameter is not TabHeader tabHeader)
@@ -244,25 +232,15 @@ namespace DownKyi.ViewModels
             SelectPublicationType(tabHeader);
         }
 
-        /// <summary>
-        /// 左侧tab点击事件是否允许执行
-        /// </summary>
-        /// <param name="parameter"></param>
-        /// <returns></returns>
         private bool CanExecuteLeftTabHeadersCommand(object parameter)
         {
             return IsEnabled;
         }
 
-        // 全选按钮点击事件
         private RelayCommand<object>? _selectAllCommand;
 
         public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
 
-        /// <summary>
-        /// 全选按钮点击事件
-        /// </summary>
-        /// <param name="parameter"></param>
         private void ExecuteSelectAllCommand(object parameter)
         {
             if (IsSelectAll)
@@ -281,15 +259,10 @@ namespace DownKyi.ViewModels
             }
         }
 
-        // 列表选择事件
         private RelayCommand<object>? _mediasCommand;
 
         public RelayCommand<object> MediasCommand => _mediasCommand ??= RequiredParameterCommand.Create<object>(ExecuteMediasCommand);
 
-        /// <summary>
-        /// 列表选择事件
-        /// </summary>
-        /// <param name="parameter"></param>
         private void ExecuteMediasCommand(object parameter)
         {
             if (parameter is not IList selectedMedia)
@@ -305,7 +278,6 @@ namespace DownKyi.ViewModels
                 && selectedDownloadableCount == downloadableCount;
         }
 
-        // 添加选中项到下载列表事件
         private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
         public DownKyiAsyncDelegateCommand AddToDownloadCommand => _addToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -314,10 +286,6 @@ namespace DownKyi.ViewModels
             executionGate: DownloadCommandGate,
             executionRejected: ShowDownloadPreparationConflict);
 
-        /// <summary>
-        /// 添加选中项到下载列表事件
-        /// </summary>
-        // 添加所有视频到下载列表事件
         private DownKyiAsyncDelegateCommand? _addAllToDownloadCommand;
 
         public DownKyiAsyncDelegateCommand AddAllToDownloadCommand => _addAllToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
@@ -336,15 +304,8 @@ namespace DownKyi.ViewModels
             Notifications.Show(DictionaryResource.GetString("TipDownloadPreparationAlreadyRunning"));
         }
 
-        /// <summary>
-        /// 添加所有视频到下载列表事件
-        /// </summary>
         #endregion
 
-        /// <summary>
-        /// 添加到下载
-        /// </summary>
-        /// <param name="isOnlySelected"></param>
         private async Task AddToDownloadAsync(bool isOnlySelected)
         {
             var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);

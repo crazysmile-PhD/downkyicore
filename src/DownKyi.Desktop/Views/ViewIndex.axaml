@@ -128,7 +128,6 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="IndexLayout" ColumnDefinitions="64,2.8*,1*" RowDefinitions="*,0">
-        <!-- The rail and artwork are decorative; controls stay in the central column. -->
         <Border Grid.Column="0" Grid.RowSpan="2" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="0,0,1,0" IsHitTestVisible="False">
             <Grid Margin="0,28">
                 <StackPanel HorizontalAlignment="Center" Spacing="16">

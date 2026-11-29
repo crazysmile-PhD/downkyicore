@@ -56,7 +56,6 @@ public static class BilibiliServiceCollectionExtensions
     private static void ConfigureClient(IServiceProvider provider, HttpClient client)
     {
         var options = provider.GetRequiredService<BilibiliNetworkOptions>();
-        // The transport owns the deadline for both headers and buffered response bodies.
         client.Timeout = Timeout.InfiniteTimeSpan;
         client.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
         client.DefaultRequestHeaders.Add(

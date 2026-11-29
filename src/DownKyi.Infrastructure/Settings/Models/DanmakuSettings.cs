@@ -1,9 +1,6 @@
 using DownKyi.Application.Settings;
 namespace DownKyi.Infrastructure.Settings.Models;
 
-/// <summary>
-/// 弹幕
-/// </summary>
 public class DanmakuSettings
 {
     public DanmakuOutputFormat OutputFormat { get; set; } = DanmakuOutputFormat.Ass;

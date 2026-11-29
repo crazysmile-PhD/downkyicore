@@ -54,7 +54,6 @@ public sealed class ResolvePlaybackStageTests
             apiClient: client);
         var (key, filePath) = await fixture.AddCompletedAudioTransferAsync();
 
-        // The stored completion exists, but a newly created stage has not restored it yet.
         fixture.Context.AudioTransferKey = null;
         fixture.Context.AudioFile = null;
         var stage = new ResolvePlaybackStage(

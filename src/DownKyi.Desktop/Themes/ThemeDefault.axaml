@@ -1,7 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.MergedDictionaries>
-        <!--  每个主题都相同  -->
         <ResourceInclude Source="/Themes/ColorBrush.axaml" />
         <ResourceInclude Source="/Themes/Styles/StyleBtn.axaml" />
         <ResourceInclude Source="/Themes/Styles/StyleImageBtn.axaml" />

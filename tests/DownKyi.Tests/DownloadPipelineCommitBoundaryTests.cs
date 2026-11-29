@@ -212,7 +212,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
         var first = await harness.FinalizeStage.ExecuteAsync(
             harness.Context, TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.False(first.IsSuccess);
-        File.Delete(harness.PublishedOutput); // Simulates the external owner moving its file away.
+        File.Delete(harness.PublishedOutput);
 
         var retry = await harness.FinalizeStage.ExecuteAsync(
             harness.Context, TestContext.Current.CancellationToken).ConfigureAwait(true);

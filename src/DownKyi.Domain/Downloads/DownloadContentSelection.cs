@@ -171,8 +171,6 @@ public readonly record struct DownloadActionClaims(DownloadActionClaim Value)
             claims |= DownloadActionClaim.Media;
         }
 
-        // Subtitle file names are language-derived, so distinct track ids do not prove
-        // distinct physical outputs.
         if (content.HasSubtitleAction)
         {
             claims |= DownloadActionClaim.Subtitle;

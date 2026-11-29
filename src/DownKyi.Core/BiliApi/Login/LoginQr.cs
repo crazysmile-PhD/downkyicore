@@ -23,10 +23,6 @@ public static class LoginQr
         return response;
     }
 
-    /// <summary>
-    /// 申请二维码URL及扫码密钥（web端）
-    /// </summary>
-    /// <returns></returns>
     public static async Task<LoginUrlOrigin?> GetLoginUrlAsync(
         this IBilibiliLoginSession session,
         CancellationToken cancellationToken = default)
@@ -45,11 +41,6 @@ public static class LoginQr
         return response;
     }
 
-    /// <summary>
-    /// 使用扫码登录（web端）
-    /// </summary>
-    /// <param name="qrcodeKey"></param>
-    /// <returns></returns>
     public static async Task<LoginStatusResult> GetLoginStatusAsync(
         this IBilibiliLoginSession session,
         string qrcodeKey,

@@ -23,8 +23,6 @@ public sealed class DanmakuGenerationTests
 
         Assert.Equal(input.Length, creator.Subtitles.Count);
         Assert.True(creator.Text.Length > 200_000);
-        // The former prefix concatenation allocates over 500 MB for this input.
-        // Leave ample room for layout objects and runtime variation.
         Assert.True(allocated < 32L * 1024 * 1024);
     }
 

@@ -7,10 +7,6 @@ using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// One revocable attempt lease. A successor may start only after RunAsync has
-/// drained its predecessor, including all range workers and checkpoints.
-/// </summary>
 internal sealed class DownloadTransferAttempt
 {
     private readonly Lock _gate = new();
@@ -57,7 +53,6 @@ internal sealed class DownloadTransferAttempt
                     request.PublishProgress(progress);
                 }
             },
-            // Only the lease owner persists progress, after the worker stops.
             PersistProgressAsync = static (_, _) => Task.CompletedTask,
             NetworkReadStateChanged = waiting =>
             {
@@ -81,7 +76,6 @@ internal sealed class DownloadTransferAttempt
             }
         };
         DownloadTransferResult? interrupted = null;
-        // Backend invocation is inside the lifetime: synchronous throws are safe too.
         Task<DownloadTransferResult>? worker = null;
         var observed = false;
         var persistProgress = false;
@@ -103,7 +97,6 @@ internal sealed class DownloadTransferAttempt
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested &&
                 (interrupted != null || cancellationToken.IsCancellationRequested))
             {
-                // This cancellation acknowledges our revocation; the reason is below.
                 _logger.LogDebugMessage("Transfer attempt revocation acknowledged by worker.");
             }
             finally
@@ -125,8 +118,6 @@ internal sealed class DownloadTransferAttempt
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && request.IsPauseRequested())
         {
-            // An active guard can observe Pausing just after the monitor checked
-            // it. The finally block still drains and persists before acknowledging.
             return DownloadTransferResult.Paused();
         }
         finally
@@ -148,9 +139,6 @@ internal sealed class DownloadTransferAttempt
                 }
             }
 
-            // A pause is a checkpoint boundary too, including a pause racing the
-            // active guard. Save only accepted progress after all writers stop;
-            // caller cancellation/deletion must never persist stale callbacks.
             if (_progress != null && !cancellationToken.IsCancellationRequested &&
                 (persistProgress || request.IsPauseRequested()))
             {
@@ -167,8 +155,6 @@ internal sealed class DownloadTransferAttempt
         }
         catch (OperationCanceledException) when (revoked.IsCancellationRequested)
         {
-            // The guard/caller exception already owns the outcome. Join the
-            // cancellation acknowledgement before propagating that exception.
             _logger.LogDebugMessage("Transfer attempt drained after its owner exited.");
         }
     }
@@ -205,8 +191,6 @@ internal sealed class DownloadTransferAttempt
                     continue;
                 }
 
-                // Verification, sequential reads and speculative reads all move
-                // wire bytes, independently of retained/committed/UI progress.
                 var rate = Math.Max(0, _networkBytes - windowBytes) / elapsed.TotalSeconds;
                 slowWindows = _networkReaders > 0 && !_isLimited() && rate < _policy.MinimumBytesPerSecond
                     ? slowWindows + 1 : 0;

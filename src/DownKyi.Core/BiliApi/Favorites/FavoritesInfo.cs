@@ -7,10 +7,6 @@ namespace DownKyi.Core.BiliApi.Favorites;
 
 public static class FavoritesInfo
 {
-    /// <summary>
-    /// 获取收藏夹元数据
-    /// </summary>
-    /// <param name="mediaId"></param>
     public static async Task<FavoritesMetaInfo?> GetFavoritesInfoAsync(
         this IBilibiliApiClient client,
         long mediaId,
@@ -46,11 +42,6 @@ public static class FavoritesInfo
         return BiliApiRequest.RequirePayload(response.Data);
     }
 
-    /// <summary>
-    /// 查询所有的用户创建的视频收藏夹
-    /// </summary>
-    /// <param name="mid">目标用户UID</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<FavoritesMetaInfo>> GetAllCreatedFavoritesAsync(
         this IBilibiliApiClient client,
         long mid,
@@ -82,11 +73,6 @@ public static class FavoritesInfo
         return result;
     }
 
-    /// <summary>
-    /// 查询所有的用户收藏的视频收藏夹
-    /// </summary>
-    /// <param name="mid">目标用户UID</param>
-    /// <returns></returns>
     public static async Task<IReadOnlyList<FavoritesMetaInfo>> GetAllCollectedFavoritesAsync(
         this IBilibiliApiClient client,
         long mid,

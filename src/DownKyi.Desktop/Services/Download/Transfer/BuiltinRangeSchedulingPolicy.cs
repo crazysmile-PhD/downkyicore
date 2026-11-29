@@ -5,10 +5,6 @@ using System.Threading;
 
 namespace DownKyi.Services.Download;
 
-/// <summary>
-/// One logical transfer's speculation decisions and cost budget, shared across
-/// source attempts. It owns no file positions, writers or retry transitions.
-/// </summary>
 internal sealed class BuiltinRangeSchedulingPolicy
 {
     private const double MinimumBytesPerSecond = 16 * 1024;
@@ -37,8 +33,6 @@ internal sealed class BuiltinRangeSchedulingPolicy
         ArgumentOutOfRangeException.ThrowIfNegative(remainingBytes);
         lock (_gate)
         {
-            // At most 10% extra traffic, with one bounded range of bootstrap
-            // allowance for small transfers. Retrying cannot refill this budget.
             _budget ??= Math.Min(remainingBytes, Math.Max(BuiltinRangeDownloader.DefaultSegmentSize, remainingBytes / 10));
         }
     }
@@ -128,8 +122,6 @@ internal sealed class BuiltinRangeSchedulingPolicy
         Array.Sort(peers);
         var reference = peers.Length == 0 ? MinimumBytesPerSecond : peers[peers.Length / 2];
         primarySeconds = sample.BytesPerSecond > 0 ? sample.RemainingBytes / sample.BytesPerSecond : double.PositiveInfinity;
-        // Equal slow peers indicate a shared bottleneck. With no peer evidence,
-        // permit only a bounded probe of an absolutely slow/stalled range.
         if (peers.Length == 0 && sample.BytesPerSecond >= MinimumBytesPerSecond ||
             peers.Length > 0 && sample.BytesPerSecond >= reference / 3)
         {

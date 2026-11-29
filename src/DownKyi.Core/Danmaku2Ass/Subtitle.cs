@@ -1,8 +1,5 @@
 namespace DownKyi.Core.Danmaku2Ass;
 
-/// <summary>
-/// 字幕
-/// </summary>
 public class Subtitle
 {
     public Danmaku Danmaku { get; }
@@ -86,7 +83,6 @@ public class Subtitle
 
     protected string SetColorMarkup()
     {
-        // 白色不需要加特别标记
         if (Color == "FFFFFF")
         {
             return "";
@@ -97,7 +93,6 @@ public class Subtitle
 
     protected string SetBorderMarkup()
     {
-        // 暗色加个亮色边框，方便阅读
         if (DanmakuAssFormatting.IsDark(Danmaku.Color))
         {
             return "\\3c&H000000";

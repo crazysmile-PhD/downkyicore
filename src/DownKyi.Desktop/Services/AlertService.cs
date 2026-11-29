@@ -17,12 +17,6 @@ internal class AlertService
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
     }
 
-    /// <summary>
-    /// 显示一个信息弹窗
-    /// </summary>
-    /// <param name="message"></param>
-    /// <param name="buttonNumber"></param>
-    /// <returns></returns>
     public Task<AppDialogOutcome> ShowInfo(
         string message,
         int buttonNumber = 2,
@@ -33,12 +27,6 @@ internal class AlertService
         return ShowMessage(image, title, message, buttonNumber, cancellationToken);
     }
 
-    /// <summary>
-    /// 显示一个警告弹窗
-    /// </summary>
-    /// <param name="message"></param>
-    /// <param name="buttonNumber"></param>
-    /// <returns></returns>
     public Task<AppDialogOutcome> ShowWarning(
         string message,
         int buttonNumber = 1,
@@ -49,11 +37,6 @@ internal class AlertService
         return ShowMessage(image, title, message, buttonNumber, cancellationToken);
     }
 
-    /// <summary>
-    /// 显示一个错误弹窗
-    /// </summary>
-    /// <param name="message"></param>
-    /// <returns></returns>
     public Task<AppDialogOutcome> ShowError(
         string message,
         CancellationToken cancellationToken = default)
