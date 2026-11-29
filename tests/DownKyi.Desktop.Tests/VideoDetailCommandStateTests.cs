@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -9,6 +10,7 @@ using Avalonia.VisualTree;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Media;
 using DownKyi.Commands;
+using DownKyi.CustomAction;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Platform;
 using DownKyi.Presentation;
@@ -19,11 +21,117 @@ using DownKyi.ViewModels;
 using DownKyi.ViewModels.UiState;
 using DownKyi.Views;
 using Microsoft.Extensions.Logging.Abstractions;
+using Interaction = Avalonia.Xaml.Interactivity.Interaction;
 
 namespace DownKyi.Desktop.Tests;
 
 public sealed class VideoDetailCommandStateTests
 {
+    [AvaloniaFact]
+    public void SelectionCommandsOnlyAddOrRemoveRowsWhoseSelectionChanged()
+    {
+        AssertIncrementalSelectionCommands(64);
+        AssertIncrementalSelectionCommands(256);
+    }
+
+    private static void AssertIncrementalSelectionCommands(int count)
+    {
+        var pages = Enumerable.Range(1, count)
+            .Select(index => new VideoPage { Cid = index, Name = $"Page {index}" }).ToArray();
+        using var fixture = new SelectionFixture(pages);
+        var added = new List<VideoPage>();
+        var removed = new List<VideoPage>();
+        fixture.Grid.SelectionChanged += (_, args) =>
+        {
+            added.AddRange(args.AddedItems.Cast<VideoPage>());
+            removed.AddRange(args.RemovedItems.Cast<VideoPage>());
+        };
+
+        fixture.ViewModel.UiState.IsSelectAll = true;
+        fixture.ViewModel.SelectAllCommand.Execute(null);
+
+        Assert.Equal(pages, added);
+        Assert.Empty(removed);
+        Assert.Equal(count, fixture.Grid.SelectedItems.Count);
+        Assert.All(pages, page => Assert.True(page.IsSelected));
+        Assert.True(fixture.ViewModel.UiState.IsSelectAll);
+
+        added.Clear();
+        pages[count / 2].IsSelected = false;
+
+        Assert.Empty(added);
+        Assert.Same(pages[count / 2], Assert.Single(removed));
+        Assert.Equal(count - 1, fixture.Grid.SelectedItems.Count);
+        Assert.False(fixture.ViewModel.UiState.IsSelectAll);
+
+        removed.Clear();
+        fixture.ViewModel.ClearSelectionCommand.Execute(null);
+
+        Assert.Empty(added);
+        Assert.Equal(count - 1, removed.Count);
+        Assert.Empty(fixture.Grid.SelectedItems);
+        Assert.All(pages, page => Assert.False(page.IsSelected));
+        Assert.False(fixture.ViewModel.UiState.IsSelectAll);
+    }
+
+    [AvaloniaFact]
+    public void FilteredAndOtherSectionSelectionsSurviveVisibleCommandsAndGridSelection()
+    {
+        var first = new VideoPage { Cid = 1, Name = "Alpha", IsSelected = true };
+        var second = new VideoPage { Cid = 2, Name = "Beta" };
+        var third = new VideoPage { Cid = 3, Name = "Gamma", IsSelected = true };
+        using var fixture = new SelectionFixture([first, second, third]);
+        var other = new VideoPage { Cid = 4, Name = "Other", IsSelected = true };
+        var otherSection = new VideoSection { VideoPages = new[] { other } };
+        fixture.ViewModel.VideoSections.Add(otherSection);
+        var search = new VideoSearchState();
+        search.Reset(fixture.ViewModel.VideoSections);
+
+        search.Apply("Beta");
+        fixture.ShowPages(fixture.Section.VideoPages);
+        Assert.Empty(fixture.Grid.SelectedItems);
+        fixture.ViewModel.UiState.IsSelectAll = true;
+        fixture.ViewModel.SelectAllCommand.Execute(null);
+        Assert.Same(second, Assert.Single(fixture.Grid.SelectedItems.Cast<VideoPage>()));
+        Assert.True(first.IsSelected);
+        Assert.True(third.IsSelected);
+        Assert.True(other.IsSelected);
+
+        fixture.ViewModel.ClearSelectionCommand.Execute(null);
+        Assert.False(second.IsSelected);
+        Assert.True(first.IsSelected);
+        Assert.True(third.IsSelected);
+        Assert.True(other.IsSelected);
+
+        search.Apply(string.Empty);
+        fixture.ShowPages(fixture.Section.VideoPages);
+        Assert.Equal(new[] { first, third }, fixture.Grid.SelectedItems.Cast<VideoPage>());
+        fixture.Grid.SelectedItems.Add(second);
+        Assert.True(second.IsSelected);
+        Assert.True(fixture.ViewModel.UiState.IsSelectAll);
+        fixture.Grid.SelectedItems.Remove(first);
+        Assert.False(first.IsSelected);
+        Assert.True(second.IsSelected);
+        Assert.True(third.IsSelected);
+        Assert.False(fixture.ViewModel.UiState.IsSelectAll);
+
+        fixture.Section.IsSelected = false;
+        otherSection.IsSelected = true;
+        fixture.ShowPages(otherSection.VideoPages);
+        fixture.ViewModel.ClearSelectionCommand.Execute(null);
+        Assert.False(other.IsSelected);
+        Assert.True(second.IsSelected);
+        Assert.True(third.IsSelected);
+
+        fixture.Section.IsSelected = true;
+        otherSection.IsSelected = false;
+        fixture.ShowPages(fixture.Section.VideoPages);
+        Assert.Equal(new[] { second, third }, fixture.Grid.SelectedItems.Cast<VideoPage>());
+        fixture.DetachSelection();
+        second.IsSelected = false;
+        Assert.Equal(new[] { second, third }, fixture.Grid.SelectedItems.Cast<VideoPage>());
+    }
+
     [AvaloniaFact]
     public void ResizingKeepsVideoSelectionAndActionsAccessible()
     {
@@ -616,6 +724,75 @@ public sealed class VideoDetailCommandStateTests
         };
         command.CanExecuteChanged += handler;
         return completion.Task;
+    }
+
+    private sealed class SelectionFixture : IDisposable
+    {
+        private readonly Avalonia.Application _application;
+        private readonly FluentTheme _theme = new();
+        private readonly StyleInclude _gridStyles = new(new Uri("avares://DownKyi.Desktop.Tests/"))
+        {
+            Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml")
+        };
+        private readonly SettingsStore _settings = new(Path.Combine(
+            Path.GetTempPath(), $"video-selection-{Guid.NewGuid():N}.json"));
+        private readonly VideoDetailWorkflowCoordinatorStub _workflow = new();
+        private readonly VideoPageSelectionBehavior _behavior = new();
+        private readonly BindingExpressionBase _selectionBinding;
+        private readonly Window _window;
+
+        public SelectionFixture(IList<VideoPage> pages)
+        {
+            _application = DesktopTestResources.EnsureProductThemeResources();
+            _application.Styles.Insert(0, _theme);
+            _application.Styles.Insert(1, _gridStyles);
+            ViewModel = new VideoDetailViewModel(
+                new DesktopInteractionContextStub(), new ClipboardServiceStub(), _settings, _workflow,
+                new VideoDetailDownloadCoordinatorStub(), NullLogger<VideoDetailViewModel>.Instance);
+            Section = new VideoSection { IsSelected = true, VideoPages = pages };
+            ViewModel.VideoSections.Add(Section);
+            Grid = new DataGrid
+            {
+                AutoGenerateColumns = false,
+                ItemsSource = pages,
+                SelectionMode = DataGridSelectionMode.Extended
+            };
+            Grid.Columns.Add(new DataGridTextColumn { Binding = new Binding(nameof(VideoPage.Name)) });
+            _window = new Window { Content = Grid, Width = 480, Height = 240 };
+            _window.Show();
+            _window.UpdateLayout();
+            Interaction.GetBehaviors(Grid).Add(_behavior);
+            _selectionBinding = _behavior.Bind(VideoPageSelectionBehavior.IsSelectAllProperty,
+                new Binding(nameof(ViewModel.UiState.IsSelectAll))
+                {
+                    Source = ViewModel.UiState,
+                    Mode = BindingMode.TwoWay
+                });
+        }
+
+        public VideoDetailViewModel ViewModel { get; }
+        public VideoSection Section { get; }
+        public DataGrid Grid { get; }
+
+        public void ShowPages(IList<VideoPage> pages)
+        {
+            Grid.ItemsSource = pages;
+            _window.UpdateLayout();
+        }
+
+        public void DetachSelection() => Interaction.GetBehaviors(Grid).Remove(_behavior);
+
+        public void Dispose()
+        {
+            _selectionBinding.Dispose();
+            DetachSelection();
+            _window.Close();
+            ViewModel.Dispose();
+            _workflow.Dispose();
+            _settings.Dispose();
+            _application.Styles.Remove(_gridStyles);
+            _application.Styles.Remove(_theme);
+        }
     }
 
     private static Task WaitUntilExecutableAfterDisabled(DownKyiAsyncDelegateCommand command)
