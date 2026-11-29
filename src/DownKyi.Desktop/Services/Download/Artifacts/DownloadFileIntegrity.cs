@@ -69,8 +69,17 @@ internal static class DownloadFileIntegrity
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null
             });
-            var document = XDocument.Load(reader, LoadOptions.None);
-            return document.Root?.Name == expectedRoot
+            XName? rootName = null;
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                {
+                    rootName = XName.Get(reader.LocalName, reader.NamespaceURI);
+                }
+            }
+
+            // A matching root is insufficient until malformed content at the tail is ruled out.
+            return rootName == expectedRoot
                 ? DownloadFileIntegrityResult.Valid()
                 : DownloadFileIntegrityResult.Invalid("XML file has an unexpected root element.");
         }
