@@ -1498,8 +1498,8 @@ public sealed class DownloadArtifactStageTests
     {
         var client = new TestBilibiliApiClient
         {
-            OpenReadAsyncHandler = (_, _) =>
-                Task.FromException<Stream>(new HttpRequestException("unavailable"))
+            GetBytesAsyncHandler = (_, _) =>
+                Task.FromException<byte[]>(new HttpRequestException("unavailable"))
         };
         using var context = await ArtifactTestContext.CreateAsync(client, danmaku: true)
             .ConfigureAwait(true);
@@ -1517,8 +1517,8 @@ public sealed class DownloadArtifactStageTests
     {
         var client = new TestBilibiliApiClient
         {
-            OpenReadAsyncHandler = (_, _) =>
-                Task.FromException<Stream>(new HttpRequestException(
+            GetBytesAsyncHandler = (_, _) =>
+                Task.FromException<byte[]>(new HttpRequestException(
                     "Rate limited.",
                     null,
                     HttpStatusCode.TooManyRequests))
@@ -1539,8 +1539,8 @@ public sealed class DownloadArtifactStageTests
     {
         var client = new TestBilibiliApiClient
         {
-            OpenReadAsyncHandler = (_, _) =>
-                Task.FromResult<Stream>(new MemoryStream([0x0A, 0x05, 0x01]))
+            GetBytesAsyncHandler = (_, _) =>
+                Task.FromResult<byte[]>([0x0A, 0x05, 0x01])
         };
         using var context = await ArtifactTestContext.CreateAsync(client, danmaku: true)
             .ConfigureAwait(true);
@@ -1721,8 +1721,8 @@ public sealed class DownloadArtifactStageTests
             ]);
             return new TestBilibiliApiClient
             {
-                OpenReadAsyncHandler = (_, _) =>
-                    Task.FromResult<Stream>(new MemoryStream(payloads.Dequeue()))
+                GetBytesAsyncHandler = (_, _) =>
+                    Task.FromResult(payloads.Dequeue())
             };
         }
 
@@ -1750,7 +1750,7 @@ public sealed class DownloadArtifactStageTests
         ]);
         return new TestBilibiliApiClient
         {
-            OpenReadAsyncHandler = (request, _) =>
+            GetBytesAsyncHandler = (request, _) =>
             {
                 requests?.Add(request.RequestAddress);
                 if (request.RequestAddress.Contains("/x/v2/dm/web/seg.so", StringComparison.Ordinal))
@@ -1758,7 +1758,7 @@ public sealed class DownloadArtifactStageTests
                     segmentStarted?.Invoke();
                 }
 
-                return Task.FromResult<Stream>(new MemoryStream(payloads.Dequeue()));
+                return Task.FromResult(payloads.Dequeue());
             }
         };
     }

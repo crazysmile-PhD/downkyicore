@@ -106,7 +106,7 @@ public sealed class BilibiliApiClientTests
 
         try
         {
-            await Assert.ThrowsAnyAsync<IOException>(() => client.DownloadFileAsync(
+            var exception = await Assert.ThrowsAsync<BilibiliHttpRequestException>(() => client.DownloadFileAsync(
                 new BilibiliHttpRequest(
                     server.Url.ToString(),
                     includeCredentials: false,
@@ -114,6 +114,8 @@ public sealed class BilibiliApiClientTests
                 output,
                 TestContext.Current.CancellationToken));
 
+            Assert.Equal(BilibiliHttpFailureKind.Transport, exception.FailureKind);
+            Assert.IsAssignableFrom<IOException>(exception.InnerException);
             Assert.False(File.Exists(output));
             Assert.False(File.Exists($"{output}.download"));
         }

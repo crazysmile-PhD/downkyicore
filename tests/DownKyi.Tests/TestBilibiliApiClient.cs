@@ -10,7 +10,7 @@ internal sealed class TestBilibiliApiClient : IBilibiliApiClient
         init;
     }
 
-    public Func<BilibiliHttpRequest, CancellationToken, Task<Stream>>? OpenReadAsyncHandler
+    public Func<BilibiliHttpRequest, CancellationToken, Task<byte[]>>? GetBytesAsyncHandler
     {
         get;
         init;
@@ -33,15 +33,15 @@ internal sealed class TestBilibiliApiClient : IBilibiliApiClient
                    new InvalidOperationException("Unexpected Bilibili string request."));
     }
 
-    public Task<Stream> OpenReadAsync(
+    public Task<byte[]> GetBytesAsync(
         BilibiliHttpRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        return OpenReadAsyncHandler?.Invoke(request, cancellationToken)
-               ?? Task.FromException<Stream>(
-                   new InvalidOperationException("Unexpected Bilibili stream request."));
+        return GetBytesAsyncHandler?.Invoke(request, cancellationToken)
+               ?? Task.FromException<byte[]>(
+                   new InvalidOperationException("Unexpected Bilibili binary request."));
     }
 
     public Task DownloadFileAsync(

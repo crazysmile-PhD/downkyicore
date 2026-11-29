@@ -5,25 +5,25 @@ namespace DownKyi.Core.Tests;
 internal sealed class StubBilibiliApiClient : IBilibiliApiClient
 {
     private readonly Func<BilibiliHttpRequest, CancellationToken, Task<string>> _getStringAsync;
-    private readonly Func<BilibiliHttpRequest, CancellationToken, Task<Stream>> _openReadAsync;
+    private readonly Func<BilibiliHttpRequest, CancellationToken, Task<byte[]>> _getBytesAsync;
 
     public StubBilibiliApiClient(
         Func<BilibiliHttpRequest, CancellationToken, Task<string>> getStringAsync)
         : this(
             getStringAsync,
-            static (_, _) => Task.FromException<Stream>(
-                new NotSupportedException("This test client does not provide streams.")))
+            static (_, _) => Task.FromException<byte[]>(
+                new NotSupportedException("This test client does not provide binary responses.")))
     {
     }
 
     public StubBilibiliApiClient(
         Func<BilibiliHttpRequest, CancellationToken, Task<string>> getStringAsync,
-        Func<BilibiliHttpRequest, CancellationToken, Task<Stream>> openReadAsync)
+        Func<BilibiliHttpRequest, CancellationToken, Task<byte[]>> getBytesAsync)
     {
         _getStringAsync = getStringAsync
                           ?? throw new ArgumentNullException(nameof(getStringAsync));
-        _openReadAsync = openReadAsync
-                         ?? throw new ArgumentNullException(nameof(openReadAsync));
+        _getBytesAsync = getBytesAsync
+                         ?? throw new ArgumentNullException(nameof(getBytesAsync));
     }
 
     public Task<string> GetStringAsync(
@@ -33,11 +33,11 @@ internal sealed class StubBilibiliApiClient : IBilibiliApiClient
         return _getStringAsync(request, cancellationToken);
     }
 
-    public Task<Stream> OpenReadAsync(
+    public Task<byte[]> GetBytesAsync(
         BilibiliHttpRequest request,
         CancellationToken cancellationToken)
     {
-        return _openReadAsync(request, cancellationToken);
+        return _getBytesAsync(request, cancellationToken);
     }
 
     public async Task DownloadFileAsync(
@@ -45,20 +45,7 @@ internal sealed class StubBilibiliApiClient : IBilibiliApiClient
         string destinationPath,
         CancellationToken cancellationToken)
     {
-        var input = await OpenReadAsync(request, cancellationToken).ConfigureAwait(false);
-        await using (input.ConfigureAwait(false))
-        {
-            var output = new FileStream(
-                destinationPath,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                FileOptions.Asynchronous);
-            await using (output.ConfigureAwait(false))
-            {
-                await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-            }
-        }
+        var input = await GetBytesAsync(request, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(destinationPath, input, cancellationToken).ConfigureAwait(false);
     }
 }

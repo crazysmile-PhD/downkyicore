@@ -6,7 +6,7 @@ public interface IBilibiliApiClient
         BilibiliHttpRequest request,
         CancellationToken cancellationToken);
 
-    Task<Stream> OpenReadAsync(
+    Task<byte[]> GetBytesAsync(
         BilibiliHttpRequest request,
         CancellationToken cancellationToken);
 

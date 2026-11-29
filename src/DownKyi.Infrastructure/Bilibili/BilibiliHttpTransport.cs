@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.ExceptionServices;
 using DownKyi.Application.Bilibili;
 
 namespace DownKyi.Infrastructure.Bilibili;
@@ -90,25 +92,125 @@ internal sealed class BilibiliHttpTransport
             cancellationToken);
     }
 
-    public Task<Stream> OpenReadAsync(
+    public Task<byte[]> GetBytesAsync(
         Func<HttpRequestMessage> requestFactory,
         int attempts,
         CancellationToken cancellationToken)
     {
-        return ExecuteAsync<Stream>(
+        return ExecuteAsync(
             requestFactory,
             attempts,
             static async (response, token) =>
             {
-                var content = response.Content;
-                var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
-                // Transfer the content to the stream; the attempt still owns request/response.
-                response.Content = null;
-                return new ResponseStream(stream, content);
+                var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return bytes;
             },
             allowRedirectStatus: false,
             cancellationToken);
     }
+
+    public async Task CopyToAsync(
+        Func<HttpRequestMessage> requestFactory,
+        Func<Stream> createDestination,
+        int attempts,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(createDestination);
+        var result = await ExecuteAsync(
+            requestFactory,
+            attempts,
+            (response, token) => CopyResponseAsync(response, createDestination, token),
+            allowRedirectStatus: false,
+            cancellationToken).ConfigureAwait(false);
+        result.OutputFailure?.Throw();
+    }
+
+    private static async Task<ResponseCopyResult> CopyResponseAsync(
+        HttpResponseMessage response,
+        Func<Stream> createDestination,
+        CancellationToken cancellationToken)
+    {
+        // HttpContent remains the sole owner of the source stream until this attempt ends.
+        var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream output;
+        try
+        {
+            output = createDestination();
+        }
+        catch (Exception exception) when (IsOutputFailure(exception))
+        {
+            return new ResponseCopyResult(ExceptionDispatchInfo.Capture(exception));
+        }
+
+        ExceptionDispatchInfo? outputFailure = null;
+        ExceptionDispatchInfo? operationFailure = null;
+        try
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(81920);
+            try
+            {
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, 81920), cancellationToken)
+                           .ConfigureAwait(false)) > 0)
+                {
+                    try
+                    {
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (IsOutputFailure(exception))
+                    {
+                        outputFailure = ExceptionDispatchInfo.Capture(exception);
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            if (outputFailure == null)
+            {
+                try
+                {
+                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (IsOutputFailure(exception))
+                {
+                    outputFailure = ExceptionDispatchInfo.Capture(exception);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException
+            or InvalidOperationException or OperationCanceledException)
+        {
+            operationFailure = ExceptionDispatchInfo.Capture(exception);
+        }
+        finally
+        {
+            try
+            {
+                await output.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (IsOutputFailure(exception))
+            {
+                outputFailure ??= ExceptionDispatchInfo.Capture(exception);
+            }
+        }
+
+        // Destination errors leave the retry executor as data, then regain their original type.
+        if (outputFailure == null)
+        {
+            operationFailure?.Throw();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return new ResponseCopyResult(outputFailure);
+    }
+
+    private static bool IsOutputFailure(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or InvalidOperationException;
 
     private async Task<T> ExecuteAsync<T>(
         Func<HttpRequestMessage> requestFactory,
@@ -261,82 +363,5 @@ internal sealed class BilibiliHttpTransport
                 : delay;
     }
 
-    private sealed class ResponseStream : Stream
-    {
-        private readonly Func<Stream> _getInner;
-        private readonly HttpContent _content;
-        private int _disposed;
-
-        public ResponseStream(
-            Stream inner,
-            HttpContent content)
-        {
-            // HttpContent is the sole owner of the cached response stream.
-            _getInner = () => inner;
-            _content = content;
-        }
-
-        private Stream Inner => _getInner();
-
-        public override bool CanRead => Inner.CanRead;
-        public override bool CanSeek => Inner.CanSeek;
-        public override bool CanWrite => Inner.CanWrite;
-        public override long Length => Inner.Length;
-
-        public override long Position
-        {
-            get => Inner.Position;
-            set => Inner.Position = value;
-        }
-
-        public override void Flush() => Inner.Flush();
-
-        public override Task FlushAsync(CancellationToken cancellationToken) =>
-            Inner.FlushAsync(cancellationToken);
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            Inner.Read(buffer, offset, count);
-
-        public override ValueTask<int> ReadAsync(
-            Memory<byte> buffer,
-            CancellationToken cancellationToken = default) =>
-            Inner.ReadAsync(buffer, cancellationToken);
-
-        public override long Seek(long offset, SeekOrigin origin) =>
-            Inner.Seek(offset, origin);
-
-        public override void SetLength(long value) => Inner.SetLength(value);
-
-        public override void Write(byte[] buffer, int offset, int count) =>
-            Inner.Write(buffer, offset, count);
-
-        public override ValueTask WriteAsync(
-            ReadOnlyMemory<byte> buffer,
-            CancellationToken cancellationToken = default) =>
-            Inner.WriteAsync(buffer, cancellationToken);
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                DisposeResources();
-            }
-
-            base.Dispose(disposing);
-        }
-
-        public override ValueTask DisposeAsync()
-        {
-            DisposeResources();
-            return base.DisposeAsync();
-        }
-
-        private void DisposeResources()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
-            {
-                _content.Dispose();
-            }
-        }
-    }
+    private readonly record struct ResponseCopyResult(ExceptionDispatchInfo? OutputFailure);
 }
