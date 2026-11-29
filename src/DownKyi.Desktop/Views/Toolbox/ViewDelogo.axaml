@@ -28,7 +28,7 @@
                         Padding="12,8"
                         VerticalContentAlignment="Center"
                         IsReadOnly="True"
-                        Text="{Binding VideoPath, Mode=TwoWay}" />
+                        Text="{Binding VideoPath, Mode=OneWay}" />
                     <Button
                         Name="NameSelectVideoButton"
                         Grid.Column="1"
