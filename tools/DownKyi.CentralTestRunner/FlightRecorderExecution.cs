@@ -77,16 +77,15 @@ internal static class FlightRecorderExecution
             }
 
             recorder.SetRootIdentity(rootPid, rootStartTime);
-            await recorder.RecordDiagnosticAsync(
-                "process_start",
-                pid: rootPid,
-                startTimeUtc: rootStartTime,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            request.StartupReady?.Invoke(new ProcessExecutionStartup(rootPid, rootStartTime));
-            TracePhase(recorder, rootPid, "process_wait_begin");
-
             try
             {
+                await recorder.RecordDiagnosticAsync(
+                    "process_start",
+                    pid: rootPid,
+                    startTimeUtc: rootStartTime,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                request.StartupReady?.Invoke(new ProcessExecutionStartup(rootPid, rootStartTime));
+                TracePhase(recorder, rootPid, "process_wait_begin");
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
