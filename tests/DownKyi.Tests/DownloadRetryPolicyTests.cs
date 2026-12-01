@@ -316,7 +316,7 @@ public sealed class DownloadRetryPolicyTests
     public async Task BuiltinBackendRejectsMultipleAddressesBeforeStartingDownloader()
     {
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
             settings.Store,
             new DownloadDiagnosticLogger(
                 NullLogger<DownloadDiagnosticLogger>.Instance),
@@ -336,7 +336,7 @@ public sealed class DownloadRetryPolicyTests
     {
         var directory = CreateTemporaryDirectory("builtin-candidate-rejected");
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
             settings.Store,
             new DownloadDiagnosticLogger(
                 NullLogger<DownloadDiagnosticLogger>.Instance),
@@ -365,7 +365,7 @@ public sealed class DownloadRetryPolicyTests
         var directory = CreateTemporaryDirectory("address-probe-timeout");
         using var settings = new TestSettingsStore();
         var probedAddresses = new List<string>();
-        var backend = new BuiltinTransferBackend(
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
             settings.Store,
             new DownloadDiagnosticLogger(
                 NullLogger<DownloadDiagnosticLogger>.Instance),
@@ -403,7 +403,7 @@ public sealed class DownloadRetryPolicyTests
     public async Task BuiltinBackendRecoversCompletedTargetBeforeResolvingAddress()
     {
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
             settings.Store,
             new DownloadDiagnosticLogger(
                 NullLogger<DownloadDiagnosticLogger>.Instance),
@@ -447,7 +447,7 @@ public sealed class DownloadRetryPolicyTests
         string invalidKind)
     {
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
             settings.Store,
             new DownloadDiagnosticLogger(
                 NullLogger<DownloadDiagnosticLogger>.Instance),

@@ -28,7 +28,7 @@ public sealed class UserSpaceFavoritesTests
             }
         };
 
-        await new UserSpaceLoadCoordinator(new TestWbiKeyProvider(), client)
+        await new UserSpaceLoadCoordinator(TestLoginCookieStore.Empty, new TestWbiKeyProvider(), client)
             .LoadOverviewAsync(42, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, paths.Count);
@@ -48,7 +48,7 @@ public sealed class UserSpaceFavoritesTests
             }
         };
 
-        var page = await new UserSpaceLoadCoordinator(new TestWbiKeyProvider(), client)
+        var page = await new UserSpaceLoadCoordinator(TestLoginCookieStore.Empty, new TestWbiKeyProvider(), client)
             .LoadFavoriteFoldersPageAsync(42, 1, 50, TestContext.Current.CancellationToken);
 
         Assert.Empty(page.Folders);
@@ -70,7 +70,7 @@ public sealed class UserSpaceFavoritesTests
             }
         };
 
-        var page = await new UserSpaceLoadCoordinator(new TestWbiKeyProvider(), client)
+        var page = await new UserSpaceLoadCoordinator(TestLoginCookieStore.Empty, new TestWbiKeyProvider(), client)
             .LoadSeasonsSeriesPageAsync(42, 2, 20, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, page.PageCount);
@@ -108,7 +108,7 @@ public sealed class UserSpaceFavoritesTests
                 return Task.FromResult(response);
             }
         };
-        var coordinator = new UserSpaceLoadCoordinator(
+        var coordinator = new UserSpaceLoadCoordinator(TestLoginCookieStore.Empty,
             new TestWbiKeyProvider(),
             client);
 
@@ -158,7 +158,7 @@ public sealed class UserSpaceFavoritesTests
                 """{"code":0,"data":{"count":1,"list":[{"id":42,"title":"folder","media_count":5,"mtime":1700000000}]}}""")
         };
         using var viewModel = new FavoritesViewModel(new TestDesktopInteractionContext(navigation),
-            new UserSpaceLoadCoordinator(new TestWbiKeyProvider(), client), NullLogger<FavoritesViewModel>.Instance);
+            new UserSpaceLoadCoordinator(TestLoginCookieStore.Empty, new TestWbiKeyProvider(), client), NullLogger<FavoritesViewModel>.Instance);
         viewModel.OnNavigatedTo(new AppNavigationContext(
             AppNavigationRegion.UserSpace,
             AppRoute.UserSpaceFavorites,

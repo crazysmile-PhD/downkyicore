@@ -6,6 +6,30 @@ namespace DownKyi.Infrastructure.Tests;
 public sealed class ApplicationStorageTests
 {
     [Fact]
+    public void GeneralDataMigrationCopiesSettingsAndHistoryWithoutDuplicatingLegacyCookies()
+    {
+        var directory = Path.Combine(ApplicationStorage.GetRoot(), "migration-copy", Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(directory, "old", "Config");
+        var target = Path.Combine(directory, "new", "Config");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "Settings"), "settings-fixture");
+        File.WriteAllText(Path.Combine(source, "Login"), "legacy-cookie-fixture");
+        File.WriteAllText(Path.Combine(source, "Login-" + Guid.NewGuid().ToString("N")), "temporary-cookie-fixture");
+        try
+        {
+            ApplicationDataPaths.CopyDirectoryIfMissing(source, target);
+            Assert.Equal("settings-fixture", File.ReadAllText(Path.Combine(target, "Settings")));
+            Assert.False(File.Exists(Path.Combine(target, "Login")));
+            Assert.Single(Directory.EnumerateFiles(target));
+            Assert.True(File.Exists(Path.Combine(source, "Login")));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GeneralMaintenancePreservesLogsAndDiagnosticBundlesOwnedByLogging()
     {
         var now = DateTimeOffset.UtcNow;

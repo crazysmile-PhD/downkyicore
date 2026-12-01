@@ -23,7 +23,7 @@ internal sealed partial class BuiltinTransferBackend
             var proxy = ResolveProxyAddress(network);
             using var resolver = _addressResolverFactory(proxy);
             var resolution = await resolver.ResolveAsync(address, network.UserAgent,
-                LoginHelper.GetLoginInfoCookiesString(), deadline.Token).ConfigureAwait(false);
+                _cookieProvider.GetCookieHeader(), deadline.Token).ConfigureAwait(false);
             if (resolution is not DownloadAddressAccepted accepted)
             {
                 return new DownloadSourceUnavailable();

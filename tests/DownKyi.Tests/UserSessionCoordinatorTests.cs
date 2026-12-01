@@ -119,7 +119,7 @@ public sealed class UserSessionCoordinatorTests
     public async Task RefreshPreservesCancellationBeforeNetworkWork()
     {
         using var settings = new TestSettingsStore();
-        var coordinator = new UserSessionCoordinator(
+        var coordinator = new UserSessionCoordinator(TestLoginCookieStore.Empty,
             settings.Store,
             new TestBilibiliApiClient());
         using var cancellation = new CancellationTokenSource();
@@ -174,7 +174,7 @@ public sealed class UserSessionCoordinatorTests
         {
             User = current.User with { ImgKey = imgKey, SubKey = subKey }
         });
-        var coordinator = new UserSessionCoordinator(
+        var coordinator = new UserSessionCoordinator(TestLoginCookieStore.Empty,
             settings.Store,
             _ => Task.FromResult<UserInfoForNavigation?>(new UserInfoForNavigation
             {

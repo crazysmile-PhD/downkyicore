@@ -31,11 +31,16 @@ internal interface IUserSpaceLoadCoordinator
 
 internal sealed class UserSpaceLoadCoordinator : IUserSpaceLoadCoordinator
 {
+    private readonly LoginHelper _loginHelper;
+
     private readonly IWbiKeyProvider _wbiKeyProvider;
     private readonly IBilibiliApiClient _client;
 
-    public UserSpaceLoadCoordinator(IWbiKeyProvider wbiKeyProvider, IBilibiliApiClient client)
+    public UserSpaceLoadCoordinator(
+        LoginHelper loginHelper,
+        IWbiKeyProvider wbiKeyProvider, IBilibiliApiClient client)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _wbiKeyProvider = wbiKeyProvider ?? throw new ArgumentNullException(nameof(wbiKeyProvider));
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
@@ -44,7 +49,7 @@ internal sealed class UserSpaceLoadCoordinator : IUserSpaceLoadCoordinator
     {
         var user = await WbiRequestExecutor.ExecuteAsync(_wbiKeyProvider,
             (keys, unixTimeSeconds) => _client.GetUserInfoForSpaceAsync(keys, unixTimeSeconds,
-                mid, LoginHelper.HasSavedLoginInfo, cancellationToken), TimeProvider.System, cancellationToken)
+                mid, _loginHelper.HasSavedLoginInfo, cancellationToken), TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
         return new UserSpaceProfileSnapshot(user, UserSpaceBackground.Resolve(user?.TopPhoto));
     }
@@ -53,7 +58,7 @@ internal sealed class UserSpaceLoadCoordinator : IUserSpaceLoadCoordinator
     {
         var types = await WbiRequestExecutor.ExecuteAsync(_wbiKeyProvider,
             (keys, unixTimeSeconds) => _client.GetPublicationTypeAsync(keys, unixTimeSeconds,
-                mid, LoginHelper.HasSavedLoginInfo, cancellationToken), TimeProvider.System, cancellationToken)
+                mid, _loginHelper.HasSavedLoginInfo, cancellationToken), TimeProvider.System, cancellationToken)
             .ConfigureAwait(false);
         var relation = await _client.GetUserRelationStatAsync(mid, cancellationToken).ConfigureAwait(false);
         var statistics = await _client.GetUpStatAsync(mid, cancellationToken).ConfigureAwait(false);

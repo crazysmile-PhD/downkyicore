@@ -70,7 +70,7 @@ internal static class ApplicationDataPaths
         }
     }
 
-    private static void CopyDirectoryIfMissing(string source, string target)
+    internal static void CopyDirectoryIfMissing(string source, string target)
     {
         if (!Directory.Exists(source) || PathsEqual(source, target))
         {
@@ -79,6 +79,7 @@ internal static class ApplicationDataPaths
 
         foreach (var sourceFile in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
+            if (Path.GetFileName(source) == "Config" && IsLegacyLoginFile(sourceFile)) continue;
             var relativePath = Path.GetRelativePath(source, sourceFile);
             var targetFile = Path.Combine(target, relativePath);
             if (File.Exists(targetFile))
@@ -90,6 +91,18 @@ internal static class ApplicationDataPaths
             File.Copy(sourceFile, targetFile);
         }
     }
+
+    internal static bool IsLegacyLoginFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name == "Login" || name.StartsWith("Login-", StringComparison.Ordinal)
+            && Guid.TryParseExact(name["Login-".Length..], "N", out _);
+    }
+
+    internal static IReadOnlyList<string> LegacyLoginPaths =>
+        !IsPortableMode && !PathsEqual(LegacyRoot, Root)
+            ? [Path.Combine(LegacyRoot, "Config", "Login")]
+            : [];
 
     private static bool PathsEqual(string left, string right)
     {

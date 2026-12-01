@@ -60,7 +60,7 @@ public sealed class BangumiFollowInputTests
                 });
             }
         };
-        var coordinator = new UserSpacePageCoordinator(settings.Store, new TestWbiKeyProvider(), navigation,
+        var coordinator = new UserSpacePageCoordinator(TestLoginCookieStore.Empty, settings.Store, new TestWbiKeyProvider(), navigation,
             NullLogger<UserSpacePageCoordinator>.Instance, client);
         var downloads = new RecordingDownloads();
         using var viewModel = new MyBangumiFollowViewModel(new TestDesktopInteractionContext(navigation),

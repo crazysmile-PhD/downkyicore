@@ -31,10 +31,12 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
     private readonly IWbiKeyProvider _wbiKeyProvider;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IBilibiliCookieProvider _cookieProvider;
     private readonly IBilibiliApiClient _client;
     private readonly DownloadTaskStaging? _staging;
 
     public DownloadRuntimeFactory(
+        IBilibiliCookieProvider cookieProvider,
         DownloadListState downloadLists,
         DownloadTaskProjectionStore projectionStore,
         DownloadTaskStateWriter stateWriter,
@@ -68,6 +70,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
         _ffmpegProcessor = ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor));
         _fileService = fileService ?? throw new ArgumentNullException(nameof(fileService));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+        _cookieProvider = cookieProvider ?? throw new ArgumentNullException(nameof(cookieProvider));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _staging = staging;
     }
@@ -77,6 +80,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
         var settingsSnapshot = _settingsStore.Current;
         var network = settingsSnapshot.Network;
         ITransferBackend transferBackend = new BuiltinTransferBackend(
+            _cookieProvider,
             _settingsStore,
             _diagnosticLogger,
             _loggerFactory.CreateLogger<BuiltinTransferBackend>());

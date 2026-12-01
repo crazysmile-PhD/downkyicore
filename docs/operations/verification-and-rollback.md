@@ -247,6 +247,12 @@ pwsh ./script/audit-bilibili-authenticated-api.ps1 `
 - Logs：使用測試指定隔離目錄，檢查 redaction、flush、rotation 與 export。
 - System performance：依 `../performance-baseline.md` 記錄 runtime、OS、architecture、dataset、backend 與 SHA。
 
+## 登入憑據遷移驗證
+
+使用模擬 Cookie 執行 Infrastructure 的 `LoginHelperTests` 與 `ApplicationStorageTests`，以及 Desktop 的 `LoginCoordinatorTests`。Windows 的 native test 直接驗證 DPAPI 檔案不可讀出 Cookie，並驗證資料夾搬移與 reopen。macOS／Linux 在已解鎖且可存取系統憑據庫的原生桌面環境設定 `DOWNKYI_TEST_NATIVE_CREDENTIALS=1`，再透過 `script/test-project.ps1` 執行同一個 `LoginHelperTests`；缺少該環境時 native vault test 明確 Skip，跨平台的失敗／遷移測試仍必須通過。macOS 另需以兩個實際發行 app bundle 做覆蓋升級，核對正式／ad-hoc 簽章的 Keychain 授權行為；同一測試 host 的 round trip 不能證明 bundle 跨版本授權。
+
+憑據 metadata 保存於原 `Config/Login` 旁的 `Login.secure`，Windows 的 encrypted credential 也位於 Config；macOS／Linux 的同名 credential 檔僅作為無秘密的變更標記。備份或搬移資料時保留整個 Config。升級前的舊明文只在原處暫留到安全寫入且驗證成功；不製造明文 backup。提交前失敗保留舊 active credential／原 legacy 檔；提交後的清理失敗在下一次啟動重試。向前修復時先解鎖／恢復系統憑據服務再重啟，不手動清除 migration metadata。回退到不支援新格式的舊版可能需要重新登入，無需還原或清除下載資料庫。不得為相容舊版重新輸出明文憑據。
+
 ## 回滾
 
 一般 PR 使用非破壞性 revert：

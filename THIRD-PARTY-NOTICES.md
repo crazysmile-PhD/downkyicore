@@ -32,3 +32,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+## Microsoft Authentication Library storage
+
+Credential persistence uses `Microsoft.Identity.Client.Extensions.Msal` and its
+`Microsoft.Identity.Client` dependency, distributed under the MIT License
+reproduced above.
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Source: <https://github.com/AzureAD/microsoft-authentication-library-for-dotnet>

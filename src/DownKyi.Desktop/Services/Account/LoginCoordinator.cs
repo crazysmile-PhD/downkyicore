@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
@@ -31,6 +30,8 @@ internal interface ILoginCoordinator : IDisposable
 
 internal sealed class LoginCoordinator : ILoginCoordinator
 {
+    private readonly LoginHelper _loginHelper;
+
     private readonly ILogger<LoginCoordinator> _logger;
     private readonly IBilibiliApiClient _client;
     private readonly IBilibiliLoginSessionFactory _sessionFactory;
@@ -40,10 +41,12 @@ internal sealed class LoginCoordinator : ILoginCoordinator
     private int _disposed;
 
     public LoginCoordinator(
+        LoginHelper loginHelper,
         ILogger<LoginCoordinator> logger,
         IBilibiliApiClient client,
         IBilibiliLoginSessionFactory sessionFactory)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
@@ -112,37 +115,16 @@ internal sealed class LoginCoordinator : ILoginCoordinator
         await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var previousCookies = LoginHelper.GetLoginInfoCookies();
-            var saved = await RunAsync(
-                () => LoginHelper.SaveLoginInfoCookies(cookies),
-                cancellationToken).ConfigureAwait(false);
+            var saved = await _loginHelper.CommitValidatedCookiesAsync(cookies, async token =>
+            {
+                var navigation = await _client.GetUserInfoForNavigationAsync(token).ConfigureAwait(false);
+                return navigation?.IsLogin == true;
+            }, cancellationToken).ConfigureAwait(false);
             if (!saved)
             {
-                _logger.LogWarningMessage("Bilibili login cookies could not be persisted.");
-                return false;
+                _logger.LogWarningMessage("Bilibili login cookies could not be validated and securely persisted.");
             }
-
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var navigation = await _client.GetUserInfoForNavigationAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                if (navigation?.IsLogin == true)
-                {
-                    return true;
-                }
-            }
-            catch (Exception e) when (e is OperationCanceledException or HttpRequestException
-                or InvalidOperationException or ArgumentException or Newtonsoft.Json.JsonException)
-            {
-                await RestoreCookiesAsync(previousCookies).ConfigureAwait(false);
-                ExceptionDispatchInfo.Capture(e).Throw();
-            }
-
-            await RestoreCookiesAsync(previousCookies).ConfigureAwait(false);
-
-            _logger.LogWarningMessage("Persisted Bilibili login cookies failed account validation.");
-            return false;
+            return saved;
         }
         finally
         {
@@ -224,31 +206,4 @@ internal sealed class LoginCoordinator : ILoginCoordinator
         return cookies.Values.ToArray();
     }
 
-    private static bool RestoreCookies(IReadOnlyList<DownKyiCookie> cookies)
-    {
-        return cookies.Count > 0
-            ? LoginHelper.SaveLoginInfoCookies(cookies)
-            : LoginHelper.DeleteLoginInfoCookies();
-    }
-
-    private static async Task RestoreCookiesAsync(IReadOnlyList<DownKyiCookie> cookies)
-    {
-        var restored = await RunAsync(
-            () => RestoreCookies(cookies),
-            CancellationToken.None).ConfigureAwait(false);
-        if (!restored)
-        {
-            throw new IOException("The previous Bilibili login cookies could not be restored.");
-        }
-    }
-
-    private static Task<T> RunAsync<T>(Func<T> operation, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(operation);
-        return Task.Run(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return operation();
-        }, cancellationToken);
-    }
 }

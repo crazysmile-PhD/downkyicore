@@ -47,16 +47,20 @@ internal interface ILegacyUpgradeCoordinator
 
 internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
 {
+    private readonly LoginHelper _loginHelper;
+
     private const int BatchSize = 200;
     private readonly IDownloadHistoryService _history;
     private readonly IClock _clock;
     private readonly ILogger<LegacyUpgradeCoordinator> _logger;
 
     public LegacyUpgradeCoordinator(
+        LoginHelper loginHelper,
         IDownloadHistoryService history,
         IClock clock,
         ILogger<LegacyUpgradeCoordinator> logger)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -66,7 +70,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
     {
         try
         {
-            var loginPath = ApplicationStorage.GetLogin();
+            var loginPath = _loginHelper.GetLegacyLoginSource();
             if (File.Exists(loginPath))
             {
                 using Stream stream = File.Open(
@@ -185,26 +189,25 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         }
     }
 
-    private static void MigrateLogin(
+    private void MigrateLogin(
         IProgress<LegacyUpgradeProgress> progress,
         CancellationToken cancellationToken)
     {
-        var loginPath = ApplicationStorage.GetLogin();
-        if (!File.Exists(loginPath))
+        var loginPath = _loginHelper.GetLegacyLoginSource();
+        if (loginPath == null)
         {
             return;
         }
 
-        using Stream stream = File.Open(loginPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!NrbfDecoder.StartsWithPayloadHeader(stream))
+        IReadOnlyList<DownKyiCookie> cookies;
+        using (Stream stream = File.Open(loginPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            return;
+            if (!NrbfDecoder.StartsWithPayloadHeader(stream)) return;
+            progress.Report(new LegacyUpgradeProgress(DictionaryResource.GetString("MigrationLoginInProgress", "正在迁移登录信息")));
+            cookies = ReadLegacyCookies(stream, cancellationToken);
         }
-
-        progress.Report(new LegacyUpgradeProgress(DictionaryResource.GetString("MigrationLoginInProgress", "正在迁移登录信息")));
-        var cookies = ReadLegacyCookies(stream, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!LoginHelper.SaveLoginInfoCookies(cookies))
+        if (!_loginHelper.SaveLoginInfoCookies(cookies, cancellationToken))
         {
             throw new IOException("Legacy login cookies could not be persisted.");
         }
@@ -525,7 +528,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
     {
         return exception is InvalidDataException or InvalidCastException or FormatException
             or ArgumentException or KeyNotFoundException or NotSupportedException
-            or System.Runtime.Serialization.SerializationException;
+            or System.Runtime.Serialization.SerializationException or System.Text.Json.JsonException;
     }
 
     private sealed record DownloadedWithData(Downloaded Downloaded, byte[] DownloadBaseData);

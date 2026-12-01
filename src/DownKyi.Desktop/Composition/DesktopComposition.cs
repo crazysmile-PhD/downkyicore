@@ -63,6 +63,7 @@ internal static class DesktopComposition
         services.AddSingleton<ISettingsStore, SettingsStore>();
         services.AddSingleton<DesktopThemeController>();
         services.AddSingleton<DesktopLanguageController>();
+        services.AddSingleton<LoginHelper>();
         services.AddSingleton<IBilibiliCookieProvider, BilibiliCookieProvider>();
         services.AddDownKyiBilibiliInfrastructure(provider =>
         {
