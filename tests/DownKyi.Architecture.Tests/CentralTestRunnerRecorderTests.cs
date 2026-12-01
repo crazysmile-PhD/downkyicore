@@ -343,6 +343,52 @@ public sealed class CentralTestRunnerRecorderTests
     }
 
     [Fact]
+    public async Task CancellationDuringProcessStartPersistenceStopsTheStartedProcess()
+    {
+        var evidenceDirectory = CreateEvidenceDirectory();
+        using var cancellation = new CancellationTokenSource();
+        var canceledDuringPersistence = false;
+        try
+        {
+            async Task PersistAsync(string path, string json, CancellationToken cancellationToken)
+            {
+                if (LastEventMatches(json, "process_start"))
+                {
+                    canceledDuringPersistence = true;
+                    await cancellation.CancelAsync().ConfigureAwait(false);
+                }
+                await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+            }
+
+            var result = await FlightRecorderExecution.RunAsync(
+                new ProcessExecutionRequest(
+                    "fixture.start-cancellation.slice",
+                    "fixture.start-cancellation.test",
+                    CreateFixtureStartInfo("fixture-hold-marker", Path.Combine(evidenceDirectory, "process.pid")),
+                    TimeSpan.FromSeconds(3),
+                    evidenceDirectory,
+                    SnapshotCapture: CaptureControlledSnapshotAsync,
+                    RecorderPersistence: PersistAsync),
+                cancellation.Token);
+
+            Assert.True(canceledDuringPersistence);
+            Assert.Equal(130, result.ExitCode);
+            Assert.False(IsProcessAlive(result.RootPid));
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(
+                result.EvidencePath, TestContext.Current.CancellationToken));
+            var events = document.RootElement.GetProperty("Events").EnumerateArray()
+                .Select(item => item.GetProperty("Event").GetString()).ToArray();
+            Assert.Contains("cancellation", events);
+            Assert.Contains("bounded_stop_requested", events);
+            Assert.Contains("cleanup_completed", events);
+        }
+        finally
+        {
+            Directory.Delete(evidenceDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task BlockedStderrForwardingCannotDelayMandatoryTermination()
     {
         var evidenceDirectory = CreateEvidenceDirectory();
