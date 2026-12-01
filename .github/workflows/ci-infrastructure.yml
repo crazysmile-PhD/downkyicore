@@ -33,6 +33,11 @@ on:
       - 'tools/DownKyi.CentralTestRunner/**'
       - 'tools/DownKyi.ProcessSupervision/**'
   workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Optional completed Build run containing the unmodified macOS candidate DMGs
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -126,3 +131,90 @@ jobs:
             TestResults/*.trx
             artifacts/test-flight-recorder
           if-no-files-found: ignore
+
+  native-credentials:
+    name: Native credentials (${{ matrix.runner }})
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15, macos-15-intel]
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install .NET
+        uses: $/.github/actions/setup-dotnet
+        with:
+          global-json-file: global.json
+      - name: Install Linux keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring libsecret-1-0
+      - name: Prepare isolated macOS keychain
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/downkyi-test.keychain-db"
+          security create-keychain -p downkyi-fixture "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p downkyi-fixture "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain"
+      - name: Verify native macOS credentials
+        if: runner.os == 'macOS'
+        shell: pwsh
+        env:
+          DOWNKYI_TEST_NATIVE_CREDENTIALS: '1'
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -ClassName LoginHelperTests,ApplicationStorageTests -ResultsDirectory ./artifacts/native-credentials
+      - name: Verify native Linux credentials in an unlocked desktop session
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            export XDG_RUNTIME_DIR="$RUNNER_TEMP/downkyi-runtime"
+            mkdir -p "$XDG_RUNTIME_DIR"
+            chmod 700 "$XDG_RUNTIME_DIR"
+            eval "$(printf downkyi-fixture | gnome-keyring-daemon --unlock --components=secrets)"
+            export DOWNKYI_TEST_NATIVE_CREDENTIALS=1
+            pwsh -NoProfile -File ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -ClassName LoginHelperTests -ResultsDirectory ./artifacts/native-credentials
+          '
+      - name: Build an external startup hook for unmodified app hosts
+        run: dotnet build script/native-login-verification/NativeLoginHook.csproj -c Release -o "${{ runner.temp }}/credential-hook"
+      - name: Verify Linux native service failure and recovery
+        if: runner.os == 'Linux'
+        run: |
+          dotnet publish src/DownKyi/DownKyi.csproj -c Release -r linux-x64 --self-contained -o "$RUNNER_TEMP/credential-app"
+          dbus-run-session -- bash -euo pipefail -c '
+            export XDG_RUNTIME_DIR="$RUNNER_TEMP/downkyi-runtime"
+            eval "$(printf downkyi-fixture | gnome-keyring-daemon --unlock --components=secrets)"
+            export DOTNET_STARTUP_HOOKS="$RUNNER_TEMP/credential-hook/NativeLoginHook.dll"
+            export DOWNKYI_DATA_DIR="$RUNNER_TEMP/credential-service-failure"
+            DOWNKYI_CREDENTIAL_PROBE=seed "$RUNNER_TEMP/credential-app/DownKyi"
+            DOWNKYI_CREDENTIAL_PROBE=read "$RUNNER_TEMP/credential-app/DownKyi"
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNNER_TEMP/no-secret-service" DOWNKYI_CREDENTIAL_PROBE=unavailable "$RUNNER_TEMP/credential-app/DownKyi"
+            DOWNKYI_CREDENTIAL_PROBE=read "$RUNNER_TEMP/credential-app/DownKyi"
+            DOWNKYI_CREDENTIAL_PROBE=delete "$RUNNER_TEMP/credential-app/DownKyi"
+          '
+      - name: Verify actual macOS app bundles and keychain failure recovery
+        if: ${{ runner.os == 'macOS' && inputs.candidate_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+        run: bash script/native-login-verification/verify-macos-bundles.sh
+      - name: Upload native credential evidence
+        if: always()
+        uses: $/.github/actions/upload-artifact
+        with:
+          name: native-credentials-${{ matrix.runner }}
+          path: |
+            artifacts/native-credentials
+            artifacts/test-flight-recorder
+          if-no-files-found: ignore
+      - name: Remove isolated macOS keychain
+        if: ${{ always() && runner.os == 'macOS' }}
+        run: security delete-keychain "$RUNNER_TEMP/downkyi-test.keychain-db"
