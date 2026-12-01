@@ -192,6 +192,7 @@ jobs:
           dbus-run-session -- bash -euo pipefail -c '
             export XDG_RUNTIME_DIR="$RUNNER_TEMP/downkyi-runtime"
             eval "$(printf downkyi-fixture | gnome-keyring-daemon --unlock --components=secrets)"
+            export GNOME_KEYRING_CONTROL
             export DOTNET_STARTUP_HOOKS="$RUNNER_TEMP/credential-hook/NativeLoginHook.dll"
             export DOWNKYI_DATA_DIR="$RUNNER_TEMP/credential-service-failure"
             DOWNKYI_CREDENTIAL_PROBE=seed "$RUNNER_TEMP/credential-app/DownKyi"
@@ -202,7 +203,9 @@ jobs:
             locked_state="$(gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/collection/login --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked)"
             case "$locked_state" in *true*) ;; *) exit 1 ;; esac
             timeout 30s env DOWNKYI_CREDENTIAL_PROBE=unavailable "$RUNNER_TEMP/credential-app/DownKyi"
-            eval "$(printf downkyi-fixture | gnome-keyring-daemon --unlock --components=secrets)"
+            eval "$(printf downkyi-fixture | gnome-keyring-daemon --replace --unlock --components=secrets)"
+            unlocked_state="$(gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/collection/login --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked)"
+            case "$unlocked_state" in *false*) ;; *) exit 1 ;; esac
             DOWNKYI_CREDENTIAL_PROBE=read "$RUNNER_TEMP/credential-app/DownKyi"
             DOWNKYI_CREDENTIAL_PROBE=delete "$RUNNER_TEMP/credential-app/DownKyi"
           '
