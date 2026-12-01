@@ -8,6 +8,7 @@ using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Settings;
 using DownKyi.Images;
+using DownKyi.Infrastructure.Bilibili;
 using DownKyi.Services;
 using DownKyi.Services.Account;
 using DownKyi.Utils;
@@ -201,6 +202,18 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
                 return;
             }
 
+            if (snapshot.PersistenceStatus == LoginPersistenceStatus.ReauthenticationRequired)
+            {
+                Notifications.Show(DictionaryResource.GetString("LoginStorageReauthenticationRequired"));
+            }
+            else if (snapshot.PersistenceStatus == LoginPersistenceStatus.InvalidData)
+            {
+                Notifications.Show(DictionaryResource.GetString("LoginStorageInvalidData"));
+            }
+            else if (snapshot.PersistenceStatus == LoginPersistenceStatus.Unavailable)
+            {
+                Notifications.Show(DictionaryResource.GetString("LoginStorageUnavailable"));
+            }
             var user = snapshot.HasLoginFile ? snapshot.UserInfo : null;
             Header = user?.Face ?? "avares://DownKyi.Desktop/Resources/default_header.jpg";
             UserName = user?.Name;

@@ -31,6 +31,9 @@
     <system:String x:Key="ScanLoginTip" xml:space="preserve">Bilibili アプリで QR コードを読み取ってログインするか、アプリをダウンロードしてください。</system:String>
     <system:String x:Key="GetLoginUrlFailed">ログイン URL を取得できませんでした。</system:String>
     <system:String x:Key="UserSessionRefreshFailed">ログイン状態を更新できませんでした。ネットワークまたはプロキシの設定を確認してください。</system:String>
+    <system:String x:Key="LoginStorageReauthenticationRequired">保存した認証情報を読み取れません。再度ログインしてください。ダウンロード履歴と設定は保持されています。</system:String>
+    <system:String x:Key="LoginStorageUnavailable">安全なストレージを利用できません。キーリングを解除するか認証情報サービスを有効にして再試行してください。既存のデータは保持されています。</system:String>
+    <system:String x:Key="LoginStorageInvalidData">保存した認証情報が破損しているか未対応の形式です。データを保持して対応するバージョンをご利用ください。ダウンロード履歴と設定は保持されています。</system:String>
     <system:String x:Key="LoginKeyError">ログインキーが無効です。再取得してください。</system:String>
     <system:String x:Key="LoginTimeOut">ログインがタイムアウトしました。QR コードを再取得してください。</system:String>
     <system:String x:Key="LoginSuccessful">ログインしました。3 秒後にホームへ戻ります。</system:String>

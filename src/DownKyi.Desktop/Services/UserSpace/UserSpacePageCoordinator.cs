@@ -90,6 +90,8 @@ internal interface IUserSpacePageCoordinator
 
 internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
 {
+    private readonly LoginHelper _loginHelper;
+
     private readonly ISettingsStore _settingsStore;
     private readonly IWbiKeyProvider _wbiKeyProvider;
     private readonly ILogger<UserSpacePageCoordinator> _logger;
@@ -97,12 +99,14 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
     private readonly IBilibiliApiClient _client;
 
     public UserSpacePageCoordinator(
+        LoginHelper loginHelper,
         ISettingsStore settingsStore,
         IWbiKeyProvider wbiKeyProvider,
         IAppNavigationService navigationService,
         ILogger<UserSpacePageCoordinator> logger,
         IBilibiliApiClient client)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _wbiKeyProvider = wbiKeyProvider ?? throw new ArgumentNullException(nameof(wbiKeyProvider));
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
@@ -126,7 +130,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
                 mid,
                 page,
                 pageSize,
-                LoginHelper.HasSavedLoginInfo,
+                _loginHelper.HasSavedLoginInfo,
                 typeId,
                 keyword: keyword?.Trim() ?? string.Empty,
                 cancellationToken: cancellationToken),
@@ -321,7 +325,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
                     keys,
                     unixTimeSeconds,
                     mid,
-                    LoginHelper.HasSavedLoginInfo,
+                    _loginHelper.HasSavedLoginInfo,
                     cancellationToken),
                 TimeProvider.System,
                 cancellationToken).ConfigureAwait(false);

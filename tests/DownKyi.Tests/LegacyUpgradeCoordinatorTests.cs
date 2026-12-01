@@ -118,7 +118,7 @@ public sealed class LegacyUpgradeCoordinatorTests
     }
 
     private static LegacyUpgradeCoordinator CreateCoordinator(IDownloadHistoryService history) =>
-        new(history, new SystemClock(), NullLogger<LegacyUpgradeCoordinator>.Instance);
+        new(TestLoginCookieStore.Empty, history, new SystemClock(), NullLogger<LegacyUpgradeCoordinator>.Instance);
 
     private static DownloadHistoryRecord CreateHistory(string id) =>
         new(new DownloadTaskId(id), 42, 1, 1, "Series", "Episode", "01:00", "AVC",

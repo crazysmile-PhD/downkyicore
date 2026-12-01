@@ -19,6 +19,8 @@ namespace DownKyi.ViewModels;
 
 internal partial class MySpaceViewModel : ViewModelBase
 {
+    private readonly LoginHelper _loginHelper;
+
     public const string Tag = "PageMySpace";
     private static readonly Uri BilibiliDynamicsUri = new("https://t.bilibili.com/");
 
@@ -31,12 +33,14 @@ internal partial class MySpaceViewModel : ViewModelBase
     private long _mid = -1;
 
     public MySpaceViewModel(
+        LoginHelper loginHelper,
         IDesktopInteractionContext desktopInteractions,
         IUserSpacePageCoordinator userSpaceCoordinator,
         IPlatformLauncher platformLauncher,
         ISettingsStore settingsStore,
         ILogger<MySpaceViewModel> logger) : base(desktopInteractions)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _userSpaceCoordinator = userSpaceCoordinator ?? throw new ArgumentNullException(nameof(userSpaceCoordinator));
         _platformLauncher = platformLauncher ?? throw new ArgumentNullException(nameof(platformLauncher));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
@@ -78,13 +82,17 @@ internal partial class MySpaceViewModel : ViewModelBase
         NavigateToParent();
     }
 
-    private RelayCommand? _logoutCommand;
+    private DownKyiAsyncDelegateCommand? _logoutCommand;
 
-    public RelayCommand LogoutCommand => _logoutCommand ??= new RelayCommand(ExecuteLogoutCommand);
+    public DownKyiAsyncDelegateCommand LogoutCommand => _logoutCommand ??= new DownKyiAsyncDelegateCommand(ExecuteLogoutCommandAsync, _logger);
 
-    private void ExecuteLogoutCommand()
+    private async Task ExecuteLogoutCommandAsync()
     {
-        LoginHelper.Logout(_settingsStore);
+        if (!await _loginHelper.LogoutAsync(_settingsStore, CancellationToken.None).ConfigureAwait(true))
+        {
+            Notifications.Show(DictionaryResource.GetString("LoginStorageUnavailable"));
+            return;
+        }
 
         if (!TryNavigateBack())
         {

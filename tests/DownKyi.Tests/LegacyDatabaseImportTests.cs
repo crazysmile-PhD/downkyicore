@@ -380,7 +380,7 @@ public sealed class LegacyDatabaseImportTests : IDisposable
     }
 
     private static LegacyUpgradeCoordinator CreateCoordinator(HistoryService history) =>
-        new(history, new SystemClock(), NullLogger<LegacyUpgradeCoordinator>.Instance);
+        new(TestLoginCookieStore.Empty, history, new SystemClock(), NullLogger<LegacyUpgradeCoordinator>.Instance);
 
     private sealed class ProgressRecorder : IProgress<LegacyUpgradeProgress>
     {

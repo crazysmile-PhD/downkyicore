@@ -18,7 +18,7 @@ public sealed class DownloadDiagnosticLifetimeTests
                 TestContext.Current.CancellationToken);
             using var settings = new TestSettingsStore();
             var logger = new SpeedLogger();
-            var backend = new BuiltinTransferBackend(settings.Store, new DownloadDiagnosticLogger(logger),
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store, new DownloadDiagnosticLogger(logger),
                 NullLogger<BuiltinTransferBackend>.Instance);
             var request = new DownloadTransferRequest(
                 new DownloadTaskId("diagnostic-lifetime"), ["https://unused.invalid/media"],

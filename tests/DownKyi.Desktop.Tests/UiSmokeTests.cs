@@ -67,7 +67,8 @@ public sealed class UiSmokeTests
                 using var settings = new SettingsStore(Path.Combine(directory, "settings.json"));
                 var pending = new TaskCompletionSource<UserInfoForNavigation?>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
-                var coordinator = new UserSessionCoordinator(settings, _ => pending.Task);
+                using var loginHelper = new DownKyi.Infrastructure.Bilibili.LoginHelper(Microsoft.Extensions.Logging.Abstractions.NullLogger<DownKyi.Infrastructure.Bilibili.LoginHelper>.Instance);
+                var coordinator = new UserSessionCoordinator(loginHelper, settings, _ => pending.Task);
                 IndexViewModel? index = null;
                 var login = new NavigationProbe(AppRoute.Login);
                 using var navigation = new AvaloniaNavigationService(
@@ -80,7 +81,12 @@ public sealed class UiSmokeTests
                     static action => action());
                 var interactions = new DesktopInteractionContextStub(navigation);
                 string? notification = null;
-                interactions.Notifications.NotificationRaised += (_, e) => notification = e.Message;
+                var notificationRaised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                interactions.Notifications.NotificationRaised += (_, e) =>
+                {
+                    notification = e.Message;
+                    notificationRaised.TrySetResult();
+                };
                 using var viewModel = new IndexViewModel(
                     interactions,
                     coordinator,
@@ -104,6 +110,7 @@ public sealed class UiSmokeTests
 
                     pending.SetException(new BilibiliHttpRequestException("Fixture request timeout."));
                     navigation.GoBack(AppNavigationRegion.Main);
+                    await notificationRaised.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
                     Assert.False(string.IsNullOrWhiteSpace(notification));

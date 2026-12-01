@@ -53,7 +53,7 @@ flowchart TD
 - `DownKyi.Desktop` 擁有 Avalonia App、Views、ViewModels、UI projections、desktop adapters、Host composition、導航／對話框與下載 runtime。`DesktopThemeController` 是唯一 theme switch owner；semantic tokens 由 `DesignTokens.axaml` 擁有。
 - `DownKyi.Application` 擁有 use cases，以及 Bilibili HTTP、cookie／buvid、logging、physical output path、媒體處理與設定 snapshot 等 contracts。
 - `DownKyi.Domain` 的 `DownloadTask` 是 durable state transition 的權威。
-- `DownKyi.Infrastructure` 擁有 FFmpeg runtime、資料目錄選擇／舊資料搬移／維護、設定與登入檔持久化、legacy SQLite adapter、SQLite download store、登入 Cookie adapter 與瀏覽器 header 解析、async Bilibili transport、single-flight buvid、physical path resolver 與 private logging sink／retention／exporter。資料位置與既有 JSON／SQLite 相容契約保持不變。
+- `DownKyi.Infrastructure` 擁有 FFmpeg runtime、資料目錄選擇／舊資料搬移／維護、設定與登入檔持久化、legacy SQLite adapter、SQLite download store、登入 Cookie adapter 與瀏覽器 header 解析、async Bilibili transport、single-flight buvid、physical path resolver 與 private logging sink／retention／exporter。資料位置、設定 JSON 與 SQLite 相容契約保持不變；登入憑據另依安全儲存遷移契約升級。
 - `DownKyi.Core` 必須保持 headless，擁有 Bilibili DTO／protocol 與內容轉換；不再擁有 FFmpeg runtime、設定持久化或資料目錄相容實作。Core 與 Infrastructure 各自依賴 Application，不得互相 reference。UserSpace 協定由 caller 傳入是否存在已儲存登入資料，不能直接探查本機檔案。彈幕轉換只產生 ASS 文字與 XML 文件，不開啟實體輸出檔案；寫入由 Desktop 既有的產物寫入流程負責。
 
 Prism、DryIoc、EventAggregator、RegionManager、ContainerLocator、第二個 router／container 或 service locator 都不得重新引入。否則會產生平行生命週期、導航狀態或依賴解析 owner。
@@ -80,6 +80,8 @@ GitHub release 的 HTTP、JSON contract 與解析由 Infrastructure 擁有；Des
 下載地址的 HTTP 探測、HTTPS redirect 與 Cookie header 決策由 Infrastructure 的 `DownloadAddressResolver` 擁有；每次跳轉重新產生 header，攜帶登入資料時不得跨 origin。Desktop download runtime 消費解析結果，保留 Range 傳輸與調度責任。
 
 FFmpeg 處理命令由共用 base arguments 停用無即時消費者的定期 stats；ffprobe 的 JSON 輸出及進程診斷仍完整交給既有解析與錯誤分類。工具箱的 `ToolboxOutputBuffer` 只保存每次操作最近 64 Ki 字符的畫面預覽，合併待套用的 UI 更新並排除上一操作的 callback；它不擁有媒體作業、進程結果或背景工作的取消。
+
+新登入先只在記憶體中驗證候選 Cookie，驗證成功才寫入安全儲存；驗證失敗或提交前取消會恢復原快取，不能破壞暫時無法解密的舊憑據。登入憑據由注入的 `LoginHelper` 統一持有記憶體快取與安全持久化狀態。系統儲存使用 Microsoft 的跨平台 storage adapter（Windows CurrentUser DPAPI、macOS Keychain、Linux libsecret）；不得啟用其明文 fallback。非機密 metadata 的 profile identity 隨資料目錄搬移，不包含版本或安裝路徑。寫入先持久化 新憑據的隨機識別碼與 ownership，再寫入／讀回驗證，最後原子切換 active credential reference；只有切換完成才移除舊憑據。未提交與退休憑據 的清理在重新開啟時重試。一般目錄搬移不得複製舊明文 Cookie；其來源由憑據 owner 讀取並在提交後清理。登出保留禁用 legacy import 的 metadata，避免殘留副本復活登入。憑據缺失、無法解密或系統服務不可用均不得刪除設定、下載資料庫或續傳檔。
 
 ## Navigation 與 UserSpace invariant
 

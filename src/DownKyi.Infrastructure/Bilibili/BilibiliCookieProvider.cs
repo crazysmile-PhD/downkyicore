@@ -6,11 +6,18 @@ namespace DownKyi.Infrastructure.Bilibili;
 
 public sealed class BilibiliCookieProvider : IBilibiliCookieProvider
 {
+    private readonly LoginHelper _loginHelper;
+
+    public BilibiliCookieProvider(LoginHelper loginHelper)
+    {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
+    }
+
     private const string BilibiliDomain = ".bilibili.com";
 
     public string GetCookieHeader()
     {
-        return LoginHelper.GetLoginInfoCookiesString();
+        return _loginHelper.GetLoginInfoCookiesString();
     }
 
     public static IReadOnlyList<DownKyiCookie> ParseBrowserCookieHeader(string? header)

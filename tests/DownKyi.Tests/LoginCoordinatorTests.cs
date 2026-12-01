@@ -7,13 +7,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
 
-public sealed class LoginCoordinatorTests
+public sealed class LoginCoordinatorTests : IDisposable
 {
+    private readonly LoginHelper _loginHelper = TestLoginCookieStore.Create();
+
+    public void Dispose() => _loginHelper.Dispose();
+
     [Fact]
     public async Task RequestLoginUrlPreservesCancellationBeforeNetworkWork()
     {
         using var session = new StubLoginSession();
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             new TestBilibiliApiClient(),
             new StubLoginSessionFactory(session));
@@ -32,7 +36,7 @@ public sealed class LoginCoordinatorTests
         var factory = new StubLoginSessionFactory(
             session,
             () => coordinatorReference!.Dispose());
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             new TestBilibiliApiClient(),
             factory);
@@ -47,7 +51,7 @@ public sealed class LoginCoordinatorTests
     [Fact]
     public async Task SuccessfulLoginPersistsMergedCookiesThatValidateAfterReload()
     {
-        LoginHelper.DeleteLoginInfoCookies();
+        _loginHelper.DeleteLoginInfoCookies();
         using var session = new StubLoginSession
         {
             CallbackCookies =
@@ -61,7 +65,7 @@ public sealed class LoginCoordinatorTests
             GetStringAsyncHandler = (request, _) =>
             {
                 Assert.Contains("/x/web-interface/nav", request.RequestAddress, StringComparison.Ordinal);
-                var cookieHeader = LoginHelper.GetLoginInfoCookiesString();
+                var cookieHeader = _loginHelper.GetLoginInfoCookiesString();
                 var isLogin = cookieHeader.Contains("SESSDATA=fixture%2Fsession", StringComparison.Ordinal)
                               && cookieHeader.Contains("bili_jct=fixture-csrf", StringComparison.Ordinal)
                               && cookieHeader.Contains("DedeUserID=fixture-user", StringComparison.Ordinal);
@@ -70,7 +74,7 @@ public sealed class LoginCoordinatorTests
                     : """{"code":-101,"data":{"isLogin":false}}""");
             }
         };
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             new StubLoginSessionFactory(session));
@@ -86,21 +90,21 @@ public sealed class LoginCoordinatorTests
             TestContext.Current.CancellationToken);
 
         Assert.True(result);
-        var reloaded = LoginHelper.GetLoginInfoCookies();
+        var reloaded = _loginHelper.GetLoginInfoCookies();
         Assert.Contains(reloaded, cookie => cookie.Name == "SESSDATA");
         Assert.Contains(reloaded, cookie => cookie.Name == "bili_jct");
         Assert.Contains(reloaded, cookie => cookie.Name == "DedeUserID");
         Assert.Contains(reloaded, cookie => cookie.Name == "ticket");
         Assert.Contains(
             "SESSDATA=fixture%2Fsession",
-            LoginHelper.GetLoginInfoCookiesString(),
+            _loginHelper.GetLoginInfoCookiesString(),
             StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task BrowserCookiesCommitWithoutQrSessionAndPreserveWireValues()
     {
-        LoginHelper.DeleteLoginInfoCookies();
+        _loginHelper.DeleteLoginInfoCookies();
         using var session = new StubLoginSession();
         var sessionFactory = new StubLoginSessionFactory(session);
         var client = new TestBilibiliApiClient
@@ -109,12 +113,12 @@ public sealed class LoginCoordinatorTests
             {
                 Assert.Equal(
                     "SESSDATA=fixture%2Fsession",
-                    LoginHelper.GetLoginInfoCookiesString());
+                    _loginHelper.GetLoginInfoCookiesString());
                 return Task.FromResult(
                     """{"code":0,"data":{"isLogin":true,"mid":42,"uname":"fixture-user"}}""");
             }
         };
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             sessionFactory);
@@ -131,10 +135,10 @@ public sealed class LoginCoordinatorTests
 
         Assert.True(result);
         Assert.Equal(0, sessionFactory.CreateCalls);
-        var reloaded = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var reloaded = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("fixture%2Fsession", reloaded.Value);
         Assert.True(reloaded.IsWireValue);
-        Assert.Equal("SESSDATA=fixture%2Fsession", LoginHelper.GetLoginInfoCookiesString());
+        Assert.Equal("SESSDATA=fixture%2Fsession", _loginHelper.GetLoginInfoCookiesString());
     }
 
     [Fact]
@@ -144,10 +148,10 @@ public sealed class LoginCoordinatorTests
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         using var session = new StubLoginSession();
         var sessionFactory = new StubLoginSessionFactory(session);
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             new TestBilibiliApiClient(),
             sessionFactory);
@@ -160,7 +164,7 @@ public sealed class LoginCoordinatorTests
 
         Assert.False(result);
         Assert.Equal(0, sessionFactory.CreateCalls);
-        var restored = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var restored = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("previous", restored.Name);
         Assert.Equal("fixture-previous", restored.Value);
     }
@@ -172,10 +176,10 @@ public sealed class LoginCoordinatorTests
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         using var session = new StubLoginSession();
         var sessionFactory = new StubLoginSessionFactory(session);
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             new TestBilibiliApiClient(),
             sessionFactory);
@@ -189,7 +193,7 @@ public sealed class LoginCoordinatorTests
 
         Assert.False(result);
         Assert.Equal(0, sessionFactory.CreateCalls);
-        var restored = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var restored = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("previous", restored.Name);
         Assert.Equal("fixture-previous", restored.Value);
     }
@@ -201,14 +205,14 @@ public sealed class LoginCoordinatorTests
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         var client = new TestBilibiliApiClient
         {
             GetStringAsyncHandler = (_, _) => Task.FromResult(
                 """{"code":-101,"data":{"isLogin":false}}""")
         };
         using var session = new StubLoginSession();
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             new StubLoginSessionFactory(session));
@@ -221,7 +225,7 @@ public sealed class LoginCoordinatorTests
             TestContext.Current.CancellationToken);
 
         Assert.False(result);
-        var restored = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var restored = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("previous", restored.Name);
         Assert.Equal("fixture-previous", restored.Value);
     }
@@ -233,7 +237,7 @@ public sealed class LoginCoordinatorTests
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         var expected = new HttpRequestException("Fixture validation failure.");
         var client = new TestBilibiliApiClient
         {
@@ -241,7 +245,7 @@ public sealed class LoginCoordinatorTests
                 expected)
         };
         using var session = new StubLoginSession();
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             new StubLoginSessionFactory(session));
@@ -255,19 +259,19 @@ public sealed class LoginCoordinatorTests
                 TestContext.Current.CancellationToken));
 
         Assert.Same(expected, thrown);
-        var restored = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var restored = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("previous", restored.Name);
         Assert.Equal("fixture-previous", restored.Value);
     }
 
     [Fact]
-    public async Task CancellationAfterPersistenceRestoresPreviousLoginCookies()
+    public async Task CancellationDuringValidationPreservesPreviousLoginCookies()
     {
         var previousCookies = new[]
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         using var cancellation = new CancellationTokenSource();
         var client = new TestBilibiliApiClient
         {
@@ -278,7 +282,7 @@ public sealed class LoginCoordinatorTests
             }
         };
         using var session = new StubLoginSession();
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             new StubLoginSessionFactory(session));
@@ -291,7 +295,7 @@ public sealed class LoginCoordinatorTests
                     isWireValue: true)],
                 cancellation.Token));
 
-        var restored = Assert.Single(LoginHelper.GetLoginInfoCookies());
+        var restored = Assert.Single(_loginHelper.GetLoginInfoCookies());
         Assert.Equal("previous", restored.Name);
         Assert.Equal("fixture-previous", restored.Value);
     }
@@ -303,7 +307,7 @@ public sealed class LoginCoordinatorTests
         {
             new DownKyiCookie("previous", "fixture-previous", ".bilibili.com")
         };
-        Assert.True(LoginHelper.SaveLoginInfoCookies(previousCookies));
+        Assert.True(_loginHelper.SaveLoginInfoCookies(previousCookies, TestContext.Current.CancellationToken));
         using var qrCancellation = new CancellationTokenSource();
         var firstValidationStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -328,7 +332,7 @@ public sealed class LoginCoordinatorTests
             }
         };
         using var session = new StubLoginSession();
-        using var coordinator = new LoginCoordinator(
+        using var coordinator = new LoginCoordinator(_loginHelper,
             NullLogger<LoginCoordinator>.Instance,
             client,
             new StubLoginSessionFactory(session));
@@ -352,13 +356,13 @@ public sealed class LoginCoordinatorTests
 
         Assert.False(browserCommit.IsCompleted);
         Assert.False(secondValidationStarted.Task.IsCompleted);
-        Assert.Equal("SESSDATA=qr-session", LoginHelper.GetLoginInfoCookiesString());
+        Assert.Equal("SESSDATA=qr-session", _loginHelper.GetLoginInfoCookiesString());
 
         releaseFirstValidation.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => qrCommit);
         Assert.True(await browserCommit.ConfigureAwait(true));
         Assert.True(secondValidationStarted.Task.IsCompleted);
-        Assert.Equal("SESSDATA=browser-session", LoginHelper.GetLoginInfoCookiesString());
+        Assert.Equal("SESSDATA=browser-session", _loginHelper.GetLoginInfoCookiesString());
     }
 
     private sealed class StubLoginSessionFactory : IBilibiliLoginSessionFactory

@@ -12,7 +12,8 @@ namespace DownKyi.Services.Account;
 
 internal sealed record UserSessionSnapshot(
     UserInfoForNavigation? UserInfo,
-    bool HasLoginFile);
+    bool HasLoginFile,
+    LoginPersistenceStatus PersistenceStatus = LoginPersistenceStatus.Missing);
 
 internal interface IUserSessionCoordinator
 {
@@ -21,13 +22,17 @@ internal interface IUserSessionCoordinator
 
 internal sealed class UserSessionCoordinator : IUserSessionCoordinator
 {
+    private readonly LoginHelper _loginHelper;
+
     private readonly ISettingsStore _settingsStore;
     private readonly Func<CancellationToken, Task<UserInfoForNavigation?>> _fetchNavigationAsync;
 
     public UserSessionCoordinator(
+        LoginHelper loginHelper,
         ISettingsStore settingsStore,
         IBilibiliApiClient client)
         : this(
+            loginHelper,
             settingsStore,
             (client ?? throw new ArgumentNullException(nameof(client)))
             .GetUserInfoForNavigationAsync)
@@ -35,9 +40,11 @@ internal sealed class UserSessionCoordinator : IUserSessionCoordinator
     }
 
     internal UserSessionCoordinator(
+        LoginHelper loginHelper,
         ISettingsStore settingsStore,
         Func<CancellationToken, Task<UserInfoForNavigation?>> fetchNavigationAsync)
     {
+        _loginHelper = loginHelper ?? throw new ArgumentNullException(nameof(loginHelper));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _fetchNavigationAsync = fetchNavigationAsync
                                 ?? throw new ArgumentNullException(nameof(fetchNavigationAsync));
@@ -46,6 +53,7 @@ internal sealed class UserSessionCoordinator : IUserSessionCoordinator
     public async Task<UserSessionSnapshot> RefreshAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        await _loginHelper.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var userInfo = await _fetchNavigationAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         _settingsStore.Update(settings =>
@@ -64,7 +72,7 @@ internal sealed class UserSessionCoordinator : IUserSessionCoordinator
             return settings with { User = mapped };
         });
         cancellationToken.ThrowIfCancellationRequested();
-        return new UserSessionSnapshot(userInfo, LoginHelper.HasSavedLoginInfo);
+        return new UserSessionSnapshot(userInfo, _loginHelper.HasSavedLoginInfo, _loginHelper.PersistenceStatus);
     }
 
     internal static UserApplicationSettings MapSettings(UserInfoForNavigation? userInfo)

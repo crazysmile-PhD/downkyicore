@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using DownKyi.Application.Bilibili;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Settings;
 using DownKyi.Core.Utils;
@@ -18,6 +19,7 @@ namespace DownKyi.Services.Download;
 
 internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownloadSourceProbe
 {
+    private readonly IBilibiliCookieProvider _cookieProvider;
     private readonly ISettingsStore _settingsStore;
     private readonly DownloadDiagnosticLogger _diagnosticLogger;
     private readonly ILogger<BuiltinTransferBackend> _logger;
@@ -26,11 +28,13 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
     private readonly TimeProvider _clock;
 
     public BuiltinTransferBackend(
+        IBilibiliCookieProvider cookieProvider,
         ISettingsStore settingsStore,
         DownloadDiagnosticLogger diagnosticLogger,
         ILogger<BuiltinTransferBackend> logger,
         TimeProvider? clock = null)
         : this(
+            cookieProvider,
             settingsStore,
             diagnosticLogger,
             logger,
@@ -39,12 +43,14 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
     }
 
     internal BuiltinTransferBackend(
+        IBilibiliCookieProvider cookieProvider,
         ISettingsStore settingsStore,
         DownloadDiagnosticLogger diagnosticLogger,
         ILogger<BuiltinTransferBackend> logger,
         Func<Uri?, IDownloadAddressResolver> addressResolverFactory,
         TimeProvider? clock = null)
     {
+        _cookieProvider = cookieProvider ?? throw new ArgumentNullException(nameof(cookieProvider));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _diagnosticLogger = diagnosticLogger ?? throw new ArgumentNullException(nameof(diagnosticLogger));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -128,7 +134,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var resolution = await resolver.ResolveAsync(
                 request.Urls[0],
                 network.UserAgent,
-                LoginHelper.GetLoginInfoCookiesString(),
+                _cookieProvider.GetCookieHeader(),
                 request.CancellationToken).ConfigureAwait(true);
             DownloadAddressAccepted accepted;
             switch (resolution)

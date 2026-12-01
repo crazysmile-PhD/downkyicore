@@ -282,7 +282,7 @@ public sealed class UserSpacePageCoordinatorTests
         TestSettingsStore settings,
         TestBilibiliApiClient? client = null)
     {
-        return new UserSpacePageCoordinator(
+        return new UserSpacePageCoordinator(TestLoginCookieStore.Empty,
             settings.Store,
             new TestWbiKeyProvider(),
             new TestNavigationService(),

@@ -153,7 +153,7 @@ public sealed class MySpaceNavigationTests : IDisposable
         IAppNavigationService navigation,
         IPlatformLauncher launcher)
     {
-        return new MySpaceViewModel(
+        return new MySpaceViewModel(TestLoginCookieStore.Empty,
             new TestDesktopInteractionContext(navigation),
             new StubUserSpacePageCoordinator(),
             launcher,
