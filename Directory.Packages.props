@@ -22,7 +22,7 @@
     <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Identity.Client.Extensions.Msal" Version="4.92.0" />
+    <PackageVersion Include="Microsoft.Identity.Client.Extensions.Msal" Version="4.93.0" />
     <PackageVersion Include="Markdig" Version="1.6.0" />
     <PackageVersion Include="NLog" Version="6.2.2" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
