@@ -107,7 +107,9 @@ jobs:
           "$tools/ffprobe" -version
           echo "$tools" >> "$GITHUB_PATH"
       - name: Restore and build native tests
-        run: dotnet build ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
+        run: |
+          dotnet restore ./tools/DownKyi.CentralTestRunner/DownKyi.CentralTestRunner.csproj
+          dotnet build ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
       - name: Test FFmpeg watermark paths
         shell: pwsh
         run: |
