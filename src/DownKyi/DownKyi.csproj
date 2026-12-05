@@ -48,10 +48,6 @@
               Link="THIRD-PARTY-LICENSES\LGPL-2.1.txt"
               CopyToOutputDirectory="PreserveNewest"
               CopyToPublishDirectory="PreserveNewest" />
-        <None Include="..\..\THIRD-PARTY-LICENSES\Apache-2.0.txt"
-              Link="THIRD-PARTY-LICENSES\Apache-2.0.txt"
-              CopyToOutputDirectory="PreserveNewest"
-              CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\DownKyi.Core\Binary\$(DownKyiAssetRuntimeIdentifier)\ffmpeg\*"
               Link="ffmpeg\%(Filename)%(Extension)"
               Visible="false"

@@ -40,9 +40,6 @@ internal class DelogoViewModel : ViewModelBase
     private readonly IFilePickerService _filePickerService;
     private readonly Func<string, TimeSpan, CancellationToken, Task<MemoryStream>> _extractFrameAsync;
     private readonly Func<string, string, int, int, int, int, Action<string>?, CancellationToken, Task<bool>> _delogoAsync;
-    private readonly Func<string, byte[], int, int, int, int, TimeSpan, Action<int>?, CancellationToken, Task<WatermarkTrack>> _trackWatermarkAsync;
-    private readonly Func<string, byte[], int, int, int, int, TimeSpan, WatermarkTrack, bool, Action<int>?, CancellationToken, Task<WatermarkTrack>>? _resumeWatermarkAsync;
-    private readonly Func<string, string, WatermarkTrack, Action<string>?, CancellationToken, Task<bool>>? _delogoTrackedAsync;
     private readonly Func<string, string, int, int, byte[], Action<string>?, CancellationToken, Task<bool>>? _delogoMaskedAsync;
     private readonly Func<string, TimeSpan, int, int, byte[], CancellationToken, Task<MemoryStream>>? _extractMaskedFrameAsync;
     private readonly ILogger<DelogoViewModel> _logger;
@@ -53,19 +50,13 @@ internal class DelogoViewModel : ViewModelBase
 
     private Bitmap? _source;
     private int _frameRevision;
-    private WatermarkTrack? _watermarkTrack;
     private TimeSpan _previewPosition;
     private bool _previewIsPlayback;
     private bool _previewSeeking;
     private bool _maskPreviewBusy;
     private bool _previewFrameCurrent = true;
     private long _previewGeneration;
-    private bool _editingTrackedSelection;
     private bool _previewSeekFailed;
-    private bool _followingTrack;
-    private bool _trackingNeedsAttention;
-    private bool _autoTrackMoving;
-    private bool _markGapAbsent;
     private byte[]? _paintedMaskPixels;
     private int _paintedMaskWidth;
     private int _paintedMaskHeight;
@@ -76,58 +67,13 @@ internal class DelogoViewModel : ViewModelBase
     public bool HasPreview => _source != null;
     public int FrameRevision => _frameRevision;
     internal TimeSpan PreviewPosition => _previewPosition;
-    internal TimeSpan? AdjacentFrameTime(int direction) => _watermarkTrack?.AdjacentFrameTime(_previewPosition, direction);
-    internal bool EditingTrackedSelection => _editingTrackedSelection;
-    public bool HasWatermarkTrack => _watermarkTrack != null;
     public bool HasPaintedMask => _paintedMaskPixels != null;
-    public bool CanPreviewPaintedMask => HasPaintedMask && CanTrackWatermark;
-    public bool CanUseRectangleTracking => CanTrackWatermark && !HasPaintedMask;
-    public bool CanToggleAutoTrack => !IsDelogoRunning && !_maskPreviewBusy && !HasPaintedMask;
-    public bool HasTrackToClear => HasWatermarkTrack || _trackingNeedsAttention;
-    public bool HasUnresolvedTrack => _watermarkTrack is { IsComplete: false };
+    public bool CanPreviewPaintedMask => HasPaintedMask && CanEditWatermark;
+    public bool CanUseRectangle => CanEditWatermark && !HasPaintedMask;
     public bool CanNavigatePreview => !IsDelogoRunning && !_previewSeeking && !_maskPreviewBusy;
     public bool IsMaskPreviewBusy => _maskPreviewBusy;
-    public bool CanTrackWatermark => CanNavigatePreview && _previewFrameCurrent;
-    public bool CanMarkManualIssue => _watermarkTrack is { IsComplete: true } &&
-                                      PreviewTrackFrame?.State != WatermarkFrameState.Absent && !IsDelogoRunning;
-    public bool CanReopenAbsent => PreviewTrackFrame?.State == WatermarkFrameState.Absent && !IsDelogoRunning;
-    public bool CanExportTracked => !HasPaintedMask && AutoTrackMoving && _watermarkTrack is { IsComplete: true } &&
-                                    !_trackingNeedsAttention && !IsDelogoRunning;
-    public bool CanStartDelogo => HasPreview && VideoPath is { Length: > 0 } && !IsDelogoRunning && !_maskPreviewBusy &&
-                                  (CanTrackWatermark || !AutoTrackMoving || _watermarkTrack is { IsComplete: true });
-    public string TrackButtonLabel => HasUnresolvedTrack
-        ? DictionaryResource.GetString("DelogoTrackContinue", "Continue tracking")
-        : DictionaryResource.GetString("DelogoTrackButton", "Track moving watermark");
-    public IReadOnlyList<TimeSpan> TrackIssueTimes => _watermarkTrack?.IssueTimes ?? Array.Empty<TimeSpan>();
-    public TimeSpan? FirstTrackIssue => _watermarkTrack?.FirstIssueTime;
-    public string MarkAbsentLabel => _watermarkTrack?.FirstIssueIsBeforeTrack == true
-        ? DictionaryResource.GetString("DelogoAbsentBefore", "No watermark before this point")
-        : DictionaryResource.GetString("DelogoAbsentAfter", "No watermark after this point");
-    public string PreviewTrackStatus => PreviewTrackFrame?.State switch
-    {
-        WatermarkFrameState.Tracked => DictionaryResource.GetString("DelogoFrameTracked", "This frame is tracked."),
-        WatermarkFrameState.Absent => DictionaryResource.GetString("DelogoFrameAbsent", "No watermark: this frame will not be repaired."),
-        WatermarkFrameState.Uncertain => DictionaryResource.GetString("DelogoFrameUncertain", "This frame needs review."),
-        _ => string.Empty
-    };
-    public bool MarkGapAbsent
-    {
-        get => _markGapAbsent;
-        set => SetProperty(ref _markGapAbsent, value);
-    }
-    public bool AutoTrackMoving
-    {
-        get => _autoTrackMoving;
-        set
-        {
-            if (value && HasPaintedMask) return;
-            if (SetProperty(ref _autoTrackMoving, value))
-            {
-                OnPropertyChanged(nameof(CanExportTracked));
-                OnPropertyChanged(nameof(CanStartDelogo));
-            }
-        }
-    }
+    public bool CanEditWatermark => CanNavigatePreview && _previewFrameCurrent;
+    public bool CanStartDelogo => HasPreview && VideoPath is { Length: > 0 } && !IsDelogoRunning && !_maskPreviewBusy;
 
     #region 页面属性申明
 
@@ -143,7 +89,7 @@ internal class DelogoViewModel : ViewModelBase
         get => _logoWidth;
         set
         {
-            if (!_updatingWatermarkArea && _source != null && !CanTrackWatermark) return;
+            if (!_updatingWatermarkArea && _source != null && !CanEditWatermark) return;
             WatermarkArea = new Rect(_watermarkArea.X, _watermarkArea.Y, value, _watermarkArea.Height);
             SetProperty(ref _logoWidth, value);
         }
@@ -156,7 +102,7 @@ internal class DelogoViewModel : ViewModelBase
         get => _logoHeight;
         set
         {
-            if (!_updatingWatermarkArea && _source != null && !CanTrackWatermark) return;
+            if (!_updatingWatermarkArea && _source != null && !CanEditWatermark) return;
             WatermarkArea = new Rect(_watermarkArea.X, _watermarkArea.Y, _watermarkArea.Width, value);
             SetProperty(ref _logoHeight, value);
         }
@@ -169,7 +115,7 @@ internal class DelogoViewModel : ViewModelBase
         get => _logoX;
         set
         {
-            if (!_updatingWatermarkArea && _source != null && !CanTrackWatermark) return;
+            if (!_updatingWatermarkArea && _source != null && !CanEditWatermark) return;
             WatermarkArea = new Rect(value, _watermarkArea.Y, _watermarkArea.Width, _watermarkArea.Height);
             SetProperty(ref _logoX, value);
         }
@@ -182,7 +128,7 @@ internal class DelogoViewModel : ViewModelBase
         get => _logoY;
         set
         {
-            if (!_updatingWatermarkArea && _source != null && !CanTrackWatermark) return;
+            if (!_updatingWatermarkArea && _source != null && !CanEditWatermark) return;
             WatermarkArea = new Rect(_watermarkArea.X, value, _watermarkArea.Width, _watermarkArea.Height);
             SetProperty(ref _logoY, value);
         }
@@ -213,15 +159,11 @@ internal class DelogoViewModel : ViewModelBase
         {
             if (SetProperty(ref _isDelogoRunning, value))
             {
-                OnPropertyChanged(nameof(CanExportTracked));
-                OnPropertyChanged(nameof(CanMarkManualIssue));
-                OnPropertyChanged(nameof(CanReopenAbsent));
                 OnPropertyChanged(nameof(CanNavigatePreview));
-                OnPropertyChanged(nameof(CanTrackWatermark));
+                OnPropertyChanged(nameof(CanEditWatermark));
                 OnPropertyChanged(nameof(CanPreviewPaintedMask));
 
-                OnPropertyChanged(nameof(CanUseRectangleTracking));
-                OnPropertyChanged(nameof(CanToggleAutoTrack));
+                OnPropertyChanged(nameof(CanUseRectangle));
                 OnPropertyChanged(nameof(CanStartDelogo));
             }
         }
@@ -235,23 +177,8 @@ internal class DelogoViewModel : ViewModelBase
         set
         {
             if (_updatingWatermarkArea) return;
-            if (!_followingTrack && _source != null && !CanTrackWatermark) return;
+            if (_source != null && !CanEditWatermark) return;
             if (_watermarkArea == value) return;
-            if (!_followingTrack && AutoTrackMoving && _watermarkTrack is { IsComplete: true } track)
-            {
-                _editingTrackedSelection = true;
-                try
-                {
-                    MarkGapAbsent = false;
-                    var partial = track.FrameAtOrAfter(_previewPosition).State == WatermarkFrameState.Absent
-                        ? track.MarkFrameUncertainAt(_previewPosition)
-                        : track.MarkUncertainFrom(_previewPosition);
-                    SetWatermarkTrack(partial);
-                    ProgressText = TrackResultMessage(partial);
-                }
-                finally { _editingTrackedSelection = false; }
-            }
-            else if (!_followingTrack && !HasUnresolvedTrack) ClearWatermarkTrack();
             _updatingWatermarkArea = true;
             LogoHeight = (int)Math.Round(value.Height);
             LogoWidth = (int)Math.Round(value.Width);
@@ -283,8 +210,7 @@ internal class DelogoViewModel : ViewModelBase
         ILogger<DelogoViewModel> logger)
         : this(desktopInteractions, filePickerService,
             (ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor))).ExtractVideoFrameAsync,
-            ffmpegProcessor.DelogoAsync, logger, FfmpegProcessor.TrackWatermarkAsync, ffmpegProcessor.DelogoTrackedAsync,
-            ffmpegProcessor.DelogoMaskedAsync, ffmpegProcessor.ExtractMaskedFrameAsync, FfmpegProcessor.ResumeWatermarkAsync)
+            ffmpegProcessor.DelogoAsync, logger, ffmpegProcessor.DelogoMaskedAsync, ffmpegProcessor.ExtractMaskedFrameAsync)
     {
     }
 
@@ -294,24 +220,15 @@ internal class DelogoViewModel : ViewModelBase
         Func<string, TimeSpan, CancellationToken, Task<MemoryStream>> extractFrameAsync,
         Func<string, string, int, int, int, int, Action<string>?, CancellationToken, Task<bool>> delogoAsync,
         ILogger<DelogoViewModel> logger,
-        Func<string, byte[], int, int, int, int, TimeSpan, Action<int>?, CancellationToken, Task<WatermarkTrack>>? trackWatermarkAsync = null,
-        Func<string, string, WatermarkTrack, Action<string>?, CancellationToken, Task<bool>>? delogoTrackedAsync = null,
         Func<string, string, int, int, byte[], Action<string>?, CancellationToken, Task<bool>>? delogoMaskedAsync = null,
-        Func<string, TimeSpan, int, int, byte[], CancellationToken, Task<MemoryStream>>? extractMaskedFrameAsync = null,
-        Func<string, byte[], int, int, int, int, TimeSpan, WatermarkTrack, bool, Action<int>?, CancellationToken, Task<WatermarkTrack>>? resumeWatermarkAsync = null,
-        bool? defaultAutoTrackMoving = null) : base(desktopInteractions)
+        Func<string, TimeSpan, int, int, byte[], CancellationToken, Task<MemoryStream>>? extractMaskedFrameAsync = null) : base(desktopInteractions)
     {
         _filePickerService = filePickerService ?? throw new ArgumentNullException(nameof(filePickerService));
         _extractFrameAsync = extractFrameAsync ?? throw new ArgumentNullException(nameof(extractFrameAsync));
         _delogoAsync = delogoAsync ?? throw new ArgumentNullException(nameof(delogoAsync));
-        _trackWatermarkAsync = trackWatermarkAsync ?? FfmpegProcessor.TrackWatermarkAsync;
-        _resumeWatermarkAsync = resumeWatermarkAsync;
-        _delogoTrackedAsync = delogoTrackedAsync;
         _delogoMaskedAsync = delogoMaskedAsync;
         _extractMaskedFrameAsync = extractMaskedFrameAsync;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _autoTrackMoving = defaultAutoTrackMoving ?? ShouldAutoTrackByDefault(
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows), RuntimeInformation.ProcessArchitecture);
         _output = new ToolboxOutputBuffer(value => Status = value, PropertyChangeAsync);
         #region 属性初始化
 
@@ -328,9 +245,6 @@ internal class DelogoViewModel : ViewModelBase
         WatermarkArea = new Rect(20, 20, 100, 100);
         #endregion
     }
-
-    internal static bool ShouldAutoTrackByDefault(bool isWindows, Architecture architecture) =>
-        !isWindows || architecture != Architecture.X86;
 
     #region 命令申明
 
@@ -413,7 +327,6 @@ internal class DelogoViewModel : ViewModelBase
     private void ReplacePreview(string videoPath, ref Bitmap? frame)
     {
         var previous = _source;
-        ClearWatermarkTrack();
         ClearPaintedMask();
         _previewPosition = TimeSpan.Zero;
         _previewIsPlayback = false;
@@ -452,11 +365,10 @@ internal class DelogoViewModel : ViewModelBase
         if (_previewSeeking == value) return;
         _previewSeeking = value;
         OnPropertyChanged(nameof(CanNavigatePreview));
-        OnPropertyChanged(nameof(CanTrackWatermark));
+        OnPropertyChanged(nameof(CanEditWatermark));
         OnPropertyChanged(nameof(CanPreviewPaintedMask));
 
-        OnPropertyChanged(nameof(CanUseRectangleTracking));
-        OnPropertyChanged(nameof(CanToggleAutoTrack));
+        OnPropertyChanged(nameof(CanUseRectangle));
         OnPropertyChanged(nameof(CanStartDelogo));
     }
 
@@ -466,11 +378,10 @@ internal class DelogoViewModel : ViewModelBase
         _maskPreviewBusy = value;
         OnPropertyChanged(nameof(IsMaskPreviewBusy));
         OnPropertyChanged(nameof(CanNavigatePreview));
-        OnPropertyChanged(nameof(CanTrackWatermark));
+        OnPropertyChanged(nameof(CanEditWatermark));
         OnPropertyChanged(nameof(CanPreviewPaintedMask));
 
-        OnPropertyChanged(nameof(CanUseRectangleTracking));
-        OnPropertyChanged(nameof(CanToggleAutoTrack));
+        OnPropertyChanged(nameof(CanUseRectangle));
         OnPropertyChanged(nameof(CanStartDelogo));
     }
 
@@ -484,10 +395,10 @@ internal class DelogoViewModel : ViewModelBase
     {
         if (_previewFrameCurrent == value) return;
         _previewFrameCurrent = value;
-        OnPropertyChanged(nameof(CanTrackWatermark));
+        OnPropertyChanged(nameof(CanEditWatermark));
         OnPropertyChanged(nameof(CanPreviewPaintedMask));
 
-        OnPropertyChanged(nameof(CanUseRectangleTracking));
+        OnPropertyChanged(nameof(CanUseRectangle));
         OnPropertyChanged(nameof(CanStartDelogo));
     }
 
@@ -503,7 +414,7 @@ internal class DelogoViewModel : ViewModelBase
     private bool SetPaintedMaskCore(int width, int height, byte[] pixels, bool takeOwnership)
     {
         ArgumentNullException.ThrowIfNull(pixels);
-        if (IsDelogoRunning || !CanTrackWatermark || _source is not { } source || width <= 0 || height <= 0 ||
+        if (IsDelogoRunning || !CanEditWatermark || _source is not { } source || width <= 0 || height <= 0 ||
             source.PixelSize.Width != width || source.PixelSize.Height != height ||
             (long)width * height != pixels.Length || !pixels.Any(value => value != 0)) return false;
         if (_paintedMaskWidth == width && _paintedMaskHeight == height && _paintedMaskPixels is { } existing &&
@@ -512,8 +423,6 @@ internal class DelogoViewModel : ViewModelBase
         _paintedMaskVersion++;
         _paintedMaskWidth = width;
         _paintedMaskHeight = height;
-        AutoTrackMoving = false;
-        ClearWatermarkTrack();
         NotifyPaintedMaskChanged();
         return true;
     }
@@ -535,15 +444,13 @@ internal class DelogoViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasPaintedMask));
         OnPropertyChanged(nameof(CanPreviewPaintedMask));
 
-        OnPropertyChanged(nameof(CanUseRectangleTracking));
-        OnPropertyChanged(nameof(CanToggleAutoTrack));
-        OnPropertyChanged(nameof(CanExportTracked));
+        OnPropertyChanged(nameof(CanUseRectangle));
         OnPropertyChanged(nameof(CanStartDelogo));
     }
 
     internal async Task<(MemoryStream Before, MemoryStream After)?> CreateMaskedPreviewAsync(CancellationToken cancellationToken)
     {
-        if (!CanTrackWatermark || VideoPath is not { Length: > 0 } video ||
+        if (!CanEditWatermark || VideoPath is not { Length: > 0 } video ||
             GetPaintedMask() is not { } mask || _extractMaskedFrameAsync == null) return null;
         var position = _previewPosition;
         var generation = _previewGeneration;
@@ -575,48 +482,12 @@ internal class DelogoViewModel : ViewModelBase
 
     internal void ObservePreviewTask(Task task, string operation) => RunFireAndForget(task, operation, _logger);
 
-    private WatermarkFrame? PreviewTrackFrame => _watermarkTrack is not { } track ? null
-        : _previewIsPlayback ? track.FrameAt(_previewPosition) : track.FrameAtOrAfter(_previewPosition);
-
     internal void SetPreviewPosition(TimeSpan position, bool isPlayback = false)
     {
         position = position < TimeSpan.Zero ? TimeSpan.Zero : position;
         if (_previewPosition != position || isPlayback || _previewIsPlayback) InvalidatePreviewFrame();
         _previewPosition = position;
         _previewIsPlayback = isPlayback;
-        OnPropertyChanged(nameof(PreviewTrackStatus));
-        OnPropertyChanged(nameof(CanMarkManualIssue));
-        OnPropertyChanged(nameof(CanReopenAbsent));
-        if (PreviewTrackFrame is not { } frame) return;
-        _followingTrack = true;
-        try { WatermarkArea = new Rect(frame.Position.X, frame.Position.Y, frame.Width, frame.Height); }
-        finally { _followingTrack = false; }
-    }
-
-    private void SetWatermarkTrack(WatermarkTrack? track)
-    {
-        _watermarkTrack = track;
-        OnPropertyChanged(nameof(HasWatermarkTrack));
-        OnPropertyChanged(nameof(HasTrackToClear));
-        OnPropertyChanged(nameof(HasUnresolvedTrack));
-        OnPropertyChanged(nameof(CanExportTracked));
-        OnPropertyChanged(nameof(CanStartDelogo));
-        OnPropertyChanged(nameof(CanMarkManualIssue));
-        OnPropertyChanged(nameof(CanReopenAbsent));
-        OnPropertyChanged(nameof(TrackButtonLabel));
-        OnPropertyChanged(nameof(MarkAbsentLabel));
-        OnPropertyChanged(nameof(PreviewTrackStatus));
-        OnPropertyChanged(nameof(TrackIssueTimes));
-        OnPropertyChanged(nameof(FirstTrackIssue));
-    }
-
-    private void ClearWatermarkTrack()
-    {
-        if (_watermarkTrack == null && !_trackingNeedsAttention) return;
-        _trackingNeedsAttention = false;
-        MarkGapAbsent = false;
-        SetWatermarkTrack(null);
-        ProgressText = string.Empty;
     }
 
     internal async Task<TimeSpan?> SeekPreviewAsync(TimeSpan position, bool retryEarlier = false)
@@ -761,166 +632,6 @@ internal class DelogoViewModel : ViewModelBase
             ApplyGeometryInput(parameter, allowZero: true, value => LogoY = value,
                 nameof(LogoY), "TipInputRightLogoY"));
 
-    private DownKyiAsyncDelegateCommand? _trackWatermarkCommand;
-    public DownKyiAsyncDelegateCommand TrackWatermarkCommand => _trackWatermarkCommand ??=
-        new DownKyiAsyncDelegateCommand(ExecuteTrackWatermarkCommand, _logger);
-
-    private RelayCommand? _clearWatermarkTrackCommand;
-    public RelayCommand ClearWatermarkTrackCommand => _clearWatermarkTrackCommand ??= new RelayCommand(ClearWatermarkTrack);
-
-    private RelayCommand? _markAbsentCommand;
-    public RelayCommand MarkAbsentCommand => _markAbsentCommand ??= new RelayCommand(MarkAbsentFromIssue);
-
-    private RelayCommand? _markIssueHereCommand;
-    public RelayCommand MarkIssueHereCommand => _markIssueHereCommand ??= new RelayCommand(MarkIssueHere);
-
-    private RelayCommand? _reopenAbsentCommand;
-    public RelayCommand ReopenAbsentCommand => _reopenAbsentCommand ??= new RelayCommand(ReopenAbsent);
-
-    private void ReopenAbsent()
-    {
-        if (!CanTrackWatermark || !CanReopenAbsent || _watermarkTrack is not { } track) return;
-        var partial = track.MarkAllUncertainFrom(_previewPosition);
-        MarkGapAbsent = false;
-        SetWatermarkTrack(partial);
-        ProgressText = TrackResultMessage(partial);
-    }
-
-    private void MarkIssueHere()
-    {
-        if (!CanTrackWatermark || !CanMarkManualIssue || _watermarkTrack is not { IsComplete: true } track) return;
-        var partial = track.MarkUncertainFrom(_previewPosition);
-        MarkGapAbsent = false;
-        SetWatermarkTrack(partial);
-        ProgressText = TrackResultMessage(partial);
-    }
-
-    private void MarkAbsentFromIssue()
-    {
-        if (!CanTrackWatermark || _watermarkTrack is not { IsComplete: false } track) return;
-        _trackingNeedsAttention = false;
-        MarkGapAbsent = false;
-        var repaired = track.MarkAbsentFromFirstIssue();
-        SetWatermarkTrack(repaired);
-        SetPreviewPosition(_previewPosition);
-        ProgressText = TrackResultMessage(repaired);
-    }
-
-    private static string TrackResultMessage(WatermarkTrack track) => track.IsComplete
-        ? DictionaryResource.GetString("DelogoTrackCompleted", "Positions are estimated and may drift or miss gaps. Play or scrub through the video to review them before exporting.")
-        : DictionaryResource.Format("DelogoTrackNeedsReview", "Review the marked position at {0}.",
-            track.FirstIssueTime!.Value.ToString(@"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture));
-
-    private async Task ExecuteTrackWatermarkCommand()
-    {
-        if (!CanUseRectangleTracking) return;
-        if (VideoPath is not { Length: > 0 } video || _source is null)
-        {
-            Notifications.Show(DictionaryResource.GetString("TipNoSelectedVideo"));
-            return;
-        }
-
-        AutoTrackMoving = true;
-
-        var area = _watermarkArea;
-        var position = _previewPosition;
-        var prior = _watermarkTrack is { IsComplete: false } ? _watermarkTrack : null;
-        var markGapAbsent = MarkGapAbsent;
-        var previousNeedsAttention = _trackingNeedsAttention;
-        if (prior != null && !prior.CanResumeAt(position))
-        {
-            ProgressText = DictionaryResource.GetString("DelogoResumeDirection", "Select a frame in the direction of the marked issue.");
-            Notifications.Show(ProgressText);
-            return;
-        }
-        if (prior != null && markGapAbsent && !prior.CanMarkGapAbsentUntil(position))
-        {
-            ProgressText = DictionaryResource.GetString("DelogoGapCrossesResolved", "The interval contains reviewed frames. Choose a point before them or leave the interval unchanged.");
-            Notifications.Show(ProgressText);
-            return;
-        }
-        if (prior == null && _watermarkTrack == null) ClearWatermarkTrack();
-        _trackingNeedsAttention = true;
-        OnPropertyChanged(nameof(HasTrackToClear));
-        var appendOutput = _output.BeginOperation();
-        ProgressText = TrackStartingMessage(prior);
-        appendOutput(ProgressText);
-        IsDelogoRunning = true;
-        _delogoCancellation = new CancellationTokenSource();
-        try
-        {
-            using var stream = await _extractFrameAsync(video, position, _delogoCancellation.Token).ConfigureAwait(true);
-            _delogoCancellation.Token.ThrowIfCancellationRequested();
-            if (!string.Equals(VideoPath, video, StringComparison.Ordinal) || _watermarkArea != area) return;
-            var preview = stream.ToArray();
-            void ReportProgress(int count)
-            {
-                var message = DictionaryResource.Format("DelogoTrackProgress", "Analyzed {0} frames…", count);
-                PropertyChangeAsync(() => { if (IsDelogoRunning) ProgressText = message; });
-            }
-            var track = prior != null && _resumeWatermarkAsync != null
-                ? await _resumeWatermarkAsync(video, preview, (int)Math.Round(area.X), (int)Math.Round(area.Y),
-                    (int)Math.Round(area.Width), (int)Math.Round(area.Height), position, prior, markGapAbsent,
-                    ReportProgress, _delogoCancellation.Token).ConfigureAwait(true)
-                : await _trackWatermarkAsync(video, preview, (int)Math.Round(area.X), (int)Math.Round(area.Y),
-                    (int)Math.Round(area.Width), (int)Math.Round(area.Height), position,
-                    ReportProgress, _delogoCancellation.Token).ConfigureAwait(true);
-            _delogoCancellation.Token.ThrowIfCancellationRequested();
-            if (!string.Equals(VideoPath, video, StringComparison.Ordinal) || _watermarkArea != area) return;
-            var combined = prior == null ? track : prior.ResumeWith(track, position, markGapAbsent);
-            _trackingNeedsAttention = false;
-            MarkGapAbsent = false;
-            SetWatermarkTrack(combined);
-            SetPreviewPosition(_previewPosition);
-            ProgressText = TrackResultMessage(combined);
-            appendOutput(ProgressText);
-        }
-        catch (Exception e) when (_delogoCancellation.IsCancellationRequested &&
-                                  e is OperationCanceledException or WatermarkTrackingException or IOException or InvalidOperationException)
-        {
-            if (string.Equals(VideoPath, video, StringComparison.Ordinal) && _watermarkArea == area)
-            {
-                _trackingNeedsAttention = previousNeedsAttention;
-                OnPropertyChanged(nameof(HasTrackToClear));
-                OnPropertyChanged(nameof(CanExportTracked));
-            }
-            ProgressText = DictionaryResource.GetString("DelogoCanceled", "Processing canceled.");
-            appendOutput(ProgressText);
-        }
-        catch (WatermarkTrackingException e)
-        {
-            ProgressText = DictionaryResource.GetString("DelogoTrackFailed", "Tracking was uncertain. Select the watermark again on a clearer frame.");
-            appendOutput(ProgressText);
-            if (e.FrameNumber is int number)
-                appendOutput(DictionaryResource.Format("DelogoTrackFailedFrame", "Could not locate the watermark at frame {0}.", number));
-            else appendOutput(e.Message);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
-                                  DllNotFoundException or BadImageFormatException or TypeInitializationException or EntryPointNotFoundException or
-                                  System.ComponentModel.Win32Exception)
-        {
-            _logger.LogErrorMessage("Watermark tracking failed.", e);
-            ProgressText = IsMissingNativeTrackingDependency(e)
-                ? DictionaryResource.GetString("DelogoTrackingNativeUnavailable", "Tracking's native library could not be loaded. Turn off tracking to use the fixed rectangle or brush.")
-                : DictionaryResource.GetString("DelogoTrackFailed", "Tracking was uncertain. Select the watermark again on a clearer frame.");
-            appendOutput(ProgressText);
-        }
-        finally
-        {
-            _delogoCancellation.Dispose();
-            _delogoCancellation = null;
-            IsDelogoRunning = false;
-        }
-    }
-
-    private static bool IsMissingNativeTrackingDependency(Exception error) =>
-        error is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException ||
-        error is TypeInitializationException { InnerException: { } inner } && IsMissingNativeTrackingDependency(inner);
-
-    private string TrackStartingMessage(WatermarkTrack? prior) => prior != null && _resumeWatermarkAsync != null
-        ? DictionaryResource.GetString("DelogoTrackResuming", "Analyzing the unresolved section; earlier results are retained…")
-        : DictionaryResource.GetString("DelogoTrackStarting", "Analyzing watermark movement…");
-
     public DownKyiAsyncDelegateCommand DelogoCommand => _delogoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteDelogoCommand, _logger);
 
     private RelayCommand? _cancelDelogoCommand;
@@ -930,12 +641,6 @@ internal class DelogoViewModel : ViewModelBase
     private async Task ExecuteDelogoCommand()
     {
         if (!ValidateDelogoRequest() || VideoPath is not { Length: > 0 } video) return;
-
-        if (!HasPaintedMask && AutoTrackMoving && _watermarkTrack == null)
-        {
-            await ExecuteTrackWatermarkCommand().ConfigureAwait(true);
-            if (_watermarkTrack is not { IsComplete: true }) return;
-        }
 
         var newFileName = GetAvailableOutputPath(video);
         var appendOutput = _output.BeginOperation();
@@ -1006,14 +711,6 @@ internal class DelogoViewModel : ViewModelBase
         }
         if (!CanStartDelogo) return false;
 
-        if (!HasPaintedMask && (_trackingNeedsAttention || HasUnresolvedTrack) && AutoTrackMoving)
-        {
-            Notifications.Show(HasUnresolvedTrack
-                ? DictionaryResource.GetString("DelogoTrackReviewBeforeExport", "Review the marked interval before exporting.")
-                : DictionaryResource.GetString("DelogoTrackFailed", "Tracking was uncertain. Select the watermark again on a clearer frame."));
-            return false;
-        }
-
         if (VideoPath is null or "")
         {
             Notifications.Show(DictionaryResource.GetString("TipNoSelectedVideo"));
@@ -1051,13 +748,6 @@ internal class DelogoViewModel : ViewModelBase
             return false;
         }
 
-        if (!HasPaintedMask && AutoTrackMoving && _delogoTrackedAsync == null)
-        {
-            ProgressText = DictionaryResource.GetString("DelogoTrackFailed", "Tracking was uncertain. Select the watermark again on a clearer frame.");
-            Notifications.Show(ProgressText);
-            return false;
-        }
-
         return true;
     }
 
@@ -1069,8 +759,6 @@ internal class DelogoViewModel : ViewModelBase
             return (_delogoMaskedAsync ?? throw new InvalidOperationException("Painted mask processing is unavailable."))(
                 video, destination, mask.Width, mask.Height, mask.Pixels, output, cancellationToken);
         }
-        if (AutoTrackMoving && _watermarkTrack is { } track && _delogoTrackedAsync != null)
-            return _delogoTrackedAsync(video, destination, track, output, cancellationToken);
         return _delogoAsync(video, destination, _logoX, _logoY, _logoWidth, _logoHeight, output, cancellationToken);
     }
 

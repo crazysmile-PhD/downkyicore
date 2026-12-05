@@ -1,0 +1,149 @@
+name: Watermark native compatibility
+
+on:
+  pull_request:
+    paths:
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'src/DownKyi/DownKyi.csproj'
+      - 'src/DownKyi.Desktop/DownKyi.Desktop.csproj'
+      - 'src/DownKyi.Desktop/CustomControl/VideoFramePreview.cs'
+      - 'src/DownKyi.Desktop/CustomControl/WatermarkAssist.cs'
+      - 'src/DownKyi.Desktop/ViewModels/Toolbox/DelogoViewModel.cs'
+      - 'src/DownKyi.Desktop/Views/Toolbox/Delogo*'
+      - 'src/DownKyi.Desktop/Views/Toolbox/ViewDelogo*'
+      - 'src/DownKyi.Desktop/Languages/*.axaml'
+      - 'src/DownKyi.Desktop/Views/Toolbox/DelogoPlaybackSession.cs'
+      - 'src/DownKyi.Infrastructure/DownKyi.Infrastructure.csproj'
+      - 'src/DownKyi.Infrastructure/FFmpeg/**'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegDelogoRuntimeTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegFrameTimestampTests.cs'
+      - 'tests/DownKyi.Desktop.Tests/DelogoLibVlcPlaybackSmokeTests.cs'
+      - 'tests/DownKyi.Desktop.Tests/Delogo*.cs'
+      - 'script/macos/verify-runtime-architecture.sh'
+      - 'tests/DownKyi.MacOS.Tests/MacReleasePackageValidationTests.cs'
+      - '.github/workflows/watermark-native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOWNKYI_REQUIRE_FFMPEG_TESTS: '1'
+  DOWNKYI_REQUIRE_LIBVLC_SMOKE: '1'
+
+jobs:
+  native:
+    name: Watermark native (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            rid: linux-x64
+            arch: x86_64
+            asset: downkyi_1.11.0_linux_self-contained_amd64.deb
+            sha256: 36f8905b9e382fa7d1246a7dc2caadf9ecbae687bbf705dc6dedf270c952aef9
+          - runner: ubuntu-22.04-arm
+            rid: linux-arm64
+            arch: aarch64
+            asset: downkyi_1.11.0_linux_self-contained_arm64.deb
+            sha256: ce36b711bd4b0c65313386f672901f301e6878ab1ef01cb2c268fc771b660f25
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+            asset: DownKyi-1.11.0-osx-x64.dmg
+            sha256: 05e537d7803b097231c553afbf8587ba5919124b42d8b9104cfe7f6f81c5feb2
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+            asset: DownKyi-1.11.0-osx-arm64.dmg
+            sha256: 6b67eb5411e000f58b4014be6c537b76bac8632a474a7e61c5d4127eac5501db
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install .NET
+        uses: $/.github/actions/setup-dotnet
+        with:
+          global-json-file: global.json
+      - name: Prepare verified release FFmpeg
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          EXPECTED_SHA256: ${{ matrix.sha256 }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          archive="$RUNNER_TEMP/$ASSET"
+          curl --fail --location --retry 3 -o "$archive" "https://github.com/crazysmile-PhD/downkyicore/releases/download/v1.11.0/$ASSET"
+          if [ "$RUNNER_OS" = Linux ]; then
+            echo "$EXPECTED_SHA256  $archive" | sha256sum --check
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
+            dpkg-deb -x "$archive" "$RUNNER_TEMP/watermark-release"
+            tools="$RUNNER_TEMP/watermark-release/opt/cn.bzdrs.downkyi/ffmpeg"
+          else
+            echo "$EXPECTED_SHA256  $archive" | shasum -a 256 --check
+            mount="$RUNNER_TEMP/watermark-mount"
+            mkdir -p "$mount" "$RUNNER_TEMP/watermark-tools"
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$archive" >/dev/null
+            trap 'hdiutil detach "$mount" -quiet || true' EXIT
+            app="$(find "$mount" -maxdepth 1 -type d -name '*.app' -print -quit)"
+            test -n "$app"
+            cp "$app/Contents/MacOS/ffmpeg/ffmpeg" "$app/Contents/MacOS/ffmpeg/ffprobe" "$RUNNER_TEMP/watermark-tools/"
+            tools="$RUNNER_TEMP/watermark-tools"
+          fi
+          "$tools/ffmpeg" -version
+          "$tools/ffprobe" -version
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Restore and build native tests
+        run: dotnet build ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
+      - name: Test FFmpeg watermark paths
+        shell: pwsh
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName @('DownKyi.Infrastructure.Tests.FfmpegDelogoRuntimeTests', 'DownKyi.Infrastructure.Tests.FfmpegFrameTimestampTests')
+      - name: Build real VLC preview test
+        run: dotnet build ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
+      - name: Test real VLC preview
+        shell: pwsh
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName 'DownKyi.Desktop.Tests.DelogoLibVlcPlaybackSmokeTests'
+      - name: Test macOS package validation
+        if: runner.os == 'macOS'
+        shell: pwsh
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.MacOS.Tests/DownKyi.MacOS.Tests.csproj -Configuration Release -ClassName 'DownKyi.MacOS.Tests.MacReleasePackageValidationTests'
+      - name: Publish platform assets
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: dotnet publish ./src/DownKyi/DownKyi.csproj -c Release -r "$RID" --self-contained false -o "$RUNNER_TEMP/watermark-publish"
+      - name: Verify published Linux app and VLC library
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/watermark-publish/DownKyi"
+          python3 -c 'import ctypes; lib = ctypes.CDLL("libvlc.so.5"); lib.libvlc_get_version.restype = ctypes.c_char_p; assert lib.libvlc_get_version()'
+      - name: Verify published macOS native assets
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Watermark.app"
+          mkdir -p "$app/Contents/MacOS/ffmpeg"
+          cp -R "$RUNNER_TEMP/watermark-publish/." "$app/Contents/MacOS/"
+          cp "$(command -v ffmpeg)" "$(command -v ffprobe)" "$app/Contents/MacOS/ffmpeg/"
+          bash ./script/macos/verify-runtime-architecture.sh "$app" "$RID"

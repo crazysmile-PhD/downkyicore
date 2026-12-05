@@ -13,7 +13,8 @@ case "$RUNTIME_IDENTIFIER" in
     ;;
 esac
 
-for relative_path in DownKyi ffmpeg/ffmpeg ffmpeg/ffprobe; do
+for relative_path in DownKyi ffmpeg/ffmpeg ffmpeg/ffprobe \
+  "libvlc/$RUNTIME_IDENTIFIER/lib/libvlc.dylib" "libvlc/$RUNTIME_IDENTIFIER/lib/libvlccore.dylib"; do
   binary="$APP_PATH/Contents/MacOS/$relative_path"
   if [ ! -f "$binary" ]; then
     echo "::error::Mounted app is missing runtime binary: $relative_path" >&2

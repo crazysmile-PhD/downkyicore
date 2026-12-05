@@ -78,6 +78,7 @@ GitHub branch protection 的設定在 repository 外，修改設定後須重新�
 | PR 修改類型／代表路徑 | 除所有 PR 基線外，應執行的驗證 | 預期跳過與理由 |
 | --- | --- | --- |
 | 文件、一般 `.cs`／XAML、一般測試、`version.txt` | 無額外 workflow | 不產生九種發布包；tag Build 完成全套驗收後才發布。`docs/testing/test-runner-policy.json` 依 infrastructure filter 處理。 |
+| 去水印 FFmpeg／VLC、相應測試與發布接線 | Watermark native 四個 Linux／macOS x64、ARM64 job，實際執行 FFmpeg 遮罩測試並檢查 publish 和 VLC 資產 | 僅相關路徑或手動觸發；四個 job 並行，各下載約 60–82 MB 的固定版本官方發布件作測試工具，不重建 FFmpeg 或取代候選發布包驗收。執行時間以 CI 實測為準。 |
 | runner／測試基礎設施 owner、`quality.yml`、`ci-infrastructure.yml`、相關測試與共用 build inputs | CI infrastructure 三平台 slices 與 action round trip | 發布包不屬於 runner 驗證；基線仍執行其餘測試。觸發路徑只維護在 infrastructure 的 PR filter。 |
 | `.github/actions/**` | CI infrastructure（含單一 Ubuntu action round trip） | wrapper 修改的動態契約在此驗證；不因此啟動所有發布包。 |
 | `script/assets/external-assets.json`、`script/ffmpeg-source/**`、`script/ffmpeg.ps1`、`script/ffmpeg.sh` | Build preflight、三平台 release gate、六 RID 原始碼編譯、encoder 與 package／ARM64 validation | 外部來源更新會進入自動合併流程，保留實際編譯驗證。PR 的下載後發布驗收與 Publish release 仍跳過。 |

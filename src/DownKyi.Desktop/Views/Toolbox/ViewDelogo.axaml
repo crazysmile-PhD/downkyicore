@@ -61,7 +61,7 @@
                     <Grid>
                         <customControl:VideoFramePreview
                             EdgeThreshold="5"
-                            IsWatermarkInteractive="{Binding CanUseRectangleTracking}"
+                            IsWatermarkInteractive="{Binding CanUseRectangle}"
                             FrameRevision="{Binding FrameRevision}"
                             Source="{Binding Source}"
                             WatermarkBrush="{Binding SelectedColor}"
@@ -111,7 +111,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoWidth}" />
                                 <TextBox
                                     Name="NameLogoWidth"
-                                    IsEnabled="{Binding CanTrackWatermark}"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -130,7 +130,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoHeight}" />
                                 <TextBox
                                     Name="NameLogoHeight"
-                                    IsEnabled="{Binding CanTrackWatermark}"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -149,7 +149,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoX}" />
                                 <TextBox
                                     Name="NameLogoX"
-                                    IsEnabled="{Binding CanTrackWatermark}"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -168,7 +168,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoY}" />
                                 <TextBox
                                     Name="NameLogoY"
-                                    IsEnabled="{Binding CanTrackWatermark}"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -221,20 +221,10 @@
                     </StackPanel>
                 </Border>
                 <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,16,0,0" Spacing="6">
+                    <TextBlock IsVisible="{Binding !HasPaintedMask}" Text="{DynamicResource DelogoRectangleFixedHint}"
+                               Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
                     <TextBlock IsVisible="{Binding HasPaintedMask}" Text="{DynamicResource DelogoMaskActive}"
                                Foreground="{DynamicResource SpaceInk}" TextWrapping="Wrap" />
-                    <CheckBox Name="NameAutoTrackMoving" IsChecked="{Binding AutoTrackMoving, Mode=TwoWay}"
-                              IsEnabled="{Binding CanToggleAutoTrack}" Content="{DynamicResource DelogoAutoTrack}" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Name="NameTrackWatermarkButton"
-                                Command="{Binding TrackWatermarkCommand}" IsEnabled="{Binding CanUseRectangleTracking}"
-                                Content="{Binding TrackButtonLabel}" />
-                        <Button Command="{Binding ClearWatermarkTrackCommand}"
-                                IsVisible="{Binding HasTrackToClear}" IsEnabled="{Binding !IsDelogoRunning}"
-                                Content="{DynamicResource DelogoTrackClear}" />
-                    <TextBlock Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap"
-                               Text="{DynamicResource DelogoTrackHint}" />
-                    </StackPanel>
                 </StackPanel>
             </Grid>
             <StackPanel Margin="0,24,0,0">

@@ -51,12 +51,3 @@ Source: <https://code.videolan.org/videolan/vlc> and
 <https://code.videolan.org/videolan/LibVLCSharp>
 
 License: `THIRD-PARTY-LICENSES/LGPL-2.1.txt`.
-
-## OpenCvSharp and OpenCV
-
-Moving-watermark analysis uses OpenCvSharp and OpenCV, distributed under the
-Apache License, version 2.0.
-
-Sources: <https://github.com/shimat/opencvsharp> and <https://github.com/opencv/opencv>
-
-License: `THIRD-PARTY-LICENSES/Apache-2.0.txt`.

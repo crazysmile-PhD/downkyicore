@@ -265,68 +265,6 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         }
     }
 
-    public static Task<WatermarkTrack> TrackWatermarkAsync(
-        string video, byte[] previewPng, int x, int y, int width, int height, TimeSpan previewTime,
-        Action<int>? progress = null, CancellationToken cancellationToken = default) =>
-        MovingWatermarkTracker.TrackAsync(video, previewPng, x, y, width, height, previewTime, progress, cancellationToken);
-
-    public static Task<WatermarkTrack> ResumeWatermarkAsync(
-        string video, byte[] previewPng, int x, int y, int width, int height, TimeSpan previewTime,
-        WatermarkTrack prior, bool absentUntilSelection, Action<int>? progress, CancellationToken cancellationToken) =>
-        MovingWatermarkTracker.ResumeAsync(video, previewPng, x, y, width, height, previewTime, prior,
-            absentUntilSelection, progress, cancellationToken);
-
-    public async Task<bool> DelogoTrackedAsync(
-        string video, string destination, WatermarkTrack track,
-        Action<string>? action = null, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(track);
-        ArgumentException.ThrowIfNullOrWhiteSpace(video);
-        cancellationToken.ThrowIfCancellationRequested();
-        using var sourceLease = OpenTrackedSource(video);
-        if (sourceLease == null)
-        {
-            action?.Invoke("The source video is unavailable or in use. Select it and track it again.");
-            return false;
-        }
-        if (!TrackMatchesSource(track, video))
-        {
-            action?.Invoke("The source video changed since tracking. Select it and track it again.");
-            return false;
-        }
-        var filterFile = Path.Combine(Path.GetTempPath(), $"downkyi-delogo-{Guid.NewGuid():N}.txt");
-        try
-        {
-            var filter = await Task.Run(track.ToFilter, cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(filterFile, filter, cancellationToken).ConfigureAwait(false);
-            return await RunToFileSucceededAsync(
-                temporaryOutput => FfmpegCommandFactory.BuildTrackedDelogo(video, temporaryOutput, filterFile),
-                destination, overwriteDestination: false, action, cancellationToken,
-                () => TrackMatchesSource(track, video)).ConfigureAwait(false);
-        }
-        finally
-        {
-            DeleteFile(filterFile);
-        }
-    }
-
-    private FileStream? OpenTrackedSource(string video)
-    {
-        try { return new FileStream(video, FileMode.Open, FileAccess.Read, FileShare.Read); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarningMessage($"Could not secure the source video for tracked export: {e.GetType().Name}.");
-            return null;
-        }
-    }
-
-    private static bool TrackMatchesSource(WatermarkTrack track, string video)
-    {
-        if (!track.HasSourceIdentity) return false;
-        try { return track.MatchesSource(WatermarkSourceIdentity.Read(video)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
     public Task<bool> ExtractAudioAsync(
         string video,
         string audio,
@@ -389,15 +327,14 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         string destination,
         bool overwriteDestination,
         Action<string>? action,
-        CancellationToken cancellationToken,
-        Func<bool>? canCommit = null)
+        CancellationToken cancellationToken)
     {
         var result = await RunToFileAsync(
             commandFactory,
             destination,
             overwriteDestination,
             action,
-            cancellationToken, canCommit).ConfigureAwait(false);
+            cancellationToken).ConfigureAwait(false);
         return result.Succeeded;
     }
 
@@ -406,8 +343,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         string destination,
         bool overwriteDestination,
         Action<string>? action,
-        CancellationToken cancellationToken,
-        Func<bool>? canCommit = null)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(commandFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
@@ -436,11 +372,6 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (canCommit != null && !canCommit())
-            {
-                action?.Invoke("The source video changed during processing. Select it and track it again.");
-                return FfmpegOutputResult.Failure(FfmpegOperationFailureKind.InputInvalid);
-            }
             File.Move(temporaryOutput, destination, overwrite: overwriteDestination);
             return FfmpegOutputResult.Success();
         }

@@ -107,17 +107,6 @@ internal static class FfmpegCommandFactory
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "delogo");
     }
 
-    public static FfmpegCommand BuildTrackedDelogo(string inputFile, string outputFile, string filterFile)
-    {
-        var arguments = CreateBaseArguments();
-        arguments.AddRange([
-            "-stats", "-stats_period", "1", "-i", inputFile,
-            "-/filter:v", filterFile
-        ]);
-        AddDelogoOutputArguments(arguments, outputFile);
-        return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "tracked-delogo");
-    }
-
     public static FfmpegCommand BuildMaskedDelogo(string inputFile, string outputFile, string maskDirectory)
     {
         var arguments = CreateBaseArguments();

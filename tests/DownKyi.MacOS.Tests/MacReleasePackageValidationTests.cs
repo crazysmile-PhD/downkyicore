@@ -34,31 +34,11 @@ public sealed class MacReleasePackageValidationTests
     public void RuntimeArchitectureValidatorRejectsOppositeMachO()
     {
         var root = CreateTemporaryDirectory();
-        var app = Path.Combine(root, "Fixture.app");
-        var runtime = Path.Combine(app, "Contents", "MacOS");
         try
         {
-            const string fixtureArchitecture = "x86_64";
             const string actualRid = "osx-x64";
             const string oppositeRid = "osx-arm64";
-            var sourceBinary = "/usr/bin/true";
-            var sourceArchitectures = Run("/usr/bin/lipo", ["-archs", sourceBinary], root)
-                .StandardOutput.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            Assert.Contains(fixtureArchitecture, sourceArchitectures);
-            foreach (var relativePath in new[] { "DownKyi", "ffmpeg/ffmpeg", "ffmpeg/ffprobe" })
-            {
-                var path = Path.Combine(runtime, relativePath.Replace('/', Path.DirectorySeparatorChar));
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (sourceArchitectures.Length == 1)
-                {
-                    File.Copy(sourceBinary, path);
-                }
-                else
-                {
-                    Assert.Equal(0, Run("/usr/bin/lipo", [sourceBinary, "-thin", fixtureArchitecture, "-output", path], root).ExitCode);
-                }
-            }
-
+            var app = CreateRuntimeFixture(root);
             var validator = Path.Combine(RepositoryRoot, "script", "macos", "verify-runtime-architecture.sh");
 
             Assert.Equal(0, Run("/bin/bash", [validator, app, actualRid], root).ExitCode);
@@ -70,6 +50,69 @@ public sealed class MacReleasePackageValidationTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("libvlc.dylib")]
+    [InlineData("libvlccore.dylib")]
+    public void RuntimeArchitectureValidatorRejectsMissingOrWrongArchitectureVlcLibrary(string libraryName)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var app = CreateRuntimeFixture(root);
+            var library = Path.Combine(app, "Contents", "MacOS", "libvlc", "osx-x64", "lib", libraryName);
+            var validator = Path.Combine(RepositoryRoot, "script", "macos", "verify-runtime-architecture.sh");
+            CreateFixtureNativeLibrary(root, library, "arm64");
+            var mismatch = Run("/bin/bash", [validator, app, "osx-x64"], root);
+            Assert.NotEqual(0, mismatch.ExitCode);
+            Assert.Contains(libraryName, mismatch.StandardError, StringComparison.Ordinal);
+            Assert.Contains("expected 'x86_64'", mismatch.StandardError, StringComparison.Ordinal);
+
+            File.Delete(library);
+            var missing = Run("/bin/bash", [validator, app, "osx-x64"], root);
+            Assert.NotEqual(0, missing.ExitCode);
+            Assert.Contains(libraryName, missing.StandardError, StringComparison.Ordinal);
+            Assert.Contains("missing", missing.StandardError, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static string CreateRuntimeFixture(string root)
+    {
+        const string architecture = "x86_64";
+        var app = Path.Combine(root, "Fixture.app");
+        var runtime = Path.Combine(app, "Contents", "MacOS");
+        var sourceBinary = "/usr/bin/true";
+        var architectures = Run("/usr/bin/lipo", ["-archs", sourceBinary], root)
+            .StandardOutput.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains(architecture, architectures);
+        foreach (var relativePath in new[] { "DownKyi", "ffmpeg/ffmpeg", "ffmpeg/ffprobe" })
+        {
+            var path = Path.Combine(runtime, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (architectures.Length == 1)
+                File.Copy(sourceBinary, path);
+            else
+                Assert.Equal(0, Run("/usr/bin/lipo", [sourceBinary, "-thin", architecture, "-output", path], root).ExitCode);
+        }
+        foreach (var libraryName in new[] { "libvlc.dylib", "libvlccore.dylib" })
+            CreateFixtureNativeLibrary(root, Path.Combine(runtime, "libvlc", "osx-x64", "lib", libraryName), architecture);
+        return app;
+    }
+
+    private static void CreateFixtureNativeLibrary(string root, string destination, string architecture)
+    {
+        var source = Path.Combine(root, "libvlc-fixture.c");
+        File.WriteAllText(source, "int libvlc_fixture(void) { return 1; }\n");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (File.Exists(destination)) File.Delete(destination);
+        var result = Run("/usr/bin/clang",
+            ["-arch", architecture, "-dynamiclib", source, $"-Wl,-install_name,@rpath/{Path.GetFileName(destination)}", "-o", destination], root);
+        Assert.True(result.ExitCode == 0, result.StandardError);
     }
 
     [Fact]

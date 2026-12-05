@@ -5,7 +5,6 @@ using System.Text.Json;
 using DownKyi.Infrastructure.FFmpeg;
 using DownKyi.Infrastructure.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenCvSharp;
 
 namespace DownKyi.Infrastructure.Tests;
 
@@ -38,11 +37,22 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         await RequireToolsAsync(token).ConfigureAwait(true);
         var input = Path.Combine(_directory, "paint's,[中文]-input.mkv");
+        var raw = Path.Combine(_directory, "paint.rgb");
+        var frames = new byte[FrameWidth * FrameHeight * 3 * 10];
+        for (var frame = 0; frame < 10; frame++)
+            for (var y = 30; y < 55; y++)
+                for (var x = 0; x < FrameWidth; x++)
+                    if (x is >= 30 and < 42 or >= 70 and < 82)
+                    {
+                        var offset = (((frame * FrameHeight) + y) * FrameWidth + x) * 3;
+                        frames[offset] = frames[offset + 1] = frames[offset + 2] = 255;
+                    }
+        await File.WriteAllBytesAsync(raw, frames, token).ConfigureAwait(true);
+        var audio = await CreateWaveAsync("paint.wav", 440, 1, token).ConfigureAwait(true);
         await RunAsync(FfmpegExecutableLocator.Ffmpeg,
         [
-            "-v", "error", "-f", "lavfi", "-i", "color=black:s=160x96:r=10:d=1",
-            "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-            "-vf", "drawbox=x=30:y=30:w=12:h=25:color=white:t=fill,drawbox=x=70:y=30:w=12:h=25:color=white:t=fill",
+            "-v", "error", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "160x96", "-framerate", "10", "-i", raw,
+            "-i", audio,
             "-c:v", "ffv1", "-c:a", "pcm_s16le", "-shortest", input
         ], token).ConfigureAwait(true);
         var mask = new byte[FrameWidth * FrameHeight];
@@ -54,10 +64,9 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
 
         using var preview = await processor.ExtractMaskedFrameAsync(input, TimeSpan.FromMilliseconds(100),
             FrameWidth, FrameHeight, mask, token).ConfigureAwait(true);
-        using var previewImage = Cv2.ImDecode(preview.ToArray(), ImreadModes.Grayscale);
-        Assert.False(previewImage.Empty());
-        Assert.InRange(previewImage.At<byte>(40, 35), 0, 50);
-        Assert.InRange(previewImage.At<byte>(40, 75), 200, 255);
+        var previewPixels = await DecodeGrayscaleAsync(preview, token).ConfigureAwait(true);
+        Assert.InRange(previewPixels[(40 * FrameWidth) + 35], 0, 50);
+        Assert.InRange(previewPixels[(40 * FrameWidth) + 75], 200, 255);
         Assert.True(await processor.DelogoMaskedAsync(input, output, FrameWidth, FrameHeight, mask,
             cancellationToken: token).ConfigureAwait(true));
         Assert.Equal(await StreamHashAsync(input, "a:0", token).ConfigureAwait(true),
@@ -65,9 +74,9 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         Assert.Equal(await FrameTimesAsync(input, token).ConfigureAwait(true),
             await FrameTimesAsync(output, token).ConfigureAwait(true));
         using var exported = await processor.ExtractVideoFrameAsync(output, TimeSpan.FromMilliseconds(100), token).ConfigureAwait(true);
-        using var exportedImage = Cv2.ImDecode(exported.ToArray(), ImreadModes.Grayscale);
-        Assert.InRange(exportedImage.At<byte>(40, 35), 0, 50);
-        Assert.InRange(exportedImage.At<byte>(40, 75), 200, 255);
+        var exportedPixels = await DecodeGrayscaleAsync(exported, token).ConfigureAwait(true);
+        Assert.InRange(exportedPixels[(40 * FrameWidth) + 35], 0, 50);
+        Assert.InRange(exportedPixels[(40 * FrameWidth) + 75], 200, 255);
     }
 
     [Fact]
@@ -278,10 +287,8 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         Assert.Contains(diagnostics, message => message.Contains("encoder", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DelogoKeepsAssSubtitlesAndTheirFontAttachment(bool tracked)
+    [Fact]
+    public async Task DelogoKeepsAssSubtitlesAndTheirFontAttachment()
     {
         var token = TestContext.Current.CancellationToken;
         await RequireToolsAsync(token).ConfigureAwait(true);
@@ -289,14 +296,8 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         var output = Path.Combine(_directory, "ass-result.mkv");
         using var settings = new SettingsStore(Path.Combine(_directory, "settings.json"));
         var processor = new FfmpegProcessor(settings, NullLoggerFactory.Instance);
-        var positions = Enumerable.Repeat(new WatermarkPosition(10, 10), 30).ToArray();
-        var times = Enumerable.Range(0, 30).Select(index => index / 30.0).ToArray();
-        var track = new WatermarkTrack(positions, times, 30, 20)
-            .WithSourceIdentity(WatermarkSourceIdentity.Read(input));
-
-        var succeeded = tracked
-            ? await processor.DelogoTrackedAsync(input, output, track, cancellationToken: token).ConfigureAwait(true)
-            : await processor.DelogoAsync(input, output, 10, 10, 30, 20, cancellationToken: token).ConfigureAwait(true);
+        var succeeded = await processor.DelogoAsync(input, output, 10, 10, 30, 20,
+            cancellationToken: token).ConfigureAwait(true);
 
         Assert.True(succeeded);
         var originalAttachment = Assert.Single(await AttachmentsAsync(input, token).ConfigureAwait(true));
@@ -367,8 +368,27 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         {
             var version = await _runner.RunAsync(new FfmpegCommand(executable, ["-version"], "probe"),
                 TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
-            if (!version.Succeeded) Assert.Skip("FFmpeg and ffprobe are required for the delogo integration test.");
+            if (!version.Succeeded)
+            {
+                if (Environment.GetEnvironmentVariable("DOWNKYI_REQUIRE_FFMPEG_TESTS") == "1")
+                    Assert.Fail("FFmpeg and ffprobe are required by the cross-platform delogo CI tests.");
+                Assert.Skip("FFmpeg and ffprobe are required for the delogo integration test.");
+            }
         }
+    }
+
+    private async Task<byte[]> DecodeGrayscaleAsync(MemoryStream image, CancellationToken token)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var jpeg = Path.Combine(_directory, $"{id}.jpg");
+        var raw = Path.Combine(_directory, $"{id}.gray");
+        await File.WriteAllBytesAsync(jpeg, image.ToArray(), token).ConfigureAwait(true);
+        await RunAsync(FfmpegExecutableLocator.Ffmpeg,
+            ["-v", "error", "-y", "-i", jpeg, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", raw],
+            token).ConfigureAwait(true);
+        var pixels = await File.ReadAllBytesAsync(raw, token).ConfigureAwait(true);
+        Assert.Equal(FrameWidth * FrameHeight, pixels.Length);
+        return pixels;
     }
 
     private async Task<string> CreateInputAsync(CancellationToken token)

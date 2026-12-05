@@ -141,8 +141,7 @@ public sealed class DelogoPreviewToolModeTests
 
     private static DelogoViewModel CreateModel() => new(new InteractionStub(), new FilePickerStub(),
         (_, _, _) => Task.FromResult(new MemoryStream(Frame, writable: false)),
-        (_, _, _, _, _, _, _, _) => Task.FromResult(true), NullLogger<DelogoViewModel>.Instance)
-    { AutoTrackMoving = false };
+        (_, _, _, _, _, _, _, _) => Task.FromResult(true), NullLogger<DelogoViewModel>.Instance);
 
     private sealed class InteractionStub : IDesktopInteractionContext
     {

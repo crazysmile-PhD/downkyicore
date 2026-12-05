@@ -57,7 +57,6 @@ internal partial class DelogoPreviewWindow : Window
         AssistMode.PropertyChanged += ToolSelectionChanged;
         MaskPaintMode.PropertyChanged += ToolSelectionChanged;
         MaskEraseMode.PropertyChanged += ToolSelectionChanged;
-        IssueMarkers.SizeChanged += (_, _) => UpdateIssueMarkers();
     }
 
     protected override void OnOpened(EventArgs e)
@@ -67,7 +66,6 @@ internal partial class DelogoPreviewWindow : Window
         if (_model == null) return;
         _model.PropertyChanged += ModelPropertyChanged;
         if (_model.HasPaintedMask) MaskPaintMode.IsChecked = true;
-        else if (_model.HasWatermarkTrack) RectangleMode.IsChecked = true;
         UpdateMaskInteraction();
         if (_model.GetPaintedMask() is { } mask)
         {
@@ -76,7 +74,7 @@ internal partial class DelogoPreviewWindow : Window
             finally { _restoringPaintedMask = false; }
             MaskStatus.Text = DictionaryResource.GetString("DelogoMaskActive", "Painted mask applied at a fixed position for the whole video.");
         }
-        LoadVideo((long)(_model.FirstTrackIssue ?? _model.PreviewPosition).TotalMilliseconds);
+        LoadVideo((long)_model.PreviewPosition.TotalMilliseconds);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -97,13 +95,9 @@ internal partial class DelogoPreviewWindow : Window
 
     private void ModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DelogoViewModel.CanTrackWatermark)) UpdateMaskInteraction();
+        if (e.PropertyName == nameof(DelogoViewModel.CanEditWatermark)) UpdateMaskInteraction();
         if (e.PropertyName == nameof(DelogoViewModel.IsMaskPreviewBusy)) UpdatePlaybackAvailability();
         if (e.PropertyName == nameof(DelogoViewModel.VideoPath)) LoadVideo();
-        if (e.PropertyName == nameof(DelogoViewModel.TrackIssueTimes)) UpdateIssueMarkers();
-        if (e.PropertyName == nameof(DelogoViewModel.FirstTrackIssue) && _model?.FirstTrackIssue != null &&
-            !_model.EditingTrackedSelection)
-            GoToTrackIssue();
         if (e.PropertyName == nameof(DelogoViewModel.IsDelogoRunning))
         {
             if (_model?.IsDelogoRunning == true)
@@ -170,7 +164,6 @@ internal partial class DelogoPreviewWindow : Window
             Timeline.Maximum = _duration;
             _updatingTimeline = false;
             SetPosition(startPosition);
-            UpdateIssueMarkers();
             SchedulePreviewSeek();
             UpdatePlaybackAvailability();
             _playbackTimer.Start();
@@ -405,18 +398,6 @@ internal partial class DelogoPreviewWindow : Window
         return showMilliseconds ? $"{wholeSeconds}.{time.Milliseconds:000}" : wholeSeconds;
     }
 
-    private void PreviousFrameClick(object? sender, RoutedEventArgs e) => StepFrame(-1);
-    private void NextFrameClick(object? sender, RoutedEventArgs e) => StepFrame(1);
-
-    private void StepFrame(int direction)
-    {
-        if (_model == null || _session == null || !_model.CanNavigatePreview) return;
-        if (_playing) PausePlayback();
-        if (_model.AdjacentFrameTime(direction) is not { } position) return;
-        SetPosition((long)position.TotalMilliseconds);
-        SchedulePreviewSeek();
-    }
-
     private void SetPlayButton() => PlayPauseButton.Content = _playing
         ? DictionaryResource.GetString("DelogoPause", "❚❚ Pause")
         : DictionaryResource.GetString("DelogoPlay", "▶ Play");
@@ -446,8 +427,8 @@ internal partial class DelogoPreviewWindow : Window
     {
         var brush = MaskPaintMode.IsChecked == true;
         var eraser = MaskEraseMode.IsChecked == true;
-        Preview.AssistSelectionEnabled = AssistMode.IsChecked == true && _model?.CanTrackWatermark == true;
-        Preview.MaskPaintingEnabled = (brush || eraser) && _model?.CanTrackWatermark == true;
+        Preview.AssistSelectionEnabled = AssistMode.IsChecked == true && _model?.CanEditWatermark == true;
+        Preview.MaskPaintingEnabled = (brush || eraser) && _model?.CanEditWatermark == true;
         Preview.MaskEraseEnabled = MaskEraseMode.IsChecked == true;
         Preview.ShowWatermarkRect = RectangleMode.IsChecked == true;
         BrushControls.IsVisible = brush || eraser;
@@ -457,6 +438,8 @@ internal partial class DelogoPreviewWindow : Window
             ? DictionaryResource.GetString("DelogoToolBrushHint", "Paint over the watermark. Use the wheel to zoom; right-drag or hold Space and drag to move.")
             : eraser ? DictionaryResource.GetString("DelogoToolEraseHint", "Erase extra paint. Use the wheel to zoom; right-drag or hold Space and drag to move.")
             : DictionaryResource.GetString("DelogoToolHint", "Drag to select the watermark. Use the wheel to zoom; right-drag or hold Space and drag to move.");
+        if (RectangleMode.IsChecked == true)
+            ToolHint.Text += " " + DictionaryResource.GetString("DelogoRectangleFixedHint", "The rectangle stays fixed for the entire video; it will not follow a moving watermark.");
         ToolHint.Text += " " + DictionaryResource.GetString("DelogoEdgePanHint", "When zoomed in, move the pointer near an edge to pan slowly. Panning pauses while drawing.");
         ToolHint.Text += " " + DictionaryResource.GetString("DelogoKeyboardPanHint", "Hold W, A, S or D to move the view.");
     }
@@ -549,7 +532,7 @@ internal partial class DelogoPreviewWindow : Window
     private async Task ApplyAssistSelectionAsync(Rect selection)
     {
         var model = _model;
-        if (model?.CanTrackWatermark != true || model.Source is not Bitmap source || AssistMode.IsChecked != true) return;
+        if (model?.CanEditWatermark != true || model.Source is not Bitmap source || AssistMode.IsChecked != true) return;
         var generation = ++_assistGeneration;
         var revision = model.FrameRevision;
         var sourceKey = model.MaskSourceKey;
@@ -566,7 +549,7 @@ internal partial class DelogoPreviewWindow : Window
             var result = await Task.Run(() => WatermarkAssist.Detect(pixels, region.Width, region.Height,
                 checked(region.Width * 4), 0, 0, region.Width, region.Height)).ConfigureAwait(true);
             if (_closed || generation != _assistGeneration) return;
-            if (model != _model || !model.CanTrackWatermark || model.FrameRevision != revision ||
+            if (model != _model || !model.CanEditWatermark || model.FrameRevision != revision ||
                 model.MaskSourceKey != sourceKey || AssistMode.IsChecked != true)
             {
                 MaskStatus.Text = string.Empty;
@@ -693,33 +676,4 @@ internal partial class DelogoPreviewWindow : Window
         return panel;
     }
 
-    private void GoToTrackIssueClick(object? sender, RoutedEventArgs e) => GoToTrackIssue();
-
-    private void GoToTrackIssue()
-    {
-        if (_model?.FirstTrackIssue is not { } issue || _session == null) return;
-        if (_playing) PausePlayback();
-        SetPosition((long)Math.Floor(issue.TotalMilliseconds));
-        SchedulePreviewSeek();
-    }
-
-    private void UpdateIssueMarkers()
-    {
-        IssueMarkers.Children.Clear();
-        if (_model == null || _duration <= 0 || IssueMarkers.Bounds.Width <= 0) return;
-        foreach (var issue in _model.TrackIssueTimes)
-        {
-            var marker = new Border { Width = 4, Height = 18, Background = Brushes.OrangeRed, CornerRadius = new CornerRadius(2) };
-            var left = Math.Clamp((issue.TotalMilliseconds / _duration * IssueMarkers.Bounds.Width) - 2,
-                0, Math.Max(0, IssueMarkers.Bounds.Width - 4));
-            Canvas.SetLeft(marker, left);
-            IssueMarkers.Children.Add(marker);
-        }
-    }
-
-    private void TrackWatermarkClick(object? sender, RoutedEventArgs e)
-    {
-        if (_playing) PausePlayback();
-        _model?.TrackWatermarkCommand.Execute(null);
-    }
 }
