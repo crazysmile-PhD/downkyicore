@@ -6,6 +6,8 @@
 
 The release jobs build for Windows x86/x64, Linux x64/ARM64 and macOS x64/ARM64. Linux ARM64 uses a native Ubuntu 22.04 ARM64 runner so its binaries retain the same minimum glibc generation as the x64 build. The final DownKyi packages include FFmpeg, ffprobe and their dependency license texts. No separate FFmpeg binary release or versioned binary manifest is published.
 
+The build host's glibc baseline does not establish compatibility with every system library. For example, the v1.11.0 Linux FFmpeg requires a libva symbol absent from Ubuntu 22.04's default libraries and may also fail with Ubuntu 24.04's default libva. Test the final packaged executables on the intended runtime systems; the watermark compatibility checks exercise Ubuntu 26.04 and verify that the older-system failure is reported clearly.
+
 ## Updates
 
 The weekly `update-ffmpeg-source.yml` workflow checks the newest vcpkg FFmpeg port. When it selects a newer FFmpeg release, it downloads the official source archive, verifies the port's SHA-512 and opens a PR replacing the one stored archive and baseline together. This follows FFmpeg releases once the vcpkg port has adopted them; it does not promise to pick up a new official FFmpeg tag on its publication day. If several versions arrive before the next successful update, the candidate jumps to the newest version available in vcpkg. The working tree holds one source archive and no standalone FFmpeg binaries. Git history still records previous source archive revisions, as it does other project files.

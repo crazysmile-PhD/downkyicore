@@ -315,7 +315,7 @@ internal class DelogoViewModel : ViewModelBase
         {
             if (cancellationToken.IsCancellationRequested) return;
             _logger.LogErrorMessage("Delogo preview extraction failed.", e);
-            ProgressText = DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview.");
+            ProgressText = PreviewFailureMessage(e);
             Notifications.Show(ProgressText);
         }
         finally
@@ -521,7 +521,7 @@ internal class DelogoViewModel : ViewModelBase
             }
             if (generation != _previewGeneration) return null;
             SetPreviewFrameCurrent(true);
-            if (_previewSeekFailed && ProgressText == DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview."))
+            if (_previewSeekFailed && IsPreviewFailureMessage(ProgressText))
                 ProgressText = string.Empty;
             _previewSeekFailed = false;
             return requestedPosition;
@@ -537,7 +537,7 @@ internal class DelogoViewModel : ViewModelBase
                 !string.Equals(videoPath, _videoPath, StringComparison.Ordinal)) return null;
             _logger.LogErrorMessage("Delogo frame seek failed.", e);
             _previewSeekFailed = true;
-            ProgressText = DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview.");
+            ProgressText = PreviewFailureMessage(e);
             Notifications.Show(ProgressText);
             return null;
         }
@@ -557,7 +557,7 @@ internal class DelogoViewModel : ViewModelBase
             {
                 return (await _extractFrameAsync(videoPath, requested, cancellationToken).ConfigureAwait(true), requested);
             }
-            catch (InvalidOperationException) when (retryEarlier && !cancellationToken.IsCancellationRequested &&
+            catch (InvalidOperationException e) when (e is not FfmpegRuntimeCompatibilityException && retryEarlier && !cancellationToken.IsCancellationRequested &&
                                                      requested > TimeSpan.Zero && backoff <= 5120)
             {
                 requested = TimeSpan.FromMilliseconds(Math.Max(0, position.TotalMilliseconds - backoff));
@@ -648,6 +648,7 @@ internal class DelogoViewModel : ViewModelBase
         appendOutput(ProgressText);
         var progressFormat = DictionaryResource.GetString("DelogoProgress", "Processed {0}, speed {1}");
         string? diagnostic = null;
+        FfmpegRuntimeCompatibilityException? compatibilityError = null;
         void OnOutput(string output)
         {
             if (output.StartsWith("frame=", StringComparison.Ordinal))
@@ -667,6 +668,7 @@ internal class DelogoViewModel : ViewModelBase
             else
             {
                 diagnostic = output;
+                compatibilityError ??= FfmpegRuntimeCompatibilityException.FromDiagnostic(output);
             }
         }
 
@@ -684,9 +686,12 @@ internal class DelogoViewModel : ViewModelBase
             }
             else
             {
-                ProgressText = DictionaryResource.GetString("DelogoFailed", "Processing failed.");
+                ProgressText = compatibilityError == null
+                    ? DictionaryResource.GetString("DelogoFailed", "Processing failed.")
+                    : CompatibilityMessage(compatibilityError.Kind);
                 appendOutput(ProgressText);
-                if (!string.IsNullOrWhiteSpace(diagnostic)) appendOutput(diagnostic);
+                if (compatibilityError != null) Notifications.Show(ProgressText);
+                else if (!string.IsNullOrWhiteSpace(diagnostic)) appendOutput(diagnostic);
             }
         }
         catch (OperationCanceledException) when (_delogoCancellation.IsCancellationRequested)
@@ -701,6 +706,26 @@ internal class DelogoViewModel : ViewModelBase
             IsDelogoRunning = false;
         }
     }
+
+    internal static string PreviewFailureMessage(Exception error) => error is FfmpegRuntimeCompatibilityException compatibility
+        ? CompatibilityMessage(compatibility.Kind)
+        : DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview.");
+
+    private static bool IsPreviewFailureMessage(string message) =>
+        message == DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview.") ||
+        Enum.GetValues<FfmpegRuntimeCompatibilityKind>().Any(kind => message == CompatibilityMessage(kind));
+
+    private static string CompatibilityMessage(FfmpegRuntimeCompatibilityKind kind) => kind switch
+    {
+        FfmpegRuntimeCompatibilityKind.Libva => DictionaryResource.GetString("DelogoFfmpegLibvaIncompatible",
+            "FFmpeg could not load a compatible libva video library. Update libva from your system's official packages; if unavailable, upgrade your distribution, then restart the app."),
+        FfmpegRuntimeCompatibilityKind.Glibc => DictionaryResource.GetString("DelogoFfmpegGlibcIncompatible",
+            "FFmpeg requires a newer system C or C++ runtime. Update or upgrade your Linux distribution, then restart the app."),
+        FfmpegRuntimeCompatibilityKind.MacLibrary => DictionaryResource.GetString("DelogoFfmpegMacIncompatible",
+            "FFmpeg could not load a compatible system library. Update the app and macOS, then restart the app."),
+        _ => DictionaryResource.GetString("DelogoFfmpegLibraryIncompatible",
+            "FFmpeg could not load a required system library. Install or update the required libraries from your system's official packages; if needed, upgrade your system, then restart the app.")
+    };
 
     private bool ValidateDelogoRequest()
     {

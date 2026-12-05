@@ -604,7 +604,7 @@ internal partial class DelogoPreviewWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             Trace.TraceError("Could not preview painted-mask repair: {0}", ex.GetType().Name);
-            if (!_closed) MaskStatus.Text = DictionaryResource.GetString("DelogoPreviewFailed", "Could not load the video preview.");
+            if (!_closed) MaskStatus.Text = DelogoViewModel.PreviewFailureMessage(ex);
         }
     }
 

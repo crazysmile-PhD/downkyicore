@@ -220,6 +220,40 @@ public sealed class DelogoPreviewLifetimeTests
     }
 
     [AvaloniaFact]
+    public async Task LoaderFailureWhileOpeningVideoShowsActionableMessage()
+    {
+        var fixture = new Fixture();
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        var selection = fixture.Select(fixture.PathFor("input.mp4"));
+        var frame = await fixture.Runner.NextFrameAsync().ConfigureAwait(true);
+        frame.Response.SetException(new FfmpegRuntimeCompatibilityException(FfmpegRuntimeCompatibilityKind.Libva));
+        await selection.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(DelogoViewModel.PreviewFailureMessage(new FfmpegRuntimeCompatibilityException(FfmpegRuntimeCompatibilityKind.Libva)),
+            fixture.Child.ProgressText);
+        Assert.Contains("libva", fixture.Child.ProgressText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(fixture.PathFor("input.mp4"), fixture.Child.ProgressText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task LoaderFailureDuringExportShowsActionableMessageWithoutRawPaths()
+    {
+        var fixture = new Fixture();
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        await fixture.LoadPreviewAsync(fixture.PathFor("input.mp4")).ConfigureAwait(true);
+        var export = fixture.StartDelogo();
+        var call = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        call.Append!("ffmpeg: symbol lookup error: /private/path/libavutil.so: undefined symbol: vaMapBuffer2");
+        call.Append!("FFmpeg exited with an error.");
+        call.Response.SetResult(false);
+        await export.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await DrainAsync().ConfigureAwait(true);
+        Assert.Contains("libva", fixture.Child.ProgressText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/private/path", fixture.Child.Status, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task BothPreviewAreasAcceptDroppedFilesAndLoadThemWithoutOpeningThePicker()
     {
         var fixture = new Fixture();

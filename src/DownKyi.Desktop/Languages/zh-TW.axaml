@@ -392,6 +392,10 @@
     <system:String x:Key="DelogoPlaybackFailed">無法播放影片或讀取時間軸；仍可使用目前的預覽畫面。</system:String>
     <system:String x:Key="DelogoFitPreview">適合視窗</system:String>
     <system:String x:Key="DelogoPreviewLoading">正在載入影片預覽…</system:String>
+    <system:String x:Key="DelogoFfmpegLibvaIncompatible">FFmpeg 無法載入相容的 libva 影片函式庫。請先從系統官方軟體來源更新 libva；若無法更新，請升級發行版，然後重新啟動應用程式。</system:String>
+    <system:String x:Key="DelogoFfmpegGlibcIncompatible">FFmpeg 需要較新的系統 C 或 C++ 執行階段函式庫。請更新或升級 Linux 發行版，然後重新啟動應用程式。</system:String>
+    <system:String x:Key="DelogoFfmpegMacIncompatible">FFmpeg 無法載入相容的系統函式庫。請更新應用程式和 macOS，然後重新啟動應用程式。</system:String>
+    <system:String x:Key="DelogoFfmpegLibraryIncompatible">FFmpeg 無法載入所需的系統函式庫。請從系統官方軟體來源安裝或更新所需函式庫；必要時升級系統，然後重新啟動應用程式。</system:String>
     <system:String x:Key="DelogoPreviewFailed">無法載入影片預覽，請確認影片檔案可讀取。</system:String>
     <system:String x:Key="DelogoStarting">正在準備處理，進度會顯示在下方。</system:String>
     <system:String x:Key="DelogoProgress">已處理 {0}，速度 {1}</system:String>

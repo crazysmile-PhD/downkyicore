@@ -392,6 +392,10 @@
     <system:String x:Key="DelogoPlaybackFailed">The video or timeline could not be loaded; the current preview is still available.</system:String>
     <system:String x:Key="DelogoFitPreview">Fit to window</system:String>
     <system:String x:Key="DelogoPreviewLoading">Loading video preview…</system:String>
+    <system:String x:Key="DelogoFfmpegLibvaIncompatible">FFmpeg could not load a compatible libva video library. Update libva from your system’s official packages; if unavailable, upgrade your distribution, then restart the app.</system:String>
+    <system:String x:Key="DelogoFfmpegGlibcIncompatible">FFmpeg requires a newer system C or C++ runtime. Update or upgrade your Linux distribution, then restart the app.</system:String>
+    <system:String x:Key="DelogoFfmpegMacIncompatible">FFmpeg could not load a compatible system library. Update the app and macOS, then restart the app.</system:String>
+    <system:String x:Key="DelogoFfmpegLibraryIncompatible">FFmpeg could not load a required system library. Install or update the required libraries from your system’s official packages; if needed, upgrade your system, then restart the app.</system:String>
     <system:String x:Key="DelogoPreviewFailed">Could not load the preview. Check that the video is readable.</system:String>
     <system:String x:Key="DelogoStarting">Preparing to process. Progress will appear below.</system:String>
     <system:String x:Key="DelogoProgress">Processed {0}, speed {1}</system:String>

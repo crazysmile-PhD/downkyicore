@@ -211,7 +211,11 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
                     OperationTimeout, cancellationToken).ConfigureAwait(false);
                 LogResult(result, "extract-masked-frame", action: null);
                 if (!result.Succeeded || !File.Exists(preview))
+                {
+                    if (!result.Succeeded && FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError) is { } compatibilityError)
+                        throw compatibilityError;
                     throw new InvalidOperationException("FFmpeg could not extract the masked preview frame.");
+                }
                 var bytes = await File.ReadAllBytesAsync(preview, cancellationToken).ConfigureAwait(false);
                 return new MemoryStream(bytes, writable: false);
             }
@@ -310,6 +314,8 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             LogResult(result, "extract-frame", action: null);
             if (!result.Succeeded || !File.Exists(temporaryFile))
             {
+                if (!result.Succeeded && FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError) is { } compatibilityError)
+                    throw compatibilityError;
                 throw new InvalidOperationException("FFmpeg could not extract the requested frame.");
             }
 

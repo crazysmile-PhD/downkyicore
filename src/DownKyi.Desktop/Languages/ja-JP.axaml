@@ -392,6 +392,10 @@
     <system:String x:Key="DelogoPlaybackFailed">動画またはタイムラインを読み込めません。現在のプレビューは引き続き使用できます。</system:String>
     <system:String x:Key="DelogoFitPreview">ウィンドウに合わせる</system:String>
     <system:String x:Key="DelogoPreviewLoading">動画のプレビューを読み込み中…</system:String>
+    <system:String x:Key="DelogoFfmpegLibvaIncompatible">FFmpeg が互換性のある libva 動画ライブラリを読み込めません。公式パッケージから libva を更新し、更新できない場合はディストリビューションをアップグレードしてからアプリを再起動してください。</system:String>
+    <system:String x:Key="DelogoFfmpegGlibcIncompatible">FFmpeg には新しいシステムの C または C++ ランタイムが必要です。Linux ディストリビューションを更新またはアップグレードしてから、アプリを再起動してください。</system:String>
+    <system:String x:Key="DelogoFfmpegMacIncompatible">FFmpeg が互換性のあるシステムライブラリを読み込めません。アプリと macOS を更新してからアプリを再起動してください。</system:String>
+    <system:String x:Key="DelogoFfmpegLibraryIncompatible">FFmpeg が必要なシステムライブラリを読み込めません。公式パッケージから必要なライブラリをインストールまたは更新し、必要に応じてシステムをアップグレードしてからアプリを再起動してください。</system:String>
     <system:String x:Key="DelogoPreviewFailed">プレビューを読み込めません。動画ファイルを確認してください。</system:String>
     <system:String x:Key="DelogoStarting">処理を準備中です。進捗は下に表示されます。</system:String>
     <system:String x:Key="DelogoProgress">処理済み {0}、速度 {1}</system:String>
