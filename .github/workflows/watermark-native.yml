@@ -117,6 +117,8 @@ jobs:
           dotnet restore ./tools/DownKyi.CentralTestRunner/DownKyi.CentralTestRunner.csproj
           dotnet build ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
       - name: Test FFmpeg watermark paths
+        id: ffmpeg_tests
+        continue-on-error: ${{ runner.os == 'Linux' }}
         shell: pwsh
         run: |
           ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName @('DownKyi.Infrastructure.Tests.FfmpegDelogoRuntimeTests', 'DownKyi.Infrastructure.Tests.FfmpegFrameTimestampTests')
@@ -158,8 +160,14 @@ jobs:
       - name: Require working published Linux FFmpeg
         if: always() && runner.os == 'Linux'
         shell: bash
+        env:
+          FFMPEG_TEST_OUTCOME: ${{ steps.ffmpeg_tests.outcome }}
         run: |
           if [ -f "$RUNNER_TEMP/watermark-release-ffmpeg-failed" ]; then
             echo '::error::The published Linux FFmpeg failed to start on this supported system.'
+            exit 1
+          fi
+          if [ "$FFMPEG_TEST_OUTCOME" != success ]; then
+            echo '::error::The Linux FFmpeg watermark tests did not pass.'
             exit 1
           fi
