@@ -23,6 +23,7 @@ public sealed class MacReleasePackageValidationTests
             Assert.Equal(0, result.ExitCode);
             Assert.Equal("1.1.3", ReadPlistValue(plist, "CFBundleShortVersionString"));
             Assert.Equal("1.1.3", ReadPlistValue(plist, "CFBundleVersion"));
+            Assert.Equal("15.0", ReadPlistValue(plist, "LSMinimumSystemVersion"));
         }
         finally
         {

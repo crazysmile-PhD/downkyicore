@@ -23,6 +23,7 @@ on:
       - 'tests/DownKyi.Desktop.Tests/DelogoLibVlcPlaybackSmokeTests.cs'
       - 'tests/DownKyi.Desktop.Tests/Delogo*.cs'
       - 'script/macos/verify-runtime-architecture.sh'
+      - 'script/macos/Info.plist'
       - 'tests/DownKyi.MacOS.Tests/MacReleasePackageValidationTests.cs'
       - '.github/workflows/watermark-native.yml'
   workflow_dispatch:
