@@ -92,6 +92,12 @@ jobs:
             sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
             dpkg-deb -x "$archive" "$RUNNER_TEMP/watermark-release"
             tools="$RUNNER_TEMP/watermark-release/opt/cn.bzdrs.downkyi/ffmpeg"
+            if ! "$tools/ffmpeg" -version; then
+              echo '::warning::The published FFmpeg cannot start; using the Ubuntu FFmpeg only for supplemental component tests.'
+              touch "$RUNNER_TEMP/watermark-release-ffmpeg-failed"
+              sudo apt-get install -y --no-install-recommends ffmpeg
+              tools=/usr/bin
+            fi
           else
             echo "$EXPECTED_SHA256  $archive" | shasum -a 256 --check
             mount="$RUNNER_TEMP/watermark-mount"
@@ -149,3 +155,11 @@ jobs:
           cp -R "$RUNNER_TEMP/watermark-publish/." "$app/Contents/MacOS/"
           cp "$(command -v ffmpeg)" "$(command -v ffprobe)" "$app/Contents/MacOS/ffmpeg/"
           bash ./script/macos/verify-runtime-architecture.sh "$app" "$RID"
+      - name: Require working published Linux FFmpeg
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/watermark-release-ffmpeg-failed" ]; then
+            echo '::error::The published Linux FFmpeg failed to start on this supported system.'
+            exit 1
+          fi
