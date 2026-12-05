@@ -12,17 +12,44 @@
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='X64'">win-x64</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='X86'">win-x86</DownKyiAssetRuntimeIdentifier>
+        <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='Arm64'">win-arm64</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='Arm64'">linux-arm64</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='X64'">linux-x64</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='X64'">osx-x64</DownKyiAssetRuntimeIdentifier>
         <DownKyiAssetRuntimeIdentifier Condition="'$(DownKyiAssetRuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)'=='Arm64'">osx-arm64</DownKyiAssetRuntimeIdentifier>
+        <VlcNativePlatform Condition="'$(DownKyiAssetRuntimeIdentifier)' == 'win-x64'">x64</VlcNativePlatform>
+        <VlcNativePlatform Condition="'$(DownKyiAssetRuntimeIdentifier)' == 'win-x86'">x86</VlcNativePlatform>
+        <VlcNativePlatform Condition="'$(DownKyiAssetRuntimeIdentifier)' == 'win-arm64'">arm64</VlcNativePlatform>
+        <VlcPackageDirectory>$(NuGetPackageRoot)videolan.libvlc.windows/$(VlcWindowsPackageVersion)/build/$(VlcNativePlatform)/</VlcPackageDirectory>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\DownKyi.Desktop\DownKyi.Desktop.csproj" />
     </ItemGroup>
+    <ItemGroup Condition="'$(VlcNativePlatform)' != ''">
+        <None Include="$(VlcPackageDirectory)libvlc.dll;$(VlcPackageDirectory)libvlccore.dll"
+              Link="libvlc/$(DownKyiAssetRuntimeIdentifier)/%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(VlcPackageDirectory)plugins/**/*"
+              Link="libvlc/$(DownKyiAssetRuntimeIdentifier)/plugins/%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(VlcPackageDirectory)hrtfs/**/*"
+              Link="libvlc/$(DownKyiAssetRuntimeIdentifier)/hrtfs/%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="$(VlcPackageDirectory)lua/**/*"
+              Link="libvlc/$(DownKyiAssetRuntimeIdentifier)/lua/%(RecursiveDir)%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
     <ItemGroup>
         <None Include="..\..\THIRD-PARTY-NOTICES.md"
               Link="THIRD-PARTY-NOTICES.md"
+              CopyToOutputDirectory="PreserveNewest"
+              CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\..\THIRD-PARTY-LICENSES\LGPL-2.1.txt"
+              Link="THIRD-PARTY-LICENSES\LGPL-2.1.txt"
+              CopyToOutputDirectory="PreserveNewest"
+              CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\..\THIRD-PARTY-LICENSES\Apache-2.0.txt"
+              Link="THIRD-PARTY-LICENSES\Apache-2.0.txt"
               CopyToOutputDirectory="PreserveNewest"
               CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\DownKyi.Core\Binary\$(DownKyiAssetRuntimeIdentifier)\ffmpeg\*"

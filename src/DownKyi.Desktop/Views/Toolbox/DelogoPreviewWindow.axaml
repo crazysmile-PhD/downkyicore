@@ -1,0 +1,123 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:DownKyi.ViewModels.Toolbox"
+        xmlns:customControl="clr-namespace:DownKyi.CustomControl"
+        x:Class="DownKyi.Views.Toolbox.DelogoPreviewWindow"
+        x:DataType="vm:DelogoViewModel"
+        Title="{DynamicResource DelogoPreviewTitle}"
+        Background="{DynamicResource SpacePaper}"
+        Width="1000" Height="720" MinWidth="420" MinHeight="360"
+        CanResize="True" WindowStartupLocation="CenterOwner">
+    <Grid Margin="16" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
+        <WrapPanel Orientation="Horizontal">
+            <RadioButton Name="AssistMode" GroupName="PreviewTools" IsChecked="True"
+                         Content="{DynamicResource DelogoToolAssist}" IsEnabled="{Binding CanTrackWatermark}" Margin="0,0,12,4" />
+            <RadioButton Name="RectangleMode" GroupName="PreviewTools"
+                         Content="{DynamicResource DelogoToolRectangle}" IsEnabled="{Binding CanUseRectangleTracking}" Margin="0,0,12,4" />
+            <RadioButton Name="MaskPaintMode" GroupName="PreviewTools"
+                         Content="{DynamicResource DelogoToolBrush}" IsEnabled="{Binding CanTrackWatermark}" Margin="0,0,12,4" />
+            <RadioButton Name="MaskEraseMode" GroupName="PreviewTools"
+                         Content="{DynamicResource DelogoToolEraser}" IsEnabled="{Binding CanTrackWatermark}" Margin="0,0,12,4" />
+            <Button Content="−" MinWidth="40" Click="ZoomOutClick" Margin="0,0,4,4" />
+            <Button Content="+" MinWidth="40" Click="ZoomInClick" Margin="0,0,4,4" />
+            <Button Content="{DynamicResource DelogoFitPreview}" Click="FitClick" Margin="0,0,4,4" />
+            <TextBlock VerticalAlignment="Center" Margin="4,0,0,4"
+                       Text="{Binding #Preview.ZoomFactor, StringFormat='{}{0:P0}'}" />
+        </WrapPanel>
+        <Border Name="PreviewDropZone" Grid.Row="1" Background="{DynamicResource BrushMediaCanvas}"
+                BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1">
+            <Grid>
+                <customControl:VideoFramePreview
+                    Name="Preview"
+                    EdgeThreshold="5"
+                    IsZoomEnabled="True"
+                    MaskSourceKey="{Binding MaskSourceKey}"
+                    IsWatermarkInteractive="{Binding CanUseRectangleTracking}"
+                    FrameRevision="{Binding FrameRevision}"
+                    Source="{Binding Source}"
+                    WatermarkBrush="{Binding SelectedColor}"
+                    WatermarkRect="{Binding WatermarkArea, Mode=TwoWay}"
+                    WatermarkThickness="2" />
+                <TextBlock
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
+                    Foreground="{DynamicResource SpaceCream}" IsHitTestVisible="False" IsVisible="{Binding !HasPreview}"
+                    Text="{DynamicResource DelogoDropHint}" TextAlignment="Center" TextWrapping="Wrap" />
+                <Border Name="PreviewDropHighlight" IsVisible="False" IsHitTestVisible="False"
+                        BorderBrush="{DynamicResource SpaceAccent}" BorderThickness="3" />
+            </Grid>
+        </Border>
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Button Name="PlayPauseButton" MinWidth="88" IsEnabled="False"
+                    Content="{DynamicResource DelogoPlay}" Click="PlayPauseClick" />
+            <Grid Grid.Column="1">
+                <Slider Name="Timeline" Minimum="0" Maximum="1"
+                        VerticalAlignment="Center" IsEnabled="False" ValueChanged="TimelineChanged"
+                        ToolTip.Tip="{DynamicResource DelogoTimelineTip}" />
+                <Canvas Name="IssueMarkers" Height="18" Margin="9,0" VerticalAlignment="Center"
+                        IsHitTestVisible="False" />
+            </Grid>
+            <TextBlock Name="TimeText" Grid.Column="2" VerticalAlignment="Center"
+                       Foreground="{DynamicResource SpaceInk}" Text="00:00.000 / 00:00" />
+        </Grid>
+        <ScrollViewer Name="DetailsScroll" Grid.Row="3" MaxHeight="245" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="5">
+            <WrapPanel Orientation="Horizontal">
+                <StackPanel Name="BrushControls" Orientation="Horizontal" IsVisible="False" Margin="0,0,12,4">
+                    <TextBlock Text="{DynamicResource DelogoMaskBrushSize}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <Slider Name="MaskSize" Minimum="1" Maximum="100" Value="12" Width="100"
+                            ValueChanged="MaskSizeChanged" IsEnabled="{Binding CanTrackWatermark}" />
+                </StackPanel>
+                <Button Content="{DynamicResource DelogoMaskClear}" Click="ClearMaskClick"
+                        IsEnabled="{Binding CanPreviewPaintedMask}" Margin="0,0,8,4" />
+                <Button Content="{DynamicResource DelogoMaskPreview}" Click="PreviewMaskClick"
+                        IsEnabled="{Binding CanPreviewPaintedMask}" Margin="0,0,8,4" />
+                <Button Name="ExportTrackedButton" Command="{Binding DelogoCommand}" IsEnabled="{Binding CanStartDelogo}"
+                        Content="{DynamicResource DelogoExport}" Margin="0,0,8,4" />
+                <Button Command="{Binding CancelDelogoCommand}" IsVisible="{Binding IsDelogoRunning}"
+                        Content="{DynamicResource Cancel}" Margin="0,0,8,4" />
+            </WrapPanel>
+            <TextBlock Name="ToolHint" Text="{DynamicResource DelogoToolHint}" TextWrapping="Wrap" Foreground="{DynamicResource SpaceMuted}" />
+            <TextBlock IsVisible="{Binding HasPaintedMask}" Text="{DynamicResource DelogoMaskShortWarning}"
+                       TextWrapping="Wrap" Foreground="{DynamicResource SpaceMuted}" />
+            <TextBlock Name="MaskStatus" TextWrapping="Wrap" Foreground="{DynamicResource SpaceInk}" />
+            <StackPanel IsVisible="{Binding !HasPaintedMask}" Spacing="6">
+            <CheckBox IsChecked="{Binding AutoTrackMoving, Mode=TwoWay}" IsEnabled="{Binding CanToggleAutoTrack}"
+                      Content="{DynamicResource DelogoAutoTrack}" />
+            <WrapPanel Orientation="Horizontal">
+                <Button IsVisible="{Binding HasWatermarkTrack}" IsEnabled="{Binding CanNavigatePreview}" Margin="0,0,8,4"
+                        Content="{DynamicResource DelogoPreviousFrame}" Click="PreviousFrameClick" />
+                <Button IsVisible="{Binding HasWatermarkTrack}" IsEnabled="{Binding CanNavigatePreview}" Margin="0,0,8,4"
+                        Content="{DynamicResource DelogoNextFrame}" Click="NextFrameClick" />
+                <Button Name="TrackWatermarkButton" Click="TrackWatermarkClick" IsEnabled="{Binding CanUseRectangleTracking}"
+                        Margin="0,0,8,4" Content="{Binding TrackButtonLabel}" />
+                <Button Command="{Binding ClearWatermarkTrackCommand}" IsVisible="{Binding HasTrackToClear}"
+                        IsEnabled="{Binding !IsDelogoRunning}" Margin="0,0,8,4" Content="{DynamicResource DelogoTrackClear}" />
+            </WrapPanel>
+            <Button Name="MarkIssueHereButton" Command="{Binding MarkIssueHereCommand}" IsEnabled="{Binding CanTrackWatermark}"
+                    IsVisible="{Binding CanMarkManualIssue}" Content="{DynamicResource DelogoMarkIssueHere}" />
+            <Button Name="ReopenAbsentButton" Command="{Binding ReopenAbsentCommand}" IsEnabled="{Binding CanTrackWatermark}"
+                    IsVisible="{Binding CanReopenAbsent}" HorizontalContentAlignment="Stretch">
+                <TextBlock Text="{DynamicResource DelogoReopenAbsent}" TextWrapping="Wrap" />
+            </Button>
+            <StackPanel IsVisible="{Binding HasUnresolvedTrack}" Spacing="6">
+                <TextBlock Text="{DynamicResource DelogoRepairHint}" Foreground="{DynamicResource SpaceInk}" TextWrapping="Wrap" />
+                <CheckBox Name="MarkGapAbsent" IsChecked="{Binding MarkGapAbsent, Mode=TwoWay}"
+                          IsEnabled="{Binding CanTrackWatermark}">
+                    <TextBlock Text="{DynamicResource DelogoMarkGapAbsent}" TextWrapping="Wrap" />
+                </CheckBox>
+                <WrapPanel Orientation="Horizontal">
+                    <Button Name="GoToIssueButton" Click="GoToTrackIssueClick" IsEnabled="{Binding !IsDelogoRunning}"
+                            Margin="0,0,8,4" Content="{DynamicResource DelogoGoToIssue}" />
+                    <Button Name="MarkAbsentButton" Command="{Binding MarkAbsentCommand}" IsEnabled="{Binding CanTrackWatermark}"
+                            Margin="0,0,8,4" Content="{Binding MarkAbsentLabel}" />
+                </WrapPanel>
+            </StackPanel>
+            </StackPanel>
+            <TextBlock Name="PlaybackStatus" Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+            <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{Binding ProgressText}" TextWrapping="Wrap" />
+            <TextBlock Name="TrackFrameStatus" Foreground="{DynamicResource SpaceMuted}"
+                       Text="{Binding PreviewTrackStatus}" TextWrapping="Wrap" />
+        </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
