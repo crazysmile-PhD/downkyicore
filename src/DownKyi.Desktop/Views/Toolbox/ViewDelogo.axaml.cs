@@ -1,14 +1,38 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 
 namespace DownKyi.Views.Toolbox;
 
 internal partial class ViewDelogo : UserControl
 {
+    private DelogoPreviewWindow? _previewWindow;
+
     public ViewDelogo()
     {
         InitializeComponent();
+        DelogoVideoDrop.Attach(NameVideoPreview, NameDropHighlight);
+    }
+
+    private void OpenPreviewClick(object? sender, RoutedEventArgs e)
+    {
+        if (_previewWindow != null)
+        {
+            _previewWindow.Activate();
+            return;
+        }
+
+        _previewWindow = new DelogoPreviewWindow { DataContext = DataContext };
+        _previewWindow.Closed += (_, _) => _previewWindow = null;
+        if (TopLevel.GetTopLevel(this) is Window owner) _previewWindow.Show(owner);
+        else _previewWindow.Show();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _previewWindow?.Close();
+        base.OnDetachedFromVisualTree(e);
     }
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {

@@ -41,6 +41,58 @@ public sealed class FfmpegCommitBoundaryTests : IDisposable
         Assert.True(File.Exists(video));
     }
 
+    [Fact]
+    public async Task DelogoDoesNotReplaceAnExistingDestination()
+    {
+        var input = CreateInput("input.mp4");
+        var output = Path.Combine(_directory, "output.mp4");
+        await File.WriteAllTextAsync(output, "existing", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var processor = new FfmpegProcessor(_settings, NullLoggerFactory.Instance, new SuccessfulOutputRunner());
+        var messages = new List<string>();
+
+        var succeeded = await processor.DelogoAsync(input, output, 1, 1, 10, 10,
+            action: messages.Add,
+            cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.False(succeeded);
+        Assert.Equal("existing", await File.ReadAllTextAsync(output, TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Empty(Directory.GetFiles(_directory, "*.partial.mp4"));
+        Assert.Contains(messages, message => message.Contains("could not be saved", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CancelBeforeOutputCommitDiscardsALateSuccessfulResult()
+    {
+        var input = CreateInput("input.mp4");
+        var output = Path.Combine(_directory, "output.mp4");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var processor = new FfmpegProcessor(_settings, NullLoggerFactory.Instance, new CancelBeforeSuccessRunner(cancellation));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processor.DelogoAsync(
+            input, output, 1, 1, 10, 10, cancellationToken: cancellation.Token)).ConfigureAwait(true);
+
+        Assert.False(File.Exists(output));
+        Assert.Empty(Directory.GetFiles(_directory, "*.partial.mp4"));
+        Assert.True(File.Exists(input));
+    }
+
+    [Fact]
+    public async Task CancelInCompletionCallbackDoesNotCommitOutput()
+    {
+        var input = CreateInput("input.mp4");
+        var output = Path.Combine(_directory, "output.mp4");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var processor = new FfmpegProcessor(_settings, NullLoggerFactory.Instance, new SuccessfulOutputRunner());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processor.DelogoAsync(
+            input, output, 1, 1, 10, 10, action: _ => cancellation.Cancel(),
+            cancellationToken: cancellation.Token)).ConfigureAwait(true);
+
+        Assert.False(File.Exists(output));
+        Assert.Empty(Directory.GetFiles(_directory, "*.partial.mp4"));
+        Assert.True(File.Exists(input));
+    }
+
     public void Dispose()
     {
         _settings.Dispose();
@@ -72,6 +124,17 @@ public sealed class FfmpegCommitBoundaryTests : IDisposable
                 StandardOutput: string.Empty,
                 StandardError: string.Empty,
                 TimedOut: false);
+        }
+    }
+
+    private sealed class CancelBeforeSuccessRunner(CancellationTokenSource cancellation) : IFfmpegProcessRunner
+    {
+        public async Task<FfmpegProcessResult> RunAsync(
+            FfmpegCommand command, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            await File.WriteAllBytesAsync(command.Arguments[^1], [1, 2, 3], cancellationToken).ConfigureAwait(false);
+            await cancellation.CancelAsync().ConfigureAwait(false);
+            return new FfmpegProcessResult(true, 0, string.Empty, string.Empty, false);
         }
     }
 }

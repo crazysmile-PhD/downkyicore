@@ -1,12 +1,19 @@
 using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace DownKyi.CustomControl;
 
-internal class VideoFramePreview : Control
+internal sealed record PaintedMask(int Width, int Height, byte[] Pixels);
+
+internal sealed class VideoFramePreview : Control, IDisposable
 {
     public static readonly DirectProperty<VideoFramePreview, IImage?> SourceProperty =
         AvaloniaProperty.RegisterDirect<VideoFramePreview, IImage?>(
@@ -19,7 +26,133 @@ internal class VideoFramePreview : Control
     public IImage? Source
     {
         get => _source;
-        set => SetAndRaise(SourceProperty, ref _source, value);
+        set
+        {
+            if (ReferenceEquals(_source, value)) return;
+            var sizeChanged = _source?.Size != value?.Size;
+            StopEdgePan();
+            StopKeyboardPan();
+            CancelAssistSelection();
+            SetAndRaise(SourceProperty, ref _source, value);
+            if (sizeChanged)
+            {
+                CancelRectangleSelection();
+                ClearPaintedMask();
+                ResetZoom();
+            }
+        }
+    }
+
+    public static readonly StyledProperty<int> FrameRevisionProperty =
+        AvaloniaProperty.Register<VideoFramePreview, int>(nameof(FrameRevision));
+
+    public int FrameRevision
+    {
+        get => GetValue(FrameRevisionProperty);
+        set => SetValue(FrameRevisionProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> IsZoomEnabledProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(IsZoomEnabled));
+
+    public bool IsZoomEnabled
+    {
+        get => GetValue(IsZoomEnabledProperty);
+        set => SetValue(IsZoomEnabledProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> IsPanModeProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(IsPanMode));
+
+    public bool IsPanMode
+    {
+        get => GetValue(IsPanModeProperty);
+        set => SetValue(IsPanModeProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> ShowWatermarkRectProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(ShowWatermarkRect), true);
+
+    public bool ShowWatermarkRect
+    {
+        get => GetValue(ShowWatermarkRectProperty);
+        set => SetValue(ShowWatermarkRectProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> AssistSelectionEnabledProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(AssistSelectionEnabled));
+
+    /// <summary>Drag a temporary image-space region for assisted watermark selection.</summary>
+    public bool AssistSelectionEnabled
+    {
+        get => GetValue(AssistSelectionEnabledProperty);
+        set => SetValue(AssistSelectionEnabledProperty, value);
+    }
+
+    public event EventHandler<Rect>? AssistSelectionCompleted;
+    private Point? _assistStart;
+    private Point? _assistEnd;
+
+    private bool _temporaryPan;
+    private readonly DispatcherTimer _edgePanTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly DispatcherTimer _keyboardPanTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private Vector _edgePanVelocity;
+    private long _edgePanEntered;
+    private Window? _edgePanWindow;
+    private int _keyboardPanDirections;
+
+    public bool SetKeyboardPanKey(Key key, bool pressed)
+    {
+        var direction = key switch { Key.W => 1, Key.A => 2, Key.S => 4, Key.D => 8, _ => 0 };
+        if (direction == 0) return false;
+        if (!pressed)
+        {
+            var wasActive = (_keyboardPanDirections & direction) != 0;
+            _keyboardPanDirections &= ~direction;
+            if (_keyboardPanDirections == 0) _keyboardPanTimer.Stop();
+            return wasActive;
+        }
+        if (!IsZoomEnabled || Source == null || ZoomFactor <= 1 || _paintingMask || _assistStart != null ||
+            _dragStartPoint != null || _panStartPoint != null) return false;
+        if ((_keyboardPanDirections & direction) != 0) return true;
+        StopEdgePan();
+        _keyboardPanDirections |= direction;
+        if (!_keyboardPanTimer.IsEnabled)
+        {
+            KeyboardPanTick(null, EventArgs.Empty);
+            _keyboardPanTimer.Start();
+        }
+        return true;
+    }
+
+    public void StopKeyboardPan()
+    {
+        _keyboardPanTimer.Stop();
+        _keyboardPanDirections = 0;
+    }
+
+    public void SetTemporaryPan(bool enabled)
+    {
+        if (_temporaryPan == enabled) return;
+        _temporaryPan = enabled;
+        if (enabled)
+        {
+            StopEdgePan();
+            FinishMaskStroke();
+            CancelAssistSelection();
+        }
+        RefreshToolCursor();
+        InvalidateVisual();
+    }
+
+    public static readonly DirectProperty<VideoFramePreview, double> ZoomFactorProperty =
+        AvaloniaProperty.RegisterDirect<VideoFramePreview, double>(nameof(ZoomFactor), o => o.ZoomFactor);
+
+    private double _zoomFactor = 1;
+    public double ZoomFactor
+    {
+        get => _zoomFactor;
+        private set => SetAndRaise(ZoomFactorProperty, ref _zoomFactor, value);
     }
 
     public static readonly DirectProperty<VideoFramePreview, double> PositionProperty =
@@ -97,9 +230,114 @@ internal class VideoFramePreview : Control
         set => SetValue(IsWatermarkInteractiveProperty, value);
     }
 
+    public static readonly StyledProperty<bool> MaskPaintingEnabledProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(MaskPaintingEnabled));
+
+    public bool MaskPaintingEnabled
+    {
+        get => GetValue(MaskPaintingEnabledProperty);
+        set => SetValue(MaskPaintingEnabledProperty, value);
+    }
+
+    public static readonly StyledProperty<bool> MaskEraseEnabledProperty =
+        AvaloniaProperty.Register<VideoFramePreview, bool>(nameof(MaskEraseEnabled));
+
+    public bool MaskEraseEnabled
+    {
+        get => GetValue(MaskEraseEnabledProperty);
+        set => SetValue(MaskEraseEnabledProperty, value);
+    }
+
+    /// <summary>Brush diameter in source image pixels, independent of preview zoom.</summary>
+    public static readonly StyledProperty<double> MaskBrushSizeProperty =
+        AvaloniaProperty.Register<VideoFramePreview, double>(nameof(MaskBrushSize), 12);
+
+    public double MaskBrushSize
+    {
+        get => GetValue(MaskBrushSizeProperty);
+        set => SetValue(MaskBrushSizeProperty, value);
+    }
+
+    public static readonly DirectProperty<VideoFramePreview, string?> MaskSourceKeyProperty =
+        AvaloniaProperty.RegisterDirect<VideoFramePreview, string?>(
+            nameof(MaskSourceKey), o => o.MaskSourceKey, (o, v) => o.MaskSourceKey = v);
+
+    private string? _maskSourceKey;
+    /// <summary>Identity of the video, not the current frame. Changing it clears the mask.</summary>
+    public string? MaskSourceKey
+    {
+        get => _maskSourceKey;
+        set
+        {
+            if (string.Equals(_maskSourceKey, value, StringComparison.Ordinal)) return;
+            SetAndRaise(MaskSourceKeyProperty, ref _maskSourceKey, value);
+            CancelRectangleSelection();
+            CancelAssistSelection();
+            ClearPaintedMask();
+        }
+    }
+
+    public event EventHandler? PaintedMaskChanged;
+    private byte[]? _paintedPixels;
+    private int _maskWidth;
+    private int _maskHeight;
+    private int _paintedCount;
+    private WriteableBitmap? _maskOverlay;
+    private bool _disposed;
+    private bool _paintingMask;
+    private Point _lastMaskPoint;
+    private Point? _brushCursorPoint;
+
+    /// <summary>Returns an independent, full-resolution binary mask, or null if empty.</summary>
+    public PaintedMask? GetPaintedMask() => _paintedPixels is not null && _paintedCount > 0
+        ? new PaintedMask(_maskWidth, _maskHeight, (byte[])_paintedPixels.Clone()) : null;
+
+    public void ClearPaintedMask()
+    {
+        var changed = _paintedCount > 0;
+        _paintingMask = false;
+        _paintedPixels = null;
+        _paintedCount = _maskWidth = _maskHeight = 0;
+        _maskOverlay?.Dispose();
+        _maskOverlay = null;
+        InvalidateVisual();
+        if (changed) PaintedMaskChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Restores a mask only for the current source dimensions; copies the supplied pixels.</summary>
+    public void SetPaintedMask(int width, int height, byte[] pixels)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(pixels);
+        if (Source is null || string.IsNullOrWhiteSpace(MaskSourceKey) || width <= 0 || height <= 0 ||
+            width != (int)Math.Round(Source.Size.Width) || height != (int)Math.Round(Source.Size.Height) ||
+            (long)width * height != pixels.Length)
+            throw new ArgumentException("The mask must match the current identified video frame.", nameof(pixels));
+
+        _paintingMask = false;
+        _paintedPixels = null;
+        _paintedCount = _maskWidth = _maskHeight = 0;
+        _maskOverlay?.Dispose();
+        _maskOverlay = null;
+        EnsureMaskStorage();
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            _paintedPixels![i] = pixels[i] == 0 ? (byte)0 : (byte)255;
+            if (_paintedPixels[i] != 0) _paintedCount++;
+        }
+        UpdateMaskOverlay(0, 0, width, height);
+        InvalidateVisual();
+        PaintedMaskChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private Rect? _transformedWatermarkRect;
+    private Rect? _pendingWatermarkRect;
     private Point? _dragStartPoint;
     private Rect? _dragStartRect;
+    private Point? _panStartPoint;
+    private Vector _panStartOffset;
+    private Vector _pan;
+    private bool _drawingSelection;
     private WatermarkHandle _activeHandle = WatermarkHandle.None;
     private const double HandleSize = 8;
 
@@ -121,30 +359,168 @@ internal class VideoFramePreview : Control
     {
         AffectsRender<VideoFramePreview>(
             SourceProperty,
+            FrameRevisionProperty,
             PositionProperty,
             WatermarkRectProperty,
             WatermarkBrushProperty,
             WatermarkThicknessProperty,
-            IsWatermarkInteractiveProperty);
+            IsWatermarkInteractiveProperty,
+            ShowWatermarkRectProperty,
+            ZoomFactorProperty);
+    }
+
+    public VideoFramePreview()
+    {
+        ClipToBounds = true;
+        _edgePanTimer.Tick += EdgePanTick;
+        _keyboardPanTimer.Tick += KeyboardPanTick;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ReleaseVisualResources();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        ReleaseVisualResources();
+        _paintedPixels = null;
+        _paintedCount = _maskWidth = _maskHeight = 0;
+        GC.SuppressFinalize(this);
+    }
+
+    private void ReleaseVisualResources()
+    {
+        StopEdgePan();
+        StopKeyboardPan();
+        if (_edgePanWindow != null) _edgePanWindow.Deactivated -= EdgePanWindowDeactivated;
+        _edgePanWindow = null;
+        FinishMaskStroke();
+        CancelRectangleSelection();
+        CancelAssistSelection();
+        _maskOverlay?.Dispose();
+        _maskOverlay = null;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if ((change.Property == IsZoomEnabledProperty && !IsZoomEnabled) ||
+            (change.Property == IsPanModeProperty && IsPanMode)) StopEdgePan();
+        if (change.Property == IsZoomEnabledProperty && !IsZoomEnabled) StopKeyboardPan();
+        if (change.Property == AssistSelectionEnabledProperty)
+        {
+            CancelAssistSelection();
+            if (AssistSelectionEnabled)
+            {
+                FinishMaskStroke();
+                CancelRectangleSelection();
+            }
+            RefreshToolCursor();
+        }
+        if (change.Property == FrameRevisionProperty) CancelAssistSelection();
+        if (change.Property == MaskPaintingEnabledProperty && !MaskPaintingEnabled)
+            FinishMaskStroke();
+        if ((change.Property == IsWatermarkInteractiveProperty && !IsWatermarkInteractive) ||
+            (change.Property == ShowWatermarkRectProperty && !ShowWatermarkRect))
+            CancelRectangleSelection();
+        if (change.Property == IsPanModeProperty || change.Property == MaskPaintingEnabledProperty)
+        {
+            if (IsPanMode) { FinishMaskStroke(); CancelAssistSelection(); }
+            if (IsPanMode || MaskPaintingEnabled) CancelRectangleSelection();
+            if (!MaskPaintingEnabled || IsPanMode) _brushCursorPoint = null;
+            RefreshToolCursor();
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        base.OnAttachedToVisualTree(e);
+        _edgePanWindow = TopLevel.GetTopLevel(this) as Window;
+        if (_edgePanWindow != null) _edgePanWindow.Deactivated += EdgePanWindowDeactivated;
+        if (_paintedPixels is null || _maskOverlay is not null) return;
+        CreateMaskOverlay();
+        UpdateMaskOverlay(0, 0, _maskWidth, _maskHeight);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
         base.OnPointerPressed(e);
-
-        if (!IsWatermarkInteractive || !WatermarkRect.HasValue || _transformedWatermarkRect == null)
-            return;
+        StopEdgePan();
+        StopKeyboardPan();
 
         var point = e.GetPosition(this);
+        var properties = e.GetCurrentPoint(this).Properties;
+        if (IsZoomEnabled && Source != null && (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed ||
+            (properties.IsLeftButtonPressed && (IsPanMode || _temporaryPan))))
+        {
+            CancelAssistSelection();
+            _brushCursorPoint = null;
+            _panStartPoint = point;
+            _panStartOffset = _pan;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (IsPanMode || _temporaryPan) return;
+
+        if (TryStartAssistSelection(e, point)) return;
+
+        if (MaskPaintingEnabled && properties.IsLeftButtonPressed && Source is not null &&
+            !string.IsNullOrWhiteSpace(MaskSourceKey) && _imageDestRect.Contains(point) && GetCurrentScale() > 0)
+        {
+            EnsureMaskStorage();
+            _lastMaskPoint = ScreenToImage(point);
+            _paintingMask = true;
+            PaintMaskSegment(_lastMaskPoint, _lastMaskPoint);
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (MaskPaintingEnabled) return;
+
+        if (!ShowWatermarkRect || !IsWatermarkInteractive || !WatermarkRect.HasValue || _transformedWatermarkRect == null)
+            return;
+
         _activeHandle = GetHandleAtPoint(point);
 
         if (_activeHandle != WatermarkHandle.None)
         {
             _dragStartPoint = point;
             _dragStartRect = _transformedWatermarkRect;
+            e.Pointer.Capture(this);
             e.Handled = true;
         }
+        else if (_imageDestRect.Contains(point))
+        {
+            _drawingSelection = true;
+            _dragStartPoint = point;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+        }
+    }
+
+    private bool TryStartAssistSelection(PointerPressedEventArgs e, Point point)
+    {
+        if (!AssistSelectionEnabled) return false;
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && Source is not null &&
+            _imageDestRect.Contains(point) && GetCurrentScale() > 0)
+        {
+            _assistStart = point;
+            _assistEnd = point;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            e.Handled = true;
+        }
+        return true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -152,27 +528,33 @@ internal class VideoFramePreview : Control
         ArgumentNullException.ThrowIfNull(e);
         base.OnPointerMoved(e);
 
-        if (!IsWatermarkInteractive || !WatermarkRect.HasValue || _transformedWatermarkRect == null)
-            return;
-
         var point = e.GetPosition(this);
+        UpdateEdgePan(e, point);
+        if (_assistStart.HasValue)
+        {
+            _assistEnd = new Point(Math.Clamp(point.X, _imageDestRect.Left, _imageDestRect.Right),
+                Math.Clamp(point.Y, _imageDestRect.Top, _imageDestRect.Bottom));
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        UpdateBrushCursor(point);
+        if (_paintingMask)
+        {
+            var next = ScreenToImage(point);
+            PaintMaskSegment(_lastMaskPoint, next);
+            _lastMaskPoint = next;
+            e.Handled = true;
+            return;
+        }
+        if (TryHandlePanOrDrawing(e, point)) return;
+        if (MaskPaintingEnabled || IsPanMode || _temporaryPan) return;
+        if (!ShowWatermarkRect || !IsWatermarkInteractive || !WatermarkRect.HasValue || _transformedWatermarkRect == null)
+            return;
 
         if (_dragStartPoint == null)
         {
-            var handle = GetHandleAtPoint(point);
-            Cursor = handle switch
-            {
-                WatermarkHandle.TopLeft => new Cursor(StandardCursorType.TopLeftCorner),
-                WatermarkHandle.TopRight => new Cursor(StandardCursorType.TopRightCorner),
-                WatermarkHandle.BottomLeft => new Cursor(StandardCursorType.BottomLeftCorner),
-                WatermarkHandle.BottomRight => new Cursor(StandardCursorType.BottomRightCorner),
-                WatermarkHandle.Top => new Cursor(StandardCursorType.TopSide),
-                WatermarkHandle.Bottom => new Cursor(StandardCursorType.BottomSide),
-                WatermarkHandle.Left => new Cursor(StandardCursorType.LeftSide),
-                WatermarkHandle.Right => new Cursor(StandardCursorType.RightSide),
-                WatermarkHandle.Center => new Cursor(StandardCursorType.SizeAll),
-                _ => Cursor.Default
-            };
+            UpdateCursor(point);
         }
         else if (_dragStartPoint.HasValue && _dragStartRect.HasValue)
         {
@@ -250,25 +632,7 @@ internal class VideoFramePreview : Control
                     break;
             }
 
-            if (newRect.Width < 10)
-            {
-                if (_activeHandle == WatermarkHandle.Left || _activeHandle == WatermarkHandle.TopLeft ||
-                    _activeHandle == WatermarkHandle.BottomLeft)
-                    newRect = new Rect(newRect.Right - 10, newRect.Y, 10, newRect.Height);
-                else
-                    newRect = new Rect(newRect.X, newRect.Y, 10, newRect.Height);
-            }
-
-            if (newRect.Height < 10)
-            {
-                if (_activeHandle == WatermarkHandle.Top || _activeHandle == WatermarkHandle.TopLeft ||
-                    _activeHandle == WatermarkHandle.TopRight)
-                    newRect = new Rect(newRect.X, newRect.Bottom - 10, newRect.Width, 10);
-                else
-                    newRect = new Rect(newRect.X, newRect.Y, newRect.Width, 10);
-            }
-
-            _transformedWatermarkRect = newRect;
+            _transformedWatermarkRect = ClampMinimumSize(newRect);
 
             var scale = GetCurrentScale();
             if (scale > 0)
@@ -279,7 +643,7 @@ internal class VideoFramePreview : Control
                     _transformedWatermarkRect.Value.Width / scale,
                     _transformedWatermarkRect.Value.Height / scale);
 
-                WatermarkRect = videoRect;
+                _pendingWatermarkRect = videoRect;
             }
 
             InvalidateVisual();
@@ -287,12 +651,304 @@ internal class VideoFramePreview : Control
         }
     }
 
+    private void UpdateBrushCursor(Point point)
+    {
+        if (!MaskPaintingEnabled || IsPanMode || _temporaryPan || _panStartPoint != null) return;
+        _brushCursorPoint = _imageDestRect.Contains(point) ? point : null;
+        InvalidateVisual();
+    }
+
+    private Rect ClampMinimumSize(Rect rectangle)
+    {
+        var minimumSize = Math.Max(1, GetCurrentScale());
+        if (rectangle.Width < minimumSize)
+        {
+            rectangle = _activeHandle is WatermarkHandle.Left or WatermarkHandle.TopLeft or WatermarkHandle.BottomLeft
+                ? new Rect(rectangle.Right - minimumSize, rectangle.Y, minimumSize, rectangle.Height)
+                : new Rect(rectangle.X, rectangle.Y, minimumSize, rectangle.Height);
+        }
+
+        if (rectangle.Height < minimumSize)
+        {
+            rectangle = _activeHandle is WatermarkHandle.Top or WatermarkHandle.TopLeft or WatermarkHandle.TopRight
+                ? new Rect(rectangle.X, rectangle.Bottom - minimumSize, rectangle.Width, minimumSize)
+                : new Rect(rectangle.X, rectangle.Y, rectangle.Width, minimumSize);
+        }
+
+        return rectangle;
+    }
+
+    private void UpdateCursor(Point point)
+    {
+        Cursor = GetHandleAtPoint(point) switch
+        {
+            WatermarkHandle.TopLeft => new Cursor(StandardCursorType.TopLeftCorner),
+            WatermarkHandle.TopRight => new Cursor(StandardCursorType.TopRightCorner),
+            WatermarkHandle.BottomLeft => new Cursor(StandardCursorType.BottomLeftCorner),
+            WatermarkHandle.BottomRight => new Cursor(StandardCursorType.BottomRightCorner),
+            WatermarkHandle.Top => new Cursor(StandardCursorType.TopSide),
+            WatermarkHandle.Bottom => new Cursor(StandardCursorType.BottomSide),
+            WatermarkHandle.Left => new Cursor(StandardCursorType.LeftSide),
+            WatermarkHandle.Right => new Cursor(StandardCursorType.RightSide),
+            WatermarkHandle.Center => new Cursor(StandardCursorType.SizeAll),
+            _ => Cursor.Default
+        };
+    }
+
+    private void RefreshToolCursor() => Cursor = IsPanMode || _temporaryPan
+        ? new Cursor(StandardCursorType.Hand)
+        : MaskPaintingEnabled || AssistSelectionEnabled ? new Cursor(StandardCursorType.Cross) : Cursor.Default;
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        StopEdgePan();
+        StopKeyboardPan();
+        if (_brushCursorPoint == null) return;
+        _brushCursorPoint = null;
+        InvalidateVisual();
+    }
+
+    private bool TryHandlePanOrDrawing(PointerEventArgs e, Point point)
+    {
+        if (_panStartPoint is { } panStart)
+        {
+            _pan = _panStartOffset + (point - panStart);
+            ClampPan();
+            InvalidateVisual();
+            e.Handled = true;
+            return true;
+        }
+
+        if (!_drawingSelection || _dragStartPoint is not { } drawingStart) return false;
+        var x = Math.Clamp(point.X, _imageDestRect.Left, _imageDestRect.Right);
+        var y = Math.Clamp(point.Y, _imageDestRect.Top, _imageDestRect.Bottom);
+        var selection = new Rect(Math.Min(drawingStart.X, x), Math.Min(drawingStart.Y, y),
+            Math.Abs(x - drawingStart.X), Math.Abs(y - drawingStart.Y));
+        var scale = GetCurrentScale();
+        if (selection.Width >= Math.Max(1, scale) && selection.Height >= Math.Max(1, scale))
+        {
+            _transformedWatermarkRect = selection;
+            _pendingWatermarkRect = new Rect((selection.X - _imageDestRect.X) / scale,
+                (selection.Y - _imageDestRect.Y) / scale, selection.Width / scale, selection.Height / scale);
+            InvalidateVisual();
+        }
+
+        e.Handled = true;
+        return true;
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        Rect? assisted = null;
+        if (e.InitialPressMouseButton == MouseButton.Left && AssistSelectionEnabled &&
+            _assistStart is { } start && _assistEnd is { } end && Source is { } source)
+        {
+            var release = e.GetPosition(this);
+            end = new Point(Math.Clamp(release.X, _imageDestRect.Left, _imageDestRect.Right),
+                Math.Clamp(release.Y, _imageDestRect.Top, _imageDestRect.Bottom));
+            var scale = GetCurrentScale();
+            if (scale > 0)
+            {
+                var x1 = Math.Clamp((Math.Min(start.X, end.X) - _imageDestRect.X) / scale, 0, source.Size.Width);
+                var y1 = Math.Clamp((Math.Min(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, source.Size.Height);
+                var x2 = Math.Clamp((Math.Max(start.X, end.X) - _imageDestRect.X) / scale, 0, source.Size.Width);
+                var y2 = Math.Clamp((Math.Max(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, source.Size.Height);
+                if (x2 - x1 >= 2 && y2 - y1 >= 2) assisted = new Rect(x1, y1, x2 - x1, y2 - y1);
+            }
+        }
+        CancelAssistSelection();
+        FinishMaskStroke();
+        FinishRectangleSelection(commit: true);
         _dragStartPoint = null;
         _dragStartRect = null;
+        _panStartPoint = null;
+        _drawingSelection = false;
         _activeHandle = WatermarkHandle.None;
+        e.Pointer.Capture(null);
+        if (assisted is { } selection) AssistSelectionCompleted?.Invoke(this, selection);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        CancelAssistSelection();
+        FinishMaskStroke();
+        FinishRectangleSelection(commit: true);
+        _drawingSelection = false;
+        _dragStartPoint = null;
+        _dragStartRect = null;
+        _panStartPoint = null;
+        _activeHandle = WatermarkHandle.None;
+    }
+
+    private void FinishMaskStroke()
+    {
+        if (!_paintingMask) return;
+        _paintingMask = false;
+        PaintedMaskChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void FinishRectangleSelection(bool commit)
+    {
+        if (_pendingWatermarkRect is not { } selection) return;
+        _pendingWatermarkRect = null;
+        if (commit && ShowWatermarkRect && IsWatermarkInteractive) WatermarkRect = selection;
+        InvalidateVisual();
+    }
+
+    private void CancelRectangleSelection()
+    {
+        FinishRectangleSelection(commit: false);
+        _dragStartPoint = null;
+        _dragStartRect = null;
+        _drawingSelection = false;
+        _activeHandle = WatermarkHandle.None;
+    }
+
+    private void CancelAssistSelection()
+    {
+        if (_assistStart == null && _assistEnd == null) return;
+        _assistStart = null;
+        _assistEnd = null;
+        InvalidateVisual();
+    }
+
+    private void EdgePanWindowDeactivated(object? sender, EventArgs e)
+    {
+        StopEdgePan();
+        StopKeyboardPan();
+    }
+
+    private void UpdateEdgePan(PointerEventArgs e, Point point)
+    {
+        var properties = e.GetCurrentPoint(this).Properties;
+        if (!IsZoomEnabled || Source == null || ZoomFactor <= 1 || IsPanMode || _temporaryPan || _keyboardPanDirections != 0 ||
+            properties.IsLeftButtonPressed || properties.IsMiddleButtonPressed || properties.IsRightButtonPressed ||
+            !new Rect(Bounds.Size).Contains(point))
+        {
+            StopEdgePan();
+            return;
+        }
+
+        var x = EdgePanComponent(point.X, Bounds.Width);
+        var y = EdgePanComponent(point.Y, Bounds.Height);
+        if (x == 0 && y == 0)
+        {
+            StopEdgePan();
+            return;
+        }
+        if (Math.Sign(x) != Math.Sign(_edgePanVelocity.X) || Math.Sign(y) != Math.Sign(_edgePanVelocity.Y))
+            _edgePanEntered = Stopwatch.GetTimestamp();
+        _edgePanVelocity = new Vector(x, y);
+        if (!_edgePanTimer.IsEnabled) _edgePanTimer.Start();
+    }
+
+    private static double EdgePanComponent(double position, double length)
+    {
+        var width = Math.Min(64, length * 0.12);
+        if (width <= 0) return 0;
+        if (position < width) return 4 * Math.Pow((width - position) / width, 2);
+        if (position > length - width) return -4 * Math.Pow((position - (length - width)) / width, 2);
+        return 0;
+    }
+
+    private void EdgePanTick(object? sender, EventArgs e)
+    {
+        if (Stopwatch.GetElapsedTime(_edgePanEntered) < TimeSpan.FromMilliseconds(250)) return;
+        if (Source == null || !IsZoomEnabled || ZoomFactor <= 1 || _edgePanVelocity == default)
+        {
+            StopEdgePan();
+            return;
+        }
+        var previous = _pan;
+        _pan += _edgePanVelocity;
+        ClampPan();
+        if (_pan == previous) StopEdgePan();
+        else
+        {
+            var delta = _pan - previous;
+            _imageDestRect = new Rect(_imageDestRect.X + delta.X, _imageDestRect.Y + delta.Y,
+                _imageDestRect.Width, _imageDestRect.Height);
+            InvalidateVisual();
+        }
+    }
+
+    private void StopEdgePan()
+    {
+        _edgePanTimer.Stop();
+        _edgePanVelocity = default;
+        _edgePanEntered = 0;
+    }
+
+    private void KeyboardPanTick(object? sender, EventArgs e)
+    {
+        if (!IsZoomEnabled || Source == null || ZoomFactor <= 1 || _keyboardPanDirections == 0 ||
+            _paintingMask || _assistStart != null || _dragStartPoint != null || _panStartPoint != null)
+        {
+            StopKeyboardPan();
+            return;
+        }
+        var x = ((_keyboardPanDirections & 2) != 0 ? 1 : 0) - ((_keyboardPanDirections & 8) != 0 ? 1 : 0);
+        var y = ((_keyboardPanDirections & 1) != 0 ? 1 : 0) - ((_keyboardPanDirections & 4) != 0 ? 1 : 0);
+        if (x == 0 && y == 0) return;
+        var speed = x != 0 && y != 0 ? 3.5355339059 : 5;
+        var previous = _pan;
+        _pan += new Vector(x * speed, y * speed);
+        ClampPan();
+        var delta = _pan - previous;
+        if (delta == default) return;
+        _imageDestRect = new Rect(_imageDestRect.X + delta.X, _imageDestRect.Y + delta.Y,
+            _imageDestRect.Width, _imageDestRect.Height);
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (!IsZoomEnabled || Source == null || e.Delta.Y == 0) return;
+        CancelAssistSelection();
+        ZoomAt(e.Delta.Y > 0 ? 1.25 : 0.8, e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    public void ChangeZoom(double multiplier) => ZoomAt(multiplier, new Point(Bounds.Width / 2, Bounds.Height / 2));
+
+    public void ResetZoom()
+    {
+        StopEdgePan();
+        StopKeyboardPan();
+        ZoomFactor = 1;
+        _pan = default;
+        InvalidateVisual();
+    }
+
+    private void ZoomAt(double multiplier, Point anchor)
+    {
+        if (Source == null) return;
+        var oldScale = GetCurrentScale();
+        var nextZoom = Math.Clamp(ZoomFactor * multiplier, 1, 24);
+        if (oldScale <= 0 || Math.Abs(nextZoom - ZoomFactor) < 0.0001) return;
+        var imagePoint = new Point((anchor.X - _imageDestRect.X) / oldScale,
+            (anchor.Y - _imageDestRect.Y) / oldScale);
+        ZoomFactor = nextZoom;
+        var nextScale = GetCurrentScale();
+        var centeredX = (Bounds.Width - Source.Size.Width * nextScale) / 2;
+        var centeredY = (Bounds.Height - Source.Size.Height * nextScale) / 2;
+        _pan = new Vector(anchor.X - imagePoint.X * nextScale - centeredX,
+            anchor.Y - imagePoint.Y * nextScale - centeredY);
+        ClampPan();
+        InvalidateVisual();
+    }
+
+    private void ClampPan()
+    {
+        if (Source == null) return;
+        var scale = GetCurrentScale();
+        var maxX = Math.Max(0, (Source.Size.Width * scale - Bounds.Width) / 2);
+        var maxY = Math.Max(0, (Source.Size.Height * scale - Bounds.Height) / 2);
+        _pan = new Vector(Math.Clamp(_pan.X, -maxX, maxX), Math.Clamp(_pan.Y, -maxY, maxY));
     }
 
     private Rect _imageDestRect;
@@ -307,19 +963,30 @@ internal class VideoFramePreview : Control
         if (Source != null)
         {
             var sourceSize = new Size(Source.Size.Width, Source.Size.Height);
-            var scale = CalculateScale(bounds.Size, sourceSize);
+            ClampPan();
+            var scale = CalculateScale(bounds.Size, sourceSize) * ZoomFactor;
             var scaledSize = sourceSize * scale;
             _imageDestRect = new Rect(
-                (bounds.Width - scaledSize.Width) / 2,
-                (bounds.Height - scaledSize.Height) / 2,
+                (bounds.Width - scaledSize.Width) / 2 + _pan.X,
+                (bounds.Height - scaledSize.Height) / 2 + _pan.Y,
                 scaledSize.Width,
                 scaledSize.Height);
 
             context.DrawImage(Source, new Rect(sourceSize), _imageDestRect);
 
-            if (WatermarkRect.HasValue)
+            if (_maskOverlay is not null && _paintedCount > 0)
+                context.DrawImage(_maskOverlay, new Rect(sourceSize), _imageDestRect);
+
+            if (_assistStart is { } start && _assistEnd is { } end)
             {
-                var watermarkRect = WatermarkRect.Value;
+                var region = new Rect(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y),
+                    Math.Abs(end.X - start.X), Math.Abs(end.Y - start.Y));
+                context.DrawRectangle(null, new Pen(Brushes.Black, 3, dashStyle: DashStyle.Dash), region);
+                context.DrawRectangle(null, new Pen(Brushes.White, 1, dashStyle: DashStyle.Dash), region);
+            }
+
+            if (ShowWatermarkRect && (_pendingWatermarkRect ?? WatermarkRect) is { } watermarkRect)
+            {
                 var scale2 = GetCurrentScale();
                 _transformedWatermarkRect = new Rect(
                     _imageDestRect.X + watermarkRect.X * scale2,
@@ -334,6 +1001,14 @@ internal class VideoFramePreview : Control
                 {
                     DrawResizeHandles(context, _transformedWatermarkRect.Value);
                 }
+            }
+
+            if (_brushCursorPoint is { } cursor && MaskPaintingEnabled && !IsPanMode && !_temporaryPan && _panStartPoint == null)
+            {
+                var diameter = (double.IsFinite(MaskBrushSize) ? Math.Clamp(MaskBrushSize, 1, 200) : 12) * scale;
+                var ring = new Rect(cursor.X - diameter / 2, cursor.Y - diameter / 2, diameter, diameter);
+                context.DrawEllipse(null, new Pen(Brushes.Black, 3), ring);
+                context.DrawEllipse(null, new Pen(Brushes.White, 1), ring);
             }
         }
     }
@@ -413,14 +1088,107 @@ internal class VideoFramePreview : Control
         return WatermarkHandle.None;
     }
 
+    private Point ScreenToImage(Point point)
+    {
+        var scale = GetCurrentScale();
+        if (scale <= 0 || _maskWidth <= 0 || _maskHeight <= 0) return default;
+        return new Point(
+            Math.Clamp((point.X - _imageDestRect.X) / scale, 0, _maskWidth - 0.001),
+            Math.Clamp((point.Y - _imageDestRect.Y) / scale, 0, _maskHeight - 0.001));
+    }
+
+    private void EnsureMaskStorage()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_paintedPixels is not null) return;
+        if (Source is null) throw new InvalidOperationException("A video frame is required.");
+        _maskWidth = checked((int)Math.Round(Source.Size.Width));
+        _maskHeight = checked((int)Math.Round(Source.Size.Height));
+        if (_maskWidth <= 0 || _maskHeight <= 0) throw new InvalidOperationException("Invalid video dimensions.");
+        _paintedPixels = new byte[checked(_maskWidth * _maskHeight)];
+        CreateMaskOverlay();
+        // A new native bitmap is not guaranteed to contain zeroed memory.
+        UpdateMaskOverlay(0, 0, _maskWidth, _maskHeight);
+    }
+
+    private void CreateMaskOverlay() =>
+        _maskOverlay = new WriteableBitmap(new PixelSize(_maskWidth, _maskHeight), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Premul);
+
+    private void PaintMaskSegment(Point start, Point end)
+    {
+        if (_paintedPixels is null) return;
+        var length = Math.Sqrt(Math.Pow(end.X - start.X, 2) + Math.Pow(end.Y - start.Y, 2));
+        var segments = Math.Max(1, (int)Math.Ceiling(length / 32));
+        for (var i = 0; i < segments; i++)
+        {
+            var first = (double)i / segments;
+            var last = (double)(i + 1) / segments;
+            PaintMaskSegmentPart(new Point(start.X + (end.X - start.X) * first, start.Y + (end.Y - start.Y) * first),
+                new Point(start.X + (end.X - start.X) * last, start.Y + (end.Y - start.Y) * last));
+        }
+        InvalidateVisual();
+    }
+
+    private void PaintMaskSegmentPart(Point start, Point end)
+    {
+        if (_paintedPixels is null) return;
+        var size = double.IsFinite(MaskBrushSize) ? Math.Clamp(MaskBrushSize, 1, 200) : 12;
+        var radius = Math.Max(0.75, size / 2);
+        var left = Math.Max(0, (int)Math.Floor(Math.Min(start.X, end.X) - radius));
+        var top = Math.Max(0, (int)Math.Floor(Math.Min(start.Y, end.Y) - radius));
+        var right = Math.Min(_maskWidth, (int)Math.Ceiling(Math.Max(start.X, end.X) + radius));
+        var bottom = Math.Min(_maskHeight, (int)Math.Ceiling(Math.Max(start.Y, end.Y) + radius));
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        var lengthSquared = dx * dx + dy * dy;
+        var value = MaskEraseEnabled ? (byte)0 : (byte)255;
+        for (var y = top; y < bottom; y++)
+            for (var x = left; x < right; x++)
+            {
+                // Measure distance to the whole stroke, not just the reported pointer samples.
+                var fraction = lengthSquared <= 0 ? 0 : Math.Clamp(
+                    ((x + 0.5 - start.X) * dx + (y + 0.5 - start.Y) * dy) / lengthSquared, 0, 1);
+                var px = start.X + fraction * dx - (x + 0.5);
+                var py = start.Y + fraction * dy - (y + 0.5);
+                if (px * px + py * py > radius * radius) continue;
+                var index = y * _maskWidth + x;
+                var previous = _paintedPixels[index];
+                if (previous == value) continue;
+                _paintedPixels[index] = value;
+                _paintedCount += value == 0 ? -1 : 1;
+            }
+        UpdateMaskOverlay(left, top, right, bottom);
+    }
+
+    private void UpdateMaskOverlay(int left, int top, int right, int bottom)
+    {
+        if (_paintedPixels is null || _maskOverlay is null || right <= left || bottom <= top) return;
+        var row = new byte[checked((right - left) * 4)];
+        using var buffer = _maskOverlay.Lock();
+        for (var y = top; y < bottom; y++)
+        {
+            for (var x = left; x < right; x++)
+            {
+                var ink = _paintedPixels[y * _maskWidth + x] != 0;
+                var offset = (x - left) * 4;
+                row[offset] = 0;
+                row[offset + 1] = 0;
+                row[offset + 2] = ink ? (byte)128 : (byte)0;
+                row[offset + 3] = ink ? (byte)128 : (byte)0;
+            }
+            Marshal.Copy(row, 0, IntPtr.Add(buffer.Address, y * buffer.RowBytes + left * 4), row.Length);
+        }
+    }
+
     private double GetCurrentScale()
     {
-        if (Source == null || !WatermarkRect.HasValue)
+        if (Source == null)
             return 0;
 
         var sourceSize = new Size(Source.Size.Width, Source.Size.Height);
         var bounds = new Size(Bounds.Width, Bounds.Height);
-        return CalculateScale(bounds, sourceSize);
+        return CalculateScale(bounds, sourceSize) * ZoomFactor;
     }
 
     private static double CalculateScale(Size bounds, Size source)

@@ -10,6 +10,13 @@
     <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" />
     <PackageReference Include="NLog" />
     <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="OpenCvSharp4" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" />
+    <PackageReference Include="OpenCvSharp4.runtime.win-arm64" />
+    <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" />
+    <PackageReference Include="OpenCvSharp4.runtime.linux-arm64" />
+    <PackageReference Include="OpenCvSharp4.runtime.osx.x64" />
+    <PackageReference Include="OpenCvSharp4.runtime.osx.arm64" />
     <PackageReference Include="SQLite3MC.PCLRaw.bundle" />
   </ItemGroup>
   <ItemGroup>

@@ -5,7 +5,7 @@ namespace DownKyi.Infrastructure.FFmpeg;
 
 internal sealed class FfmpegCommand
 {
-    public FfmpegCommand(string executable, IEnumerable<string> arguments, string operation)
+    public FfmpegCommand(string executable, IEnumerable<string> arguments, string operation, string? workingDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -14,6 +14,7 @@ internal sealed class FfmpegCommand
         Executable = executable;
         Arguments = new ReadOnlyCollection<string>(arguments.ToArray());
         Operation = operation;
+        WorkingDirectory = workingDirectory;
     }
 
     public string Executable { get; }
@@ -21,6 +22,7 @@ internal sealed class FfmpegCommand
     public IReadOnlyList<string> Arguments { get; }
 
     public string Operation { get; }
+    public string? WorkingDirectory { get; }
 }
 
 internal sealed record FfmpegProcessResult(
@@ -87,4 +89,11 @@ internal interface IFfmpegProcessRunner
         FfmpegCommand command,
         TimeSpan timeout,
         CancellationToken cancellationToken = default);
+
+    Task<FfmpegProcessResult> RunWithProgressAsync(
+        FfmpegCommand command,
+        TimeSpan timeout,
+        Action<string> progress,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(command, timeout, cancellationToken);
 }

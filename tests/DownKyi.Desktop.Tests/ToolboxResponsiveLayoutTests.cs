@@ -19,7 +19,7 @@ public sealed class ToolboxResponsiveLayoutTests
             typeof(VideoFramePreview), nameof(VideoFramePreview.EdgeThreshold));
         Assert.Same(VideoFramePreview.EdgeThresholdProperty, property);
         Assert.NotSame(VideoFramePreview.WatermarkRectProperty, property);
-        var preview = new VideoFramePreview();
+        using var preview = new VideoFramePreview();
         preview.SetValue(VideoFramePreview.EdgeThresholdProperty, 5);
         Assert.Equal(5, preview.EdgeThreshold);
         Assert.Null(preview.WatermarkRect);
