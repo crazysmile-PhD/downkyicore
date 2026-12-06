@@ -33,26 +33,7 @@ internal static class VideoPagePlaybackMapper
             logger?.LogInformationMessage(BuildCapabilitySummary(playUrl, settings));
         }
 
-        var defaultQuality = settings.Video.Quality;
-        var videoCodecs = settings.Video.VideoCodecs;
-        var defaultAudioQuality = settings.Video.AudioQuality;
-
-        var audioMatch = PlaybackQualityCatalog.SelectAudioQuality(
-            availability.Audio,
-            defaultAudioQuality);
-        var selectedAudioQuality = PlaybackQualityCatalog.GetAudioQualities()
-            .FirstOrDefault(quality => quality.Id == audioMatch.SelectedQuality)
-            ?.Name ?? string.Empty;
-        page.SetAutomaticAudioQuality(selectedAudioQuality, audioMatch);
-
-        var videoQualities = GetVideoQualityList(availability.Video, videoCodecs);
-        var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
-            videoQualities.Select(quality => quality.Quality),
-            defaultQuality);
-        page.SetAutomaticVideoQuality(
-            videoQualities.FirstOrDefault(quality =>
-                quality.Quality == videoMatch.SelectedQuality),
-            videoMatch);
+        ApplyAvailability(availability, page, settings);
 
         var playbackDuration = playUrl.Dash.Duration > 0
             ? playUrl.Dash.Duration
@@ -63,7 +44,33 @@ internal static class VideoPagePlaybackMapper
         }
     }
 
-    private static List<VideoQuality> GetVideoQualityList(
+    internal static void ApplyAvailability(
+        PlayUrlAvailability availability, VideoPage page, ApplicationSettings settings,
+        bool preserveManualSelections = false)
+    {
+        var defaultQuality = settings.Video.Quality;
+        var videoCodecs = settings.Video.VideoCodecs;
+        var defaultAudioQuality = settings.Video.AudioQuality;
+
+        var audioMatch = PlaybackQualityCatalog.SelectAudioQuality(
+            availability.Audio,
+            defaultAudioQuality);
+        var selectedAudioQuality = PlaybackQualityCatalog.GetAudioQualities()
+            .FirstOrDefault(quality => quality.Id == audioMatch.SelectedQuality)
+            ?.Name ?? string.Empty;
+        if (!preserveManualSelections || page.AudioQualityMatch != null || string.IsNullOrEmpty(page.AudioQualityFormat))
+            page.SetAutomaticAudioQuality(selectedAudioQuality, audioMatch);
+
+        var videoQualities = GetVideoQualityList(availability.Video, videoCodecs);
+        var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
+            videoQualities.Select(quality => quality.Quality),
+            defaultQuality);
+        if (!preserveManualSelections || page.VideoQualityMatch != null || page.VideoQuality == null)
+            page.SetAutomaticVideoQuality(
+                videoQualities.FirstOrDefault(quality => quality.Quality == videoMatch.SelectedQuality), videoMatch);
+    }
+
+    internal static List<VideoQuality> GetVideoQualityList(
         IEnumerable<PlayUrlVideoAvailability> availableVideo,
         int videoCodecs)
     {

@@ -84,6 +84,11 @@ public static class PlaybackQualityCatalog
             .ToArray();
     }
 
+    public static int? GetAudioPreferenceId(int audioQualityId) => AudioQualities
+        .Where(option => option.Id == audioQualityId)
+        .Select(option => (int?)(option.SettingsId ?? option.Id))
+        .FirstOrDefault();
+
     public static PlaybackQualityMatch SelectVideoQuality(
         IEnumerable<int> availableQualities,
         int requestedQuality)

@@ -110,6 +110,14 @@
     <system:String x:Key="DownloadPreparationClearFailures">失敗履歴を消去</system:String>
     <system:String x:Key="DownloadPreparationEmpty">準備中のタスクはありません</system:String>
     <system:String x:Key="DownloadPreparationTasks">ダウンロード準備</system:String>
+    <system:String x:Key="DownloadPreparationQualityHint">取得した品質に希望するものがないため、利用可能な品質を選択しました。展開して変更できます。</system:String>
+    <system:String x:Key="DownloadPreparationQualityExpand">ダウンロード品質を表示・変更</system:String>
+    <system:String x:Key="DownloadPreparationMissingContent">{0}を取得できないため、続行すると含まれません。</system:String>
+    <system:String x:Key="DownloadPreparationQualityConfirm">選択した品質でダウンロード</system:String>
+    <system:String x:Key="DownloadPreparationQualitySkip">対象の動画をスキップ</system:String>
+    <system:String x:Key="DownloadEmbeddedAudio">動画に含まれる音声を使用</system:String>
+    <system:String x:Key="DownloadQualityEmbeddedAudio">内蔵音声</system:String>
+    <system:String x:Key="DownloadQualitySeparateAudio">別の音声トラック</system:String>
     <system:String x:Key="DownloadPreparationQueued">待機中</system:String>
     <system:String x:Key="DownloadPreparationWaiting">確認待ち</system:String>
     <system:String x:Key="DownloadPreparationNeedsAttention">ダウンロード管理で確認が必要です。</system:String>

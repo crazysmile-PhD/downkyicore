@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Desktop;
+using DownKyi.Core.BiliApi.BiliUtils;
+using DownKyi.Presentation;
 
 namespace DownKyi.Services.Download;
 
@@ -15,19 +17,35 @@ internal enum DownloadContentConflictPromptMode
 
 internal sealed record DownloadContentConflictPromptItem(
     string PageName,
-    DownloadContentConflict Conflict);
+    DownloadContentConflict Conflict,
+    IReadOnlyList<VideoQuality>? VideoOptions = null,
+    IReadOnlyList<Quality>? AudioOptions = null,
+    VideoQuality? SelectedVideo = null,
+    int? SelectedAudioId = null);
+
+internal sealed record DownloadQualityChoice(
+    int ItemIndex,
+    VideoQuality? Video,
+    int? AudioId,
+    bool VideoChanged = false,
+    bool AudioChanged = false);
 
 internal sealed record DownloadContentConflictPrompt
 {
     public DownloadContentConflictPrompt(
         string pageName,
         DownloadContentConflict conflict)
+        : this(new DownloadContentConflictPromptItem(pageName, conflict))
     {
-        ArgumentNullException.ThrowIfNull(pageName);
-        ArgumentNullException.ThrowIfNull(conflict);
+    }
+
+    public DownloadContentConflictPrompt(DownloadContentConflictPromptItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(item.PageName);
+        ArgumentNullException.ThrowIfNull(item.Conflict);
         Mode = DownloadContentConflictPromptMode.SingleConflict;
-        Items = Array.AsReadOnly(
-            [new DownloadContentConflictPromptItem(pageName, conflict)]);
+        Items = Array.AsReadOnly([item]);
     }
 
     private DownloadContentConflictPrompt(

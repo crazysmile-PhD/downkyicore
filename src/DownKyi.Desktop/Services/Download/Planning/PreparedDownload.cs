@@ -156,7 +156,8 @@ internal sealed record DownloadQualitySubstitution(
 
 internal sealed record DownloadQualitySubstitutions(
     DownloadQualitySubstitution? Video,
-    DownloadQualitySubstitution? Audio)
+    DownloadQualitySubstitution? Audio,
+    bool VideoIncludesAudio = false)
 {
     public static DownloadQualitySubstitutions None { get; } = new(
         Video: null,
@@ -169,7 +170,8 @@ internal sealed record DownloadQualitySubstitutions(
         ArgumentNullException.ThrowIfNull(content);
         return new DownloadQualitySubstitutions(
             content.Video ? Video : null,
-            content.Audio ? Audio : null);
+            content.Audio && !(content.Video && VideoIncludesAudio) ? Audio : null,
+            VideoIncludesAudio);
     }
 
     public static DownloadQualitySubstitutions From(VideoPage page)
@@ -177,7 +179,8 @@ internal sealed record DownloadQualitySubstitutions(
         ArgumentNullException.ThrowIfNull(page);
         return new DownloadQualitySubstitutions(
             CreateVideoSubstitution(page.VideoQualityMatch, page.VideoQuality),
-            CreateAudioSubstitution(page.AudioQualityMatch, page.AudioQualityFormat));
+            CreateAudioSubstitution(page.AudioQualityMatch, page.AudioQualityFormat),
+            page.VideoQuality?.IsDurl == true);
     }
 
     private static DownloadQualitySubstitution? CreateVideoSubstitution(
@@ -186,7 +189,7 @@ internal sealed record DownloadQualitySubstitutions(
     {
         return (match, selected) switch
         {
-            ({ RequiresLowerQualityConfirmation: true, SelectedQuality: { } selectedQuality },
+            ({ Kind: not PlaybackQualityMatchKind.Exact, SelectedQuality: { } selectedQuality },
                 { } selectedVideo) => new DownloadQualitySubstitution(
                     match.RequestedQuality,
                     ResolveName(PlaybackQualityCatalog.GetResolutions(), match.RequestedQuality),
@@ -205,7 +208,7 @@ internal sealed record DownloadQualitySubstitutions(
     {
         return match switch
         {
-            { RequiresLowerQualityConfirmation: true, SelectedQuality: { } selectedQuality } =>
+            { Kind: not PlaybackQualityMatchKind.Exact, SelectedQuality: { } selectedQuality } =>
                 new DownloadQualitySubstitution(
                     match.RequestedQuality,
                     ResolveName(PlaybackQualityCatalog.GetAudioQualities(), match.RequestedQuality),

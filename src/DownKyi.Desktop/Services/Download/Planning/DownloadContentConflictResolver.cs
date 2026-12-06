@@ -52,7 +52,8 @@ internal sealed record DownloadContentConflict(
 
 internal sealed record DownloadContentConflictDecision(
     DownloadContentConflictAction Action,
-    bool ApplyToAll);
+    bool ApplyToAll,
+    IReadOnlyList<DownloadQualityChoice>? QualityChoices = null);
 
 internal sealed class DownloadContentConflictChoices
 {
@@ -124,6 +125,7 @@ internal sealed class DownloadContentConflictResolver
         DownloadContentSelection requestedContent,
         PreparedDownloadPage preparedPage,
         DownloadContentConflictChoices choices,
+        int preferredCodec = 7,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(requestedContent);
@@ -145,17 +147,21 @@ internal sealed class DownloadContentConflictResolver
             return DownloadPageResolution.NoAvailableContent();
         }
 
-        var action = await ResolveActionAsync(
-            pageName,
-            conflict,
+        var item = DownloadQualityChoices.CreatePrompt(pageName, conflict, preparedPage, preferredCodec);
+        var decision = await ResolveActionAsync(
+            item,
             choices,
             cancellationToken).ConfigureAwait(true);
-        return action == DownloadContentConflictAction.UseAvailableContent
-            ? DownloadPageResolution.Finalized(conflict.AvailableContent)
+        var selected = decision.Action == DownloadContentConflictAction.UseAvailableContent
+            ? decision.QualityChoices?.SingleOrDefault() : null;
+        if (selected is { ItemIndex: not 0 })
+            throw new InvalidOperationException("A single-page quality choice must refer to the displayed page.");
+        return decision.Action == DownloadContentConflictAction.UseAvailableContent
+            ? DownloadPageResolution.Finalized(conflict.AvailableContent, selected)
             : DownloadPageResolution.SkippedByUser();
     }
 
-    public async Task<DownloadContentConflictAction> ResolveQualitySubstitutionBatchAsync(
+    public async Task<DownloadContentConflictDecision> ResolveQualitySubstitutionBatchAsync(
         IReadOnlyList<DownloadContentConflictPromptItem> items,
         CancellationToken cancellationToken = default)
     {
@@ -185,38 +191,39 @@ internal sealed class DownloadContentConflictResolver
                 "A quality substitution batch decision must apply to the whole displayed batch.");
         }
 
-        return decision.Action;
+        return decision;
     }
 
-    private async Task<DownloadContentConflictAction> ResolveActionAsync(
-        string pageName,
-        DownloadContentConflict conflict,
+    private async Task<DownloadContentConflictDecision> ResolveActionAsync(
+        DownloadContentConflictPromptItem item,
         DownloadContentConflictChoices choices,
         CancellationToken cancellationToken)
     {
-        if (choices.TryGet(conflict, out var rememberedAction))
+        var conflict = item.Conflict;
+        if (!conflict.QualitySubstitutions.HasAny && choices.TryGet(conflict, out var rememberedAction))
         {
-            return rememberedAction;
+            return new DownloadContentConflictDecision(rememberedAction, false);
         }
 
         var decision = await DownloadContentConflictDialogContract.ShowAsync(
             _dialogService,
-            new DownloadContentConflictPrompt(pageName, conflict),
+            new DownloadContentConflictPrompt(item),
             cancellationToken).ConfigureAwait(true);
-        return decision.ApplyToAll switch
+        if (decision.ApplyToAll && !conflict.QualitySubstitutions.HasAny)
         {
-            true => choices.Remember(conflict, decision.Action),
-            false => decision.Action
-        };
+            choices.Remember(conflict, decision.Action);
+        }
+        return decision;
     }
 }
 
 internal sealed record DownloadPageResolution(
     DownloadContentSelection? FinalizedContent,
-    DownloadPlanningStopReason? StopReason)
+    DownloadPlanningStopReason? StopReason,
+    DownloadQualityChoice? QualityChoice = null)
 {
-    public static DownloadPageResolution Finalized(DownloadContentSelection content) =>
-        new(content, null);
+    public static DownloadPageResolution Finalized(DownloadContentSelection content, DownloadQualityChoice? qualityChoice = null) =>
+        new(content, null, qualityChoice);
 
     public static DownloadPageResolution NoAvailableContent() =>
         new(null, DownloadPlanningStopReason.NoAvailableContent);

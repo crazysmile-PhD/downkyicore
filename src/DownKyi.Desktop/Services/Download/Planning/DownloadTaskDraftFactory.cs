@@ -65,8 +65,9 @@ internal static class DownloadTaskDraftFactory
             ? videoQuality!.IsDurl ? DownloadMediaKind.Durl : DownloadMediaKind.Dash
             : content.Audio ? DownloadMediaKind.Dash : DownloadMediaKind.None;
         var selectedVideo = content.Video ? videoQuality : null;
+        var actualAudioQualityFormat = selectedVideo?.IsDurl == true ? string.Empty : audioQualityFormat;
         var audioCodec = PlaybackQualityCatalog.GetAudioQualities()
-            .FirstOrDefault(quality => quality.Name == audioQualityFormat) ?? new Quality();
+            .FirstOrDefault(quality => quality.Name == actualAudioQualityFormat) ?? new Quality();
         var downloadBase = new DownloadBase
         {
             Bvid = page.Bvid,
@@ -83,7 +84,7 @@ internal static class DownloadTaskDraftFactory
                 sectionCount,
                 page,
                 selectedVideo,
-                audioQualityFormat,
+                actualAudioQualityFormat,
                 settings,
                 collectionTitle),
             Order = page.Order,

@@ -110,6 +110,14 @@
     <system:String x:Key="DownloadPreparationClearFailures">清除失敗記錄</system:String>
     <system:String x:Key="DownloadPreparationEmpty">目前沒有準備任務</system:String>
     <system:String x:Key="DownloadPreparationTasks">準備任務</system:String>
+    <system:String x:Key="DownloadPreparationQualityHint">目前取得的品質中沒有偏好選項，已預選可用的品質；您可以展開修改。</system:String>
+    <system:String x:Key="DownloadPreparationQualityExpand">檢視及修改下載品質</system:String>
+    <system:String x:Key="DownloadPreparationMissingContent">無法取得{0}，繼續下載將不包含這些內容。</system:String>
+    <system:String x:Key="DownloadPreparationQualityConfirm">依所選品質下載</system:String>
+    <system:String x:Key="DownloadPreparationQualitySkip">略過受影響的影片</system:String>
+    <system:String x:Key="DownloadEmbeddedAudio">使用影片內嵌音訊</system:String>
+    <system:String x:Key="DownloadQualityEmbeddedAudio">內嵌音訊</system:String>
+    <system:String x:Key="DownloadQualitySeparateAudio">獨立音軌</system:String>
     <system:String x:Key="DownloadPreparationQueued">排隊中</system:String>
     <system:String x:Key="DownloadPreparationWaiting">等待處理</system:String>
     <system:String x:Key="DownloadPreparationNeedsAttention">下載準備工作需要處理，請前往下載管理。</system:String>

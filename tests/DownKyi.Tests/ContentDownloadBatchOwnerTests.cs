@@ -6,6 +6,7 @@ using DownKyi.Application.Media;
 using DownKyi.Desktop.Composition;
 using DownKyi.Domain.Downloads;
 using DownKyi.Platform;
+using DownKyi.Presentation;
 using DownKyi.Services.Download;
 using DownKyi.Services.Media;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,61 @@ namespace DownKyi.Tests;
 
 public sealed class ContentDownloadBatchOwnerTests
 {
+    [Fact]
+    public async Task InlineQualityWaitReleasesGateAndCancelStopsOnlyThatBatch()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var scope = new ContentDownloadBatchDialogScope();
+        var waiting = Signal();
+        var canceled = Signal();
+        var secondStarted = Signal();
+        var requested = DownloadContentSelection.None with { Video = true };
+        var conflict = new DownloadContentConflict(requested,
+            new DownloadMediaCapabilities(DownloadMediaOutputModes.VideoOnly), requested,
+            new DownloadQualitySubstitutions(new DownloadQualitySubstitution(127, "8K", 120, "4K"), null));
+        var recommended = new VideoQuality { Quality = 120, QualityFormat = "4K", SelectedVideoCodec = "H.264/AVC" };
+        var alternative = new VideoQuality { Quality = 80, QualityFormat = "1080P", SelectedVideoCodec = "H.264/AVC" };
+        var prompt = DownloadContentConflictPrompt.QualitySubstitutionBatch(
+            [new DownloadContentConflictPromptItem("episode", conflict, [recommended, alternative], [], recommended)]);
+        var processor = new Processor(async (request, token) =>
+        {
+            if (Id(request) == 1)
+            {
+                var pending = ShowAsync(scope, DownloadContentConflictDialogContract.CreateRequest(prompt), token);
+                waiting.TrySetResult();
+                try { await pending.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    canceled.TrySetResult();
+                    throw;
+                }
+            }
+            else secondStarted.TrySetResult();
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, scope);
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
+            await waiting.Task.WaitAsync(TestContext.Current.CancellationToken);
+            var first = Assert.Single(owner.Batches);
+            Assert.True(first.IsInlineQualityWaiting);
+            Assert.False(first.ShowResolve);
+            var item = Assert.Single(first.QualityItems);
+            Assert.Equal(120, item.SelectedVideo!.Video.Quality);
+            item.SelectedVideo = item.VideoOptions.Single(option => option.Video.Quality == 80);
+            await owner.AddAsync([Item(2)], true, TestContext.Current.CancellationToken);
+            await secondStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+            first.CancelCommand.Execute(null);
+            await canceled.Task.WaitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            await owner.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
     [Fact]
     public async Task SecondBatchCanBeSelectedAndSubmittedWhileFirstIsPreparing()
     {
@@ -340,8 +396,10 @@ public sealed class ContentDownloadBatchOwnerTests
         var conflict = new DownloadContentConflict(requested,
             new DownloadMediaCapabilities(DownloadMediaOutputModes.VideoOnly), requested,
             new DownloadQualitySubstitutions(new DownloadQualitySubstitution(120, "4K", 32, "480P"), null));
+        var recommended = new VideoQuality { Quality = 32, QualityFormat = "480P", SelectedVideoCodec = "H.264/AVC" };
+        var alternative = new VideoQuality { Quality = 16, QualityFormat = "360P", SelectedVideoCodec = "H.264/AVC" };
         var prompt = DownloadContentConflictPrompt.QualitySubstitutionBatch(
-            [new DownloadContentConflictPromptItem("episode", conflict)]);
+            [new DownloadContentConflictPromptItem("episode", conflict, [recommended, alternative], [], recommended)]);
         var processor = new Processor(async (_, token) =>
         {
             var pending = ShowAsync(scope, DownloadContentConflictDialogContract.CreateRequest(prompt), token);
@@ -354,11 +412,16 @@ public sealed class ContentDownloadBatchOwnerTests
         await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
         await waiting.Task.WaitAsync(TestContext.Current.CancellationToken);
 
+        var item = Assert.Single(Assert.Single(owner.Batches).QualityItems);
+        item.SelectedVideo = item.VideoOptions.Single(option => option.Video.Quality == 16);
         owner.UseAvailableCommand.Execute(null);
         var answer = await result.Task.WaitAsync(TestContext.Current.CancellationToken);
         var decision = Assert.IsType<DownloadContentConflictDecision>(answer!.Parameters[DownloadContentConflictDialogContract.DecisionParameter]);
         Assert.True(decision.ApplyToAll);
         Assert.Equal(DownloadContentConflictAction.UseAvailableContent, decision.Action);
+        var chosen = Assert.Single(decision.QualityChoices!);
+        Assert.Equal(16, chosen.Video!.Quality);
+        Assert.True(chosen.VideoChanged);
         await owner.StopAsync(TestContext.Current.CancellationToken);
     }
 

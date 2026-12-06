@@ -80,8 +80,64 @@
                                         <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SpaceInk}"><ToolTip.Tip><TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxWidth="500" /></ToolTip.Tip></TextBlock>
                                         <TextBlock Text="{Binding Status}" Classes="preparation-status" Classes.waiting="{Binding IsWaiting}" Classes.failed="{Binding IsFinished}" TextWrapping="Wrap" />
                                         <ProgressBar IsVisible="{Binding HasProgress}" Value="{Binding ProcessedCount}" Maximum="{Binding TotalCount}" Height="4" Theme="{StaticResource DownloadProgress}" />
+                                        <StackPanel IsVisible="{Binding IsInlineQualityWaiting}" Spacing="8">
+                                            <TextBlock Text="{DynamicResource DownloadPreparationQualityHint}" Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding SingleQualitySummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding SingleMissingContent}" Foreground="{DynamicResource DownloadWarning}" TextWrapping="Wrap" />
+                                            <Expander Header="{DynamicResource DownloadPreparationQualityExpand}" HorizontalContentAlignment="Stretch">
+                                                <ListBox x:Name="PreparationQualityItemsList" ItemsSource="{Binding QualityItems}"
+                                                         MaxHeight="300" Background="Transparent" BorderThickness="0" Padding="0"
+                                                         ItemContainerTheme="{StaticResource PreparationListItem}"
+                                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                                    <ListBox.ItemsPanel>
+                                                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                                                    </ListBox.ItemsPanel>
+                                                    <ListBox.Theme>
+                                                        <ControlTheme TargetType="ListBox">
+                                                            <Setter Property="Template">
+                                                                <ControlTemplate TargetType="ListBox">
+                                                                    <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                                                        <ScrollViewer Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                                                            <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                                                        </ScrollViewer>
+                                                                    </Border>
+                                                                </ControlTemplate>
+                                                            </Setter>
+                                                        </ControlTheme>
+                                                    </ListBox.Theme>
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate x:DataType="media:ContentDownloadQualityItem">
+                                                            <StackPanel Margin="0,10,0,0" Spacing="6">
+                                                                <TextBlock Text="{Binding PageName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding MissingContent}" Foreground="{DynamicResource DownloadWarning}" TextWrapping="Wrap" />
+                                                                <StackPanel IsVisible="{Binding HasVideoOptions}" Spacing="4">
+                                                                    <TextBlock Text="{DynamicResource DisplayVideoQuality}" />
+                                                                    <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding VideoOptions}"
+                                                                              SelectedItem="{Binding SelectedVideo, Mode=TwoWay}"
+                                                                              DisplayMemberBinding="{ReflectionBinding Name}" />
+                                                                </StackPanel>
+                                                                <StackPanel IsVisible="{Binding HasAudioOptions}" Spacing="4">
+                                                                    <TextBlock Text="{DynamicResource DisplayAudioQuality}" />
+                                                                    <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding AudioOptions}"
+                                                                              SelectedItem="{Binding SelectedAudio, Mode=TwoWay}"
+                                                                              DisplayMemberBinding="{ReflectionBinding Name}" />
+                                                                </StackPanel>
+                                                                <TextBlock IsVisible="{Binding UsesEmbeddedAudio}" Text="{DynamicResource DownloadEmbeddedAudio}" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                                </ListBox>
+                                            </Expander>
+                                            <WrapPanel>
+                                                <Button Margin="0,0,8,8" Command="{Binding ConfirmQualityCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationQualityConfirm}" />
+                                                <Button Margin="0,0,8,8" Command="{Binding SkipQualityCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationQualitySkip}" />
+                                            </WrapPanel>
+                                        </StackPanel>
                                     </StackPanel>
-                                    <Button Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding IsWaiting}" Command="{Binding ResolveCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationResolve}" />
+                                    <Button Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding ShowResolve}" Command="{Binding ResolveCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationResolve}" />
                                     <Button Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding !IsFinished}" Command="{Binding CancelCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource CancelDownloadPreparation}" />
                                     <Button Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding IsFinished}" Command="{Binding DismissCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationDismiss}" />
                                 </Grid>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -7,8 +8,10 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DownKyi.Application.Desktop;
+using DownKyi.Domain.Downloads;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Platform;
+using DownKyi.Presentation;
 using DownKyi.Services.Download;
 using DownKyi.Services.Media;
 using DownKyi.ViewModels;
@@ -21,6 +24,156 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class DownloadNavigationVisibilityTests
 {
+    [AvaloniaFact]
+    public async Task LargeQualityBatchVirtualizesAndKeepsSelectionsAcrossScrolling()
+    {
+        var application = DesktopTestResources.EnsureProductThemeResources();
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var fluent = new FluentTheme();
+        application.Styles.Insert(0, fluent);
+        var state = new DownloadListState();
+        var coordinator = new Coordinator(state);
+        using var settings = new SettingsStore(Path.Combine(Path.GetTempPath(), $"quality-large-{Guid.NewGuid():N}.json"));
+        DesktopInteractionContext? interactions = null;
+        using var navigation = new AvaloniaNavigationService(route => route switch
+        {
+            AppRoute.Downloading => new DownloadingViewModel(interactions!, state, coordinator, NullLogger<DownloadingViewModel>.Instance),
+            AppRoute.DownloadFinished => new DownloadFinishedViewModel(interactions!, state, settings, coordinator, NullLogger<DownloadFinishedViewModel>.Instance),
+            _ => throw new InvalidOperationException()
+        }, action => action());
+        interactions = new DesktopInteractionContext(new Notifications(), navigation, new Dialogs());
+        using var viewModel = new DownloadManagerViewModel(interactions, state, coordinator, NullLogger<DownloadManagerViewModel>.Instance);
+        using var gate = new SemaphoreSlim(1, 1);
+        using var cancellation = new CancellationTokenSource();
+        var batch = new ContentDownloadBatch("series", new AvaloniaUiDispatcher(), new QualityNotifications(), _ => { }, cancellation, gate);
+        var requested = DownloadContentSelection.None with { Video = true };
+        var conflict = new DownloadContentConflict(requested, new DownloadMediaCapabilities(DownloadMediaOutputModes.VideoOnly),
+            requested, new DownloadQualitySubstitutions(new DownloadQualitySubstitution(127, "8K", 120, "4K"), null));
+        var recommended = new VideoQuality { Quality = 120, QualityFormat = "4K", SelectedVideoCodec = "H.264/AVC" };
+        var alternative = new VideoQuality { Quality = 80, QualityFormat = "1080P", SelectedVideoCodec = "H.264/AVC" };
+        var prompt = DownloadContentConflictPrompt.QualitySubstitutionBatch(Enumerable.Range(1, 100)
+            .Select(index => new DownloadContentConflictPromptItem("episode " + index.ToString(CultureInfo.InvariantCulture), conflict,
+                [recommended, alternative], [], recommended)).ToArray());
+        var view = new ViewDownloadManager { DataContext = viewModel };
+        var window = new Window { Content = view, Width = 800, Height = 720 };
+        try
+        {
+            viewModel.PreparationBatches.Add(batch);
+            viewModel.ShowPreparationCommand.Execute(null);
+            window.Show();
+            await batch.EnterPreparationAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var pending = batch.WaitForUserAsync(DownloadContentConflictDialogContract.CreateRequest(prompt),
+                _ => throw new InvalidOperationException("Unexpected modal dialog"), TestContext.Current.CancellationToken);
+            Settle(window);
+            var expander = Assert.Single(view.GetVisualDescendants().OfType<Expander>());
+            expander.IsExpanded = true;
+            Settle(window);
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>(),
+                candidate => candidate.Name == "PreparationQualityItemsList");
+            Assert.Equal(100, list.ItemCount);
+            Assert.True(list.Bounds.Height <= 300);
+            Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 99);
+            var first = batch.QualityItems[0];
+            var firstContainer = Assert.IsType<ListBoxItem>(list.ContainerFromItem(first));
+            var selector = Assert.Single(firstContainer.GetVisualDescendants().OfType<ComboBox>(), combo => combo.IsEffectivelyVisible);
+            selector.SelectedIndex = 1;
+            Settle(window);
+            list.ScrollIntoView(batch.QualityItems[^1]);
+            Settle(window);
+            Assert.NotNull(list.ContainerFromItem(batch.QualityItems[^1]));
+            list.ScrollIntoView(first);
+            Settle(window);
+            var returned = Assert.IsType<ListBoxItem>(list.ContainerFromItem(first));
+            var returnedSelector = Assert.Single(returned.GetVisualDescendants().OfType<ComboBox>(), combo => combo.IsEffectivelyVisible);
+            Assert.Equal(80, first.SelectedVideo!.Video.Quality);
+            Assert.Equal(1, returnedSelector.SelectedIndex);
+            batch.ConfirmQualityCommand.Execute(null);
+            await pending.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            batch.CancelCommand.Execute(null);
+            batch.ExitPreparation();
+            batch.Release();
+            window.Close();
+            application.Styles.Remove(fluent);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MixedMissingAudioAndVideoFallbackRemainVisibleAndEditableInline()
+    {
+        var application = DesktopTestResources.EnsureProductThemeResources();
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var fluent = new FluentTheme();
+        application.Styles.Insert(0, fluent);
+        var state = new DownloadListState();
+        var coordinator = new Coordinator(state);
+        using var settings = new SettingsStore(Path.Combine(Path.GetTempPath(), $"quality-inline-{Guid.NewGuid():N}.json"));
+        DesktopInteractionContext? interactions = null;
+        using var navigation = new AvaloniaNavigationService(route => route switch
+        {
+            AppRoute.Downloading => new DownloadingViewModel(interactions!, state, coordinator, NullLogger<DownloadingViewModel>.Instance),
+            AppRoute.DownloadFinished => new DownloadFinishedViewModel(interactions!, state, settings, coordinator, NullLogger<DownloadFinishedViewModel>.Instance),
+            _ => throw new InvalidOperationException()
+        }, action => action());
+        interactions = new DesktopInteractionContext(new Notifications(), navigation, new Dialogs());
+        using var viewModel = new DownloadManagerViewModel(interactions, state, coordinator, NullLogger<DownloadManagerViewModel>.Instance);
+        using var gate = new SemaphoreSlim(1, 1);
+        using var cancellation = new CancellationTokenSource();
+        var batch = new ContentDownloadBatch("episode", new AvaloniaUiDispatcher(), new QualityNotifications(), _ => { },
+            cancellation, gate);
+        var requested = DownloadContentSelection.None with { Video = true, Audio = true };
+        var conflict = new DownloadContentConflict(requested,
+            new DownloadMediaCapabilities(DownloadMediaOutputModes.VideoOnly), requested with { Audio = false },
+            new DownloadQualitySubstitutions(new DownloadQualitySubstitution(127, "8K", 120, "4K"), null));
+        var recommended = new VideoQuality { Quality = 120, QualityFormat = "4K", SelectedVideoCodec = "H.264/AVC" };
+        var alternative = new VideoQuality { Quality = 80, QualityFormat = "1080P", SelectedVideoCodec = "H.264/AVC" };
+        var prompt = new DownloadContentConflictPrompt(new DownloadContentConflictPromptItem(
+            "episode", conflict, [recommended, alternative], [], recommended));
+        var view = new ViewDownloadManager { DataContext = viewModel };
+        var window = new Window { Content = view, Width = 800, Height = 600 };
+        Task<AppDialogResult>? pending = null;
+        try
+        {
+            viewModel.PreparationBatches.Add(batch);
+            viewModel.ShowPreparationCommand.Execute(null);
+            window.Show();
+            await batch.EnterPreparationAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            pending = batch.WaitForUserAsync(DownloadContentConflictDialogContract.CreateRequest(prompt),
+                _ => throw new InvalidOperationException("Unexpected modal dialog"), TestContext.Current.CancellationToken);
+            Settle(window);
+
+            Assert.True(batch.IsInlineQualityWaiting);
+            var expander = Assert.Single(view.GetVisualDescendants().OfType<Expander>());
+            Assert.False(expander.IsExpanded);
+            Assert.NotEmpty(batch.SingleMissingContent);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == batch.SingleMissingContent);
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                button => ReferenceEquals(button.Command, batch.ResolveCommand) && button.IsEffectivelyVisible);
+
+            expander.IsExpanded = true;
+            Settle(window);
+            var selector = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), combo => combo.IsEffectivelyVisible);
+            selector.SelectedIndex = 1;
+            Settle(window);
+            Assert.Equal(80, Assert.Single(batch.QualityItems).SelectedVideo!.Video.Quality);
+            batch.ConfirmQualityCommand.Execute(null);
+            var answer = await pending.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var decision = Assert.IsType<DownloadContentConflictDecision>(answer.Parameters[DownloadContentConflictDialogContract.DecisionParameter]);
+            Assert.Equal(80, Assert.Single(decision.QualityChoices!).Video!.Quality);
+        }
+        finally
+        {
+            batch.CancelCommand.Execute(null);
+            batch.ExitPreparation();
+            batch.Release();
+            window.Close();
+            application.Styles.Remove(fluent);
+        }
+    }
+
     [AvaloniaFact]
     public void QueueAndHistoryRemainVisibleAcrossCompletionNavigationAndResize()
     {
@@ -181,6 +334,12 @@ public sealed class DownloadNavigationVisibilityTests
         public Task RemoveDownloadedAsync(DownloadedItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<DownloadArtifactOpenResult> OpenVideoAsync(DownloadedItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<DownloadArtifactOpenResult> OpenFolderAsync(DownloadedItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class QualityNotifications : IUserNotificationService
+    {
+        public event EventHandler<UserNotificationEventArgs>? NotificationRaised { add { } remove { } }
+        public void Show(string message) { }
     }
 
     private sealed class Notifications : IUserNotificationService

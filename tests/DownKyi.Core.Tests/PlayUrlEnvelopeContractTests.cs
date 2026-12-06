@@ -318,9 +318,9 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Theory]
-    [InlineData(80)]
-    [InlineData(112)]
-    public async Task OrdinaryDiscoverySkipsApiWhenSelectedWebpageVideoIsSufficient(int webpageQuality)
+    [InlineData(80, 1)]
+    [InlineData(112, 2)]
+    public async Task OrdinaryDiscoverySupplementsNonExactWebpageQuality(int webpageQuality, int expectedRequests)
     {
         var requests = 0;
         var provider = new RecordingWbiKeyProvider(Keys);
@@ -328,10 +328,12 @@ public sealed class PlayUrlEnvelopeContractTests
             <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":VIDEO_QUALITY,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}</script>
             """.Replace("VIDEO_QUALITY", webpageQuality.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
-        var client = new StubBilibiliApiClient((_, _) =>
+        var client = new StubBilibiliApiClient((request, _) =>
         {
             requests++;
-            return Task.FromResult(webpage);
+            return Task.FromResult(request.RequestAddress.StartsWith("https://www.bilibili.com/video/", StringComparison.Ordinal)
+                ? webpage
+                : """{"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://api.invalid/video"}],"audio":[]}}}""");
         });
 
         var discovered = await client.GetVideoPlaybackDiscoveryAsync(
@@ -340,8 +342,10 @@ public sealed class PlayUrlEnvelopeContractTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Single(discovered!.Dash.Video);
-        Assert.Equal(1, requests);
-        Assert.Equal(0, provider.ValidKeyRequestCount);
+        Assert.Equal(expectedRequests, requests);
+        Assert.Equal(expectedRequests - 1, provider.ValidKeyRequestCount);
+        if (webpageQuality == 112)
+            Assert.Contains(discovered.Availability!.Video, video => video.Quality == 80);
     }
 
     [Fact]
@@ -543,6 +547,32 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
+    public async Task BangumiDiscoveryChecksApiWhenWebpageOnlyHasHigherQuality()
+    {
+        var requests = 0;
+        var client = new StubBilibiliApiClient((_, _) =>
+        {
+            requests++;
+            return Task.FromResult(requests == 1
+                ? """
+                  <script>const playurlSSRData = {"code":0,"result":{"video_info":{"dash":{"video":[{"id":64,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}};</script>
+                  """
+                : """
+                  {"code":0,"result":{"video_info":{"dash":{"video":[{"id":16,"codecid":7,"base_url":"https://api.invalid/video"}],"audio":[]}}}}
+                  """);
+        });
+
+        var discovered = await client.GetBangumiPlaybackDiscoveryAsync(
+            1, "BV1fixture", 2, 3489,
+            new PlaybackDiscoveryRequest(16, 30280, RequireVideo: true, RequireAudio: false),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, requests);
+        Assert.Equal([64, 16], discovered!.Availability!.Video.Select(video => video.Quality).ToArray());
+        Assert.Equal(PlayUrlResolutionSource.Mixed, discovered.Diagnostics?.Source);
+    }
+
+    [Fact]
     public async Task BangumiDiscoveryRetainsLowerEmbeddedPlaybackWhenApiRejectsSupplement()
     {
         var requests = 0;
@@ -613,7 +643,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task BangumiDiscoveryUsesEmbeddedPageAsPrimarySource()
+    public async Task BangumiDiscoveryUsesMatchingEmbeddedPageAsPrimarySource()
     {
         var requests = new List<BilibiliHttpRequest>();
         var client = new StubBilibiliApiClient((request, _) =>
@@ -627,7 +657,7 @@ public sealed class PlayUrlEnvelopeContractTests
             "BV1fixture",
             2,
             3489,
-            AnyVideoDiscovery,
+            AnyVideoDiscovery with { PreferredVideoQuality = 112 },
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(2, payload!.Dash.Video.Count);
@@ -647,7 +677,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task BangumiDiscoveryDoesNotCallApiWhenPageHasOrdinary1080P()
+    public async Task BangumiDiscoveryDoesNotCallApiWhenPageHasPreferred1080P()
     {
         var requests = new List<BilibiliHttpRequest>();
         var client = new StubBilibiliApiClient((request, _) =>
@@ -663,7 +693,7 @@ public sealed class PlayUrlEnvelopeContractTests
             "BV1fixture",
             2,
             3489,
-            AnyVideoDiscovery,
+            AnyVideoDiscovery with { PreferredVideoQuality = 80 },
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Single(requests);
@@ -676,7 +706,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task BangumiDiscoveryKeepsEmbeddedDurlManifestWithoutApiMerge()
+    public async Task BangumiDiscoveryKeepsMatchingEmbeddedDurlManifestWithoutApiMerge()
     {
         var requests = new List<BilibiliHttpRequest>();
         var client = new StubBilibiliApiClient((request, _) =>
@@ -692,7 +722,7 @@ public sealed class PlayUrlEnvelopeContractTests
             "BV1fixture",
             2,
             3489,
-            AnyVideoDiscovery,
+            AnyVideoDiscovery with { PreferredVideoQuality = 112 },
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Single(requests);
@@ -1469,7 +1499,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task BangumiDiscoveryUsesWebPageForLegitimate720PResponse()
+    public async Task BangumiDiscoveryUsesWebPageWhen720PPreferenceMatches()
     {
         var requests = new List<BilibiliHttpRequest>();
         var client = new StubBilibiliApiClient((request, _) =>
@@ -1486,7 +1516,7 @@ public sealed class PlayUrlEnvelopeContractTests
             "BV1fixture",
             2,
             3489,
-            AnyVideoDiscovery,
+            AnyVideoDiscovery with { PreferredVideoQuality = 64 },
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(64, Assert.Single(payload?.Dash.Video ?? []).Id);

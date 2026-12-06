@@ -330,6 +330,10 @@ internal sealed class DownloadPreparationService
                 settings,
                 _logger);
         }
+        else
+        {
+            VideoPagePlaybackMapper.ApplyAvailability(currentAvailability, page, settings, preserveManualSelections: true);
+        }
     }
 
     private static PlaybackDiscoveryRequest CreateDiscoveryRequest(

@@ -110,6 +110,14 @@
     <system:String x:Key="DownloadPreparationClearFailures">Clear failed records</system:String>
     <system:String x:Key="DownloadPreparationEmpty">No preparation tasks</system:String>
     <system:String x:Key="DownloadPreparationTasks">Preparing downloads</system:String>
+    <system:String x:Key="DownloadPreparationQualityHint">Your preferred quality was not among those retrieved. An available quality is selected; expand to change it.</system:String>
+    <system:String x:Key="DownloadPreparationQualityExpand">View or change download quality</system:String>
+    <system:String x:Key="DownloadPreparationMissingContent">{0} is unavailable and will not be included if you continue.</system:String>
+    <system:String x:Key="DownloadPreparationQualityConfirm">Download at selected qualities</system:String>
+    <system:String x:Key="DownloadPreparationQualitySkip">Skip affected videos</system:String>
+    <system:String x:Key="DownloadEmbeddedAudio">Use audio embedded in the video</system:String>
+    <system:String x:Key="DownloadQualityEmbeddedAudio">embedded audio</system:String>
+    <system:String x:Key="DownloadQualitySeparateAudio">separate audio track</system:String>
     <system:String x:Key="DownloadPreparationQueued">Queued</system:String>
     <system:String x:Key="DownloadPreparationWaiting">Needs attention</system:String>
     <system:String x:Key="DownloadPreparationNeedsAttention">A download batch needs attention in Download Manager.</system:String>

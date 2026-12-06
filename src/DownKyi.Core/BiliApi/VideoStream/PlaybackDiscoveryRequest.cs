@@ -16,7 +16,7 @@ public sealed record PlaybackDiscoveryRequest(
         var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
             availability.Video.Select(video => video.Quality),
             PreferredVideoQuality);
-        if (RequireVideo && !videoMatch.SatisfiesWithoutConfirmation)
+        if (RequireVideo && videoMatch.Kind != PlaybackQualityMatchKind.Exact)
         {
             return true;
         }
@@ -29,7 +29,7 @@ public sealed record PlaybackDiscoveryRequest(
         var audioMatch = PlaybackQualityCatalog.SelectAudioQuality(
             availability.Audio,
             PreferredAudioQuality);
-        if (audioMatch.SatisfiesWithoutConfirmation)
+        if (audioMatch.Kind == PlaybackQualityMatchKind.Exact)
         {
             return false;
         }
@@ -39,6 +39,6 @@ public sealed record PlaybackDiscoveryRequest(
                 .Where(video => video.StreamKind == PlayUrlStreamKind.Durl)
                 .Select(video => video.Quality),
             PreferredVideoQuality);
-        return !RequireVideo || !combinedStreamMatch.SatisfiesWithoutConfirmation;
+        return !RequireVideo || combinedStreamMatch.Kind != PlaybackQualityMatchKind.Exact;
     }
 }

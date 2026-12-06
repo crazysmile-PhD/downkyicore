@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using DownKyi.Application.Settings;
+using DownKyi.Core.BiliApi.BiliUtils;
 using DownKyi.Domain.Downloads;
 
 namespace DownKyi.Services.Download;
@@ -18,11 +20,13 @@ internal enum DownloadPlanningStopReason
 internal sealed class DownloadActionPlanner
 {
     private readonly DownloadContentConflictResolver _conflictResolver;
+    private readonly ISettingsStore? _settingsStore;
 
-    public DownloadActionPlanner(DownloadContentConflictResolver conflictResolver)
+    public DownloadActionPlanner(DownloadContentConflictResolver conflictResolver, ISettingsStore? settingsStore = null)
     {
         _conflictResolver = conflictResolver
             ?? throw new ArgumentNullException(nameof(conflictResolver));
+        _settingsStore = settingsStore;
     }
 
     public async Task<FinalizedDownload> PlanAsync(
@@ -77,16 +81,31 @@ internal sealed class DownloadActionPlanner
         var qualityItems = CollectQualitySubstitutionItems(
             actionableContent,
             preparedDownloadSnapshot,
-            isAll);
+            isAll,
+            _settingsStore?.Current.Video.VideoCodecs ?? 7);
         DownloadContentConflictAction? qualityAction = null;
+        var selectedQualities = new Dictionary<PreparedDownloadPage, (DownloadContentConflictPromptItem Item, DownloadQualityChoice Choice)>(ReferenceEqualityComparer.Instance);
         if (qualityItems.Count > 0)
         {
-            qualityAction = await _conflictResolver
-                .ResolveQualitySubstitutionBatchAsync(qualityItems, cancellationToken)
+            var decision = await _conflictResolver
+                .ResolveQualitySubstitutionBatchAsync(qualityItems.Select(entry => entry.Item).ToArray(), cancellationToken)
                 .ConfigureAwait(true);
+            qualityAction = decision.Action;
+            if (decision.Action == DownloadContentConflictAction.UseAvailableContent && decision.QualityChoices != null)
+            {
+                foreach (var choice in decision.QualityChoices)
+                {
+                    if (choice.ItemIndex < 0 || choice.ItemIndex >= qualityItems.Count)
+                        throw new InvalidOperationException("A quality choice referenced an unknown page.");
+                    var entry = qualityItems[choice.ItemIndex];
+                    if (!selectedQualities.TryAdd(entry.Page, (entry.Item, choice)))
+                        throw new InvalidOperationException("A quality choice was supplied more than once for a page.");
+                }
+            }
         }
 
         var results = new List<FinalizedDownload>(preparedDownloadSnapshot.Length);
+        var acceptedChoices = new List<DownloadQualityChoice>();
         foreach (var preparedDownload in preparedDownloadSnapshot)
         {
             results.Add(await PlanPreparedDownloadAsync(
@@ -96,7 +115,25 @@ internal sealed class DownloadActionPlanner
                 isAll,
                 choices,
                 qualityAction,
+                selectedQualities,
+                acceptedChoices,
                 cancellationToken).ConfigureAwait(true));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var lastVideo = acceptedChoices.LastOrDefault(choice => choice.VideoChanged && choice.Video != null)?.Video?.Quality;
+        var lastAudio = acceptedChoices.LastOrDefault(choice => choice.AudioChanged && choice.AudioId != null)?.AudioId;
+        var audioPreference = lastAudio is { } audioId ? PlaybackQualityCatalog.GetAudioPreferenceId(audioId) : null;
+        if (_settingsStore != null && (lastVideo != null || audioPreference != null))
+        {
+            _settingsStore.Update(settings => settings with
+            {
+                Video = settings.Video with
+                {
+                    Quality = lastVideo ?? settings.Video.Quality,
+                    AudioQuality = audioPreference ?? settings.Video.AudioQuality
+                }
+            });
         }
 
         return results;
@@ -109,6 +146,8 @@ internal sealed class DownloadActionPlanner
         bool isAll,
         DownloadContentConflictChoices choices,
         DownloadContentConflictAction? qualityAction,
+        Dictionary<PreparedDownloadPage, (DownloadContentConflictPromptItem Item, DownloadQualityChoice Choice)> selectedQualities,
+        List<DownloadQualityChoice> acceptedChoices,
         CancellationToken cancellationToken)
     {
         var candidateCount = 0;
@@ -160,18 +199,36 @@ internal sealed class DownloadActionPlanner
                         actionableContent,
                         preparedPage,
                         choices,
+                        _settingsStore?.Current.Video.VideoCodecs ?? 7,
                         cancellationToken)
                     .ConfigureAwait(true);
                 }
 
                 if (resolution.FinalizedContent is { } finalizedContent)
                 {
+                    var effectivePage = preparedPage;
+                    if (selectedQualities.TryGetValue(preparedPage, out var selected))
+                    {
+                        effectivePage = DownloadQualityChoices.Apply(preparedPage, selected.Item, selected.Choice);
+                        if (!effectivePage.AvailableMedia.Supports(finalizedContent))
+                            throw new InvalidOperationException("The selected quality cannot provide the requested media.");
+                        acceptedChoices.Add(ForFinalizedContent(selected.Choice, effectivePage, finalizedContent));
+                    }
+                    else if (resolution.QualityChoice is { } individualChoice && conflict != null)
+                    {
+                        var item = DownloadQualityChoices.CreatePrompt(page.Name, conflict, preparedPage,
+                            _settingsStore?.Current.Video.VideoCodecs ?? 7);
+                        effectivePage = DownloadQualityChoices.Apply(preparedPage, item, individualChoice);
+                        if (!effectivePage.AvailableMedia.Supports(finalizedContent))
+                            throw new InvalidOperationException("The selected quality cannot provide the requested media.");
+                        acceptedChoices.Add(ForFinalizedContent(individualChoice, effectivePage, finalizedContent));
+                    }
                     pages.Add(new FinalizedDownloadPage(
                         page,
                         preparedPage.Video,
-                        preparedPage.VideoQuality,
-                        preparedPage.AudioQualityFormat,
-                        preparedPage.AvailableMedia,
+                        effectivePage.VideoQuality,
+                        effectivePage.AudioQualityFormat,
+                        effectivePage.AvailableMedia,
                         requestedContent,
                         finalizedContent));
                 }
@@ -211,12 +268,13 @@ internal sealed class DownloadActionPlanner
             preparedDownload.CollectionTitle);
     }
 
-    private static List<DownloadContentConflictPromptItem> CollectQualitySubstitutionItems(
+    private static List<QualityPromptEntry> CollectQualitySubstitutionItems(
         DownloadContentSelection actionableContent,
         IReadOnlyList<PreparedDownload> preparedDownloads,
-        bool isAll)
+        bool isAll,
+        int preferredCodec)
     {
-        var items = new List<DownloadContentConflictPromptItem>();
+        var items = new List<QualityPromptEntry>();
         foreach (var preparedDownload in preparedDownloads)
         {
             foreach (var preparedPage in preparedDownload.Sections.SelectMany(section => section.Pages))
@@ -236,14 +294,23 @@ internal sealed class DownloadActionPlanner
                     continue;
                 }
 
-                items.Add(new DownloadContentConflictPromptItem(
-                    CreatePageDisplayName(preparedPage.Video.Title, page.Name),
-                    conflict));
+                items.Add(new QualityPromptEntry(preparedPage, DownloadQualityChoices.CreatePrompt(
+                    CreatePageDisplayName(preparedPage.Video.Title, page.Name), conflict, preparedPage, preferredCodec)));
             }
         }
 
         return items;
     }
+
+    private sealed record QualityPromptEntry(PreparedDownloadPage Page, DownloadContentConflictPromptItem Item);
+
+    private static DownloadQualityChoice ForFinalizedContent(
+        DownloadQualityChoice choice, PreparedDownloadPage page, DownloadContentSelection content) => choice with
+        {
+            VideoChanged = choice.VideoChanged && content.Video && choice.Video != null,
+            AudioChanged = choice.AudioChanged && content.Audio && choice.AudioId != null
+            && !(content.Video && page.VideoQuality?.IsDurl == true)
+        };
 
     private static string CreatePageDisplayName(string videoTitle, string pageName)
     {
