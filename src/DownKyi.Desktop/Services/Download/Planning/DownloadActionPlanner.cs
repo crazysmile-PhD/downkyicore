@@ -13,7 +13,7 @@ internal enum DownloadPlanningStopReason
     NoPagesSelected,
     NoAvailableContent,
     SkippedByUser,
-    ReturnToSettings
+    CancelBatch
 }
 
 internal sealed class DownloadActionPlanner
@@ -54,7 +54,7 @@ internal sealed class DownloadActionPlanner
         ArgumentNullException.ThrowIfNull(preparedDownloads);
         ArgumentNullException.ThrowIfNull(choices);
         cancellationToken.ThrowIfCancellationRequested();
-        var preparedDownloadSnapshot = preparedDownloads.ToArray();
+        IReadOnlyList<PreparedDownload> preparedDownloadSnapshot = preparedDownloads.ToArray();
 
         var actionableContent = requestedContent.SubtitleTrackSelection ==
                                 DownloadSubtitleTrackSelection.NoTracksSelected
@@ -82,17 +82,20 @@ internal sealed class DownloadActionPlanner
         DownloadContentConflictAction? qualityAction = null;
         if (qualityItems.Count > 0)
         {
-            qualityAction = await _conflictResolver
-                .ResolveQualitySubstitutionBatchAsync(qualityItems, cancellationToken)
+            var qualityDecision = await _conflictResolver
+                .ResolveQualitySubstitutionBatchAsync(qualityItems, preparedDownloadSnapshot, isAll, actionableContent, cancellationToken)
                 .ConfigureAwait(true);
+            qualityAction = qualityDecision.Action;
+            if (qualityDecision.QualityPreview is { } preview)
+                preparedDownloadSnapshot = preview.PreparedDownloads;
         }
 
-        if (qualityAction == DownloadContentConflictAction.ReturnToSettings)
+        if (qualityAction == DownloadContentConflictAction.CancelBatch)
         {
             return CancelPlans(preparedDownloadSnapshot);
         }
 
-        var results = new List<FinalizedDownload>(preparedDownloadSnapshot.Length);
+        var results = new List<FinalizedDownload>(preparedDownloadSnapshot.Count);
         foreach (var preparedDownload in preparedDownloadSnapshot)
         {
             var result = await PlanPreparedDownloadAsync(
@@ -103,7 +106,7 @@ internal sealed class DownloadActionPlanner
                 choices,
                 qualityAction,
                 cancellationToken).ConfigureAwait(true);
-            if (result.StopReason == DownloadPlanningStopReason.ReturnToSettings)
+            if (result.StopReason == DownloadPlanningStopReason.CancelBatch)
             {
                 return CancelPlans(preparedDownloadSnapshot);
             }
@@ -153,6 +156,11 @@ internal sealed class DownloadActionPlanner
                 {
                     resolution = DownloadPageResolution.NoAvailableContent();
                 }
+                else if (conflict.QualitySubstitutions.HasAny &&
+                         qualityAction == DownloadContentConflictAction.SkipPage)
+                {
+                    resolution = DownloadPageResolution.SkippedByUser();
+                }
                 else if (conflict.IsQualitySubstitutionOnly)
                 {
                     resolution = qualityAction switch
@@ -170,7 +178,9 @@ internal sealed class DownloadActionPlanner
                     resolution = await _conflictResolver.ResolveAsync(
                         page.Name,
                         actionableContent,
-                        preparedPage,
+                        qualityAction == DownloadContentConflictAction.UseAvailableContent
+                            ? preparedPage with { QualitySubstitutions = DownloadQualitySubstitutions.None }
+                            : preparedPage,
                         choices,
                         cancellationToken)
                     .ConfigureAwait(true);
@@ -197,8 +207,8 @@ internal sealed class DownloadActionPlanner
                         case DownloadPlanningStopReason.SkippedByUser:
                             skippedCount++;
                             break;
-                        case DownloadPlanningStopReason.ReturnToSettings:
-                            return EmptyPlan(preparedDownload, DownloadPlanningStopReason.ReturnToSettings, 0, 0);
+                        case DownloadPlanningStopReason.CancelBatch:
+                            return EmptyPlan(preparedDownload, DownloadPlanningStopReason.CancelBatch, 0, 0);
                         default:
                             throw new InvalidOperationException(
                                 "A page resolution must contain finalized content or a stop reason.");
@@ -245,7 +255,7 @@ internal sealed class DownloadActionPlanner
                     actionableContent,
                     preparedPage.AvailableMedia,
                     preparedPage.QualitySubstitutions);
-                if (conflict is not { IsQualitySubstitutionOnly: true, HasAvailableContent: true })
+                if (conflict is not { HasAvailableContent: true, QualitySubstitutions.HasAny: true })
                 {
                     continue;
                 }
@@ -293,5 +303,5 @@ internal sealed class DownloadActionPlanner
     private static FinalizedDownload[] CancelPlans(
         IReadOnlyList<PreparedDownload> preparedDownloads) =>
         preparedDownloads.Select(preparedDownload =>
-            EmptyPlan(preparedDownload, DownloadPlanningStopReason.ReturnToSettings, 0, 0)).ToArray();
+            EmptyPlan(preparedDownload, DownloadPlanningStopReason.CancelBatch, 0, 0)).ToArray();
 }

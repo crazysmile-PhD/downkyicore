@@ -159,6 +159,7 @@ internal class CheeseInfoService : IInfoService
             page.Bvid,
             page.Cid,
             page.EpisodeId,
+            quality: request.RequireExactMatch ? request.PreferredVideoQuality : 125,
             cancellationToken: cancellationToken);
     }
 

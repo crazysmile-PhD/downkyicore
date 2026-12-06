@@ -465,7 +465,18 @@
     <system:String x:Key="SkipCurrentVersion">Skip this version</system:String>
     <system:String x:Key="NewVersionTitle">Update available</system:String>
     <system:String x:Key="Cancel">Cancel</system:String>
-    <system:String x:Key="CancelDownloadAndReturn">Cancel this download and go back</system:String>
+    <system:String x:Key="CancelDownload">Cancel download</system:String>
+    <system:String x:Key="ActualDownloadQuality">Available quality</system:String>
+    <system:String x:Key="DownloadQualityPreviewItems">View all {0} videos</system:String>
+    <system:String x:Key="SkipMismatchedQuality">Skip videos below preferred quality</system:String>
+    <system:String x:Key="ActualVideoQuality">Video: {0}</system:String>
+    <system:String x:Key="ActualAudioQuality">Audio: {0}</system:String>
+    <system:String x:Key="DownloadQualityPreviewGroup">{0} ({1} videos)</system:String>
+    <system:String x:Key="DownloadQualitySessionHint">These changes apply only to this download and do not change global settings.</system:String>
+    <system:String x:Key="DownloadQualitySessionMessage">Some videos cannot use your original preferred quality. Choose a quality for this download; currently available qualities are shown below.</system:String>
+    <system:String x:Key="DownloadQualityPreviewLoading">Checking available download quality…</system:String>
+    <system:String x:Key="DownloadQualityPreviewError">Could not check download quality. Please try again.</system:String>
+    <system:String x:Key="DownloadQualityPreviewRetry">Try again</system:String>
     <system:String x:Key="ConfirmReboot">This change requires a restart. Restart now?</system:String>
     <system:String x:Key="ConfirmDelete">Are you sure you want to delete it?</system:String>
     <system:String x:Key="SelectDirectory">Please select a folder</system:String>
@@ -554,7 +565,7 @@
     <system:String x:Key="DownloadQualityBatchGroup">{0} ({1} videos)</system:String>
     <system:String x:Key="DownloadQualityBatchAffectedItems">View {0} affected videos</system:String>
     <system:String x:Key="DownloadQualityBatchSettingsHint">If this notice appears often, change preferred video and audio quality in Settings → Video.</system:String>
-    <system:String x:Key="UseAvailableQualityBatch">Download at listed quality ({0} videos)</system:String>
+    <system:String x:Key="UseAvailableQualityBatch">Confirm download</system:String>
     <system:String x:Key="SkipQualityBatch">Skip these {0} videos</system:String>
 
 

@@ -228,7 +228,7 @@ public sealed class VideoDetailDownloadCoordinatorTests
             Task.FromResult(new DownKyi.Application.Desktop.AppDialogResult(
                 DownKyi.Application.Desktop.AppDialogOutcome.Accepted,
                 DownloadContentConflictDialogContract.Encode(new DownloadContentConflictDecision(
-                    DownloadContentConflictAction.ReturnToSettings, ApplyToAll: false))));
+                    DownloadContentConflictAction.CancelBatch, ApplyToAll: false))));
     }
 
     private sealed class ImmediateBatchSubmitter : IDownloadBatchSubmitter

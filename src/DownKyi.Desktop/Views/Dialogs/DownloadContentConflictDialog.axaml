@@ -2,6 +2,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vmd="clr-namespace:DownKyi.ViewModels.Dialogs"
+    xmlns:quality="clr-namespace:DownKyi.Core.BiliApi.BiliUtils;assembly=DownKyi.Core"
     x:Class="DownKyi.Views.Dialogs.DownloadContentConflictDialog"
     x:DataType="vmd:DownloadContentConflictDialogViewModel"
     Classes="studio-page studio-dialog">
@@ -10,23 +11,11 @@
     </UserControl.Styles>
     <Border Background="{DynamicResource SpacePaper}" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1">
         <Grid RowDefinitions="40,*,Auto">
-            <Grid Classes="dialog-titlebar" ColumnDefinitions="40,*" WindowDecorationProperties.ElementRole="TitleBar">
-                <Button
-                    x:Name="BackButton"
-                    Command="{Binding BackCommand}"
-                    WindowDecorationProperties.ElementRole="User"
-                    Classes="studio-back"
-                    Theme="{StaticResource PersonalNavigationButton}"
-                    Padding="8"
-                    AutomationProperties.Name="{DynamicResource CancelDownloadAndReturn}"
-                    ToolTip.Tip="{DynamicResource CancelDownloadAndReturn}">
-                    <Path Width="24" Height="24" Theme="{StaticResource NavigationIcon.ArrowBack}" Fill="{DynamicResource SpaceInk}" />
-                </Button>
+            <Grid Classes="dialog-titlebar" WindowDecorationProperties.ElementRole="TitleBar">
                 <TextBlock
-                    Grid.Column="1"
                     Text="DownKyi"
                     FontSize="12"
-                    Margin="8,0"
+                    Margin="24,0"
                     VerticalAlignment="Center"
                     Foreground="{DynamicResource SpaceMuted}" />
             </Grid>
@@ -42,9 +31,38 @@
                         FontSize="14"
                         Text="{Binding Message}"
                         TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" IsVisible="{Binding HasQualityPreview}">
+                        <StackPanel Spacing="6" IsVisible="{Binding ShowVideoQuality}">
+                            <TextBlock Text="{DynamicResource FirstVideoQuality}" />
+                            <ComboBox x:Name="VideoQualitySelector"
+                                      HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding VideoQualityOptions}"
+                                      SelectedItem="{Binding SelectedVideoQuality, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="quality:Quality"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6" IsVisible="{Binding ShowAudioQuality}">
+                            <TextBlock Text="{DynamicResource FirstAudioQuality}" />
+                            <ComboBox x:Name="AudioQualitySelector"
+                                      HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding AudioQualityOptions}"
+                                      SelectedItem="{Binding SelectedAudioQuality, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="quality:Quality"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="{DynamicResource DownloadQualityPreviewLoading}" IsVisible="{Binding IsPreviewLoading}" TextWrapping="Wrap" />
+                    <StackPanel IsVisible="{Binding HasPreviewError}" Spacing="8">
+                        <TextBlock Text="{DynamicResource DownloadQualityPreviewError}" TextWrapping="Wrap" />
+                        <Button Content="{DynamicResource DownloadQualityPreviewRetry}" Command="{Binding RefreshPreviewCommand}" HorizontalAlignment="Left" />
+                    </StackPanel>
                     <TextBlock
                         Foreground="{DynamicResource SpaceInk}"
-                        IsVisible="{Binding HasSingleQualitySubstitution}"
+                        IsVisible="{Binding ShowLegacySubstitution}"
                         Text="{Binding QualitySubstitution}"
                         TextWrapping="Wrap" />
                     <Border
@@ -53,12 +71,15 @@
                         BorderBrush="{DynamicResource SpaceRule}"
                         BorderThickness="0,1,0,0"
                         CornerRadius="0"
-                        IsVisible="{Binding IsQualitySubstitutionBatch}">
+                        IsVisible="{Binding ShowQualityDetails}">
                         <ScrollViewer
                             x:Name="QualitySubstitutionGroupsScrollViewer"
                             MaxHeight="160"
+                            IsVisible="{Binding ShowQualityResults}"
                             HorizontalScrollBarVisibility="Disabled"
                             VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="8">
+                            <TextBlock Text="{DynamicResource ActualDownloadQuality}" FontWeight="SemiBold" IsVisible="{Binding HasQualityPreview}" />
                             <ItemsControl x:Name="QualitySubstitutionGroupsList" ItemsSource="{Binding QualitySubstitutionGroups}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -71,6 +92,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
                         </ScrollViewer>
                     </Border>
                     <Expander
@@ -78,7 +100,7 @@
                         Header="{Binding AffectedItemsHeader}"
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Stretch"
-                        IsVisible="{Binding IsQualitySubstitutionBatch}">
+                        IsVisible="{Binding ShowQualityDetails}">
                         <Border
                             Margin="0,8,0,0"
                             BorderBrush="{DynamicResource SpaceRule}"
@@ -111,7 +133,7 @@
                     <TextBlock
                         Foreground="{DynamicResource SpaceMuted}"
                         FontSize="12"
-                        IsVisible="{Binding IsQualitySubstitutionBatch}"
+                        IsVisible="{Binding HasQualitySubstitution}"
                         Text="{Binding SettingsHint}"
                         TextWrapping="Wrap" />
                     <CheckBox
@@ -122,29 +144,39 @@
                     <TextBlock
                         MaxWidth="560"
                         Foreground="{DynamicResource SpaceInk}"
-                        IsVisible="{Binding HasSingleQualitySubstitution}"
+                        IsVisible="{Binding ShowLegacySubstitution}"
                         Text="{DynamicResource ApplyToAllQualitySubstitutionExplanation}"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
             <Border Name="DialogFooter" Classes="dialog-footer" Grid.Row="2">
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                     <Button
-                        x:Name="UseAvailableContentButton"
+                        x:Name="CancelDownloadButton"
                         Grid.Column="0"
-                        Command="{Binding UseAvailableContentCommand}"
+                        Command="{Binding CancelDownloadCommand}"
                         MinHeight="40"
-                        Classes="studio-primary"
                         HorizontalContentAlignment="Center">
-                        <TextBlock Text="{Binding UseAvailableContent}" TextAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{DynamicResource CancelDownload}" TextAlignment="Center" TextWrapping="Wrap" />
                     </Button>
                     <Button
                         x:Name="SkipDownloadPageButton"
                         Grid.Column="1"
                         Command="{Binding SkipPageCommand}"
+                        IsEnabled="{Binding CanConfirm}"
                         MinHeight="40"
                         HorizontalContentAlignment="Center">
                         <TextBlock Text="{Binding SkipPageText}" TextAlignment="Center" TextWrapping="Wrap" />
+                    </Button>
+                    <Button
+                        x:Name="UseAvailableContentButton"
+                        Grid.Column="2"
+                        Command="{Binding UseAvailableContentCommand}"
+                        IsEnabled="{Binding CanConfirm}"
+                        MinHeight="40"
+                        Classes="studio-primary"
+                        HorizontalContentAlignment="Center">
+                        <TextBlock Text="{Binding UseAvailableContent}" TextAlignment="Center" TextWrapping="Wrap" />
                     </Button>
                 </Grid>
             </Border>

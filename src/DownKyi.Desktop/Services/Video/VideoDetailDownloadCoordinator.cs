@@ -84,7 +84,7 @@ internal sealed class VideoDetailDownloadCoordinator : IVideoDetailDownloadCoord
                             .PlanAsync(selection.RequestedContent, preparedDownload, isAll,
                                 new DownloadContentConflictChoices(), batchToken)
                             .ConfigureAwait(false);
-                        if (finalizedDownload.StopReason == DownloadPlanningStopReason.ReturnToSettings)
+                        if (finalizedDownload.StopReason == DownloadPlanningStopReason.CancelBatch)
                         {
                             return null;
                         }

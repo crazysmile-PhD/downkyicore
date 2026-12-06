@@ -12,6 +12,7 @@ using DownKyi.Core.BiliApi;
 using DownKyi.Core.BiliApi.Sign;
 using DownKyi.Core.BiliApi.Video;
 using DownKyi.Core.BiliApi.VideoStream;
+using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Presentation;
 using DownKyi.Services.Video;
@@ -178,7 +179,19 @@ internal sealed class DownloadPreparationService
                         playbackService, page, requestedContent, cancellationToken).ConfigureAwait(false);
                 }
 
-                preparedPages.Add(PreparedDownloadPage.Create(page, video));
+                var preference = new DownloadQualityPreference(
+                    _settingsStore.Current.Video.Quality, _settingsStore.Current.Video.AudioQuality);
+                var videoCodec = _settingsStore.Current.Video.VideoCodecs;
+                var prepared = PreparedDownloadPage.Create(page, video) with { PreferredQuality = preference };
+                if (requestedContent.HasMedia)
+                {
+                    prepared = prepared with
+                    {
+                        RefreshQualityAsync = (selected, token) => RefreshQualityAsync(
+                            playbackService, prepared, requestedContent, selected, videoCodec, token)
+                    };
+                }
+                preparedPages.Add(prepared);
             }
 
             preparedSections.Add(new PreparedDownloadSection(section, preparedPages));
@@ -330,6 +343,41 @@ internal sealed class DownloadPreparationService
                 settings,
                 _logger);
         }
+    }
+
+    internal static async Task<PreparedDownloadPage> RefreshQualityAsync(
+        IInfoService playbackService,
+        PreparedDownloadPage prepared,
+        DownloadContentSelection requestedContent,
+        DownloadQualityPreference preference,
+        int videoCodec,
+        CancellationToken cancellationToken)
+    {
+        if (preference == prepared.PreferredQuality)
+        {
+            return prepared;
+        }
+
+        var availability = prepared.Page.PlaybackAvailability;
+        var request = new PlaybackDiscoveryRequest(
+            preference.VideoQuality, preference.AudioQuality,
+            requestedContent.Video && preference.VideoQuality != prepared.PreferredQuality?.VideoQuality,
+            requestedContent.Audio && preference.AudioQuality != prepared.PreferredQuality?.AudioQuality)
+        {
+            RequireExactMatch = true
+        };
+        if (availability == null || request.NeedsApiSupplement(availability))
+        {
+            var playback = await playbackService.GetVideoStreamAsync(prepared.Page, request, cancellationToken)
+                .ConfigureAwait(false) ?? throw new PlaybackResourceUnavailableException(nameof(RefreshQualityAsync));
+            var refreshed = playback.Availability ?? PlayUrlAvailability.From(playback);
+            availability = availability == null ? refreshed : new PlayUrlAvailability(
+                availability.Video.Concat(refreshed.Video)
+                    .DistinctBy(item => (item.Quality, item.CodecId, item.StreamKind)).ToArray(),
+                availability.Audio.Concat(refreshed.Audio).Distinct().ToArray());
+        }
+
+        return prepared.SelectQuality(preference, availability, videoCodec);
     }
 
     private static PlaybackDiscoveryRequest CreateDiscoveryRequest(

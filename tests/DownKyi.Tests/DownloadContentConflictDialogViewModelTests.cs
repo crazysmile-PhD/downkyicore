@@ -1,5 +1,6 @@
 using DownKyi.Application.Desktop;
 using DownKyi.Domain.Downloads;
+using DownKyi.Presentation;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.Dialogs;
 
@@ -7,10 +8,67 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadContentConflictDialogViewModelTests
 {
+    [Fact]
+    public async Task QualitySelectionWaitsForLatestPreviewBeforeConfirming()
+    {
+        var first = new TaskCompletionSource<PreparedDownloadPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var page = CreatePreviewPage();
+        page = page with
+        {
+            RefreshQualityAsync = (preference, _) => preference.VideoQuality == 80
+                ? first.Task
+                : Task.FromResult(page with { VideoQuality = new VideoQuality { Quality = preference.VideoQuality, QualityFormat = "720P" } })
+        };
+        var viewModel = new DownloadContentConflictDialogViewModel();
+        AppDialogResult? result = null;
+        viewModel.CloseRequested += (_, value) => result = value;
+        viewModel.OnDialogOpened(DownloadContentConflictDialogContract.CreateRequest(CreatePreviewPrompt(page)));
+
+        Assert.True(viewModel.IsPreviewLoading);
+        Assert.False(viewModel.UseAvailableContentCommand.CanExecute(null));
+        Assert.True(viewModel.CancelDownloadCommand.CanExecute(null));
+        viewModel.SelectedVideoQuality = viewModel.VideoQualityOptions.Single(option => option.Id == 64);
+        first.SetResult(page with { VideoQuality = new VideoQuality { Quality = 80, QualityFormat = "stale" } });
+        await Assert.IsAssignableFrom<Task>(viewModel.RefreshPreviewCommand.ExecutionTask);
+
+        Assert.True(viewModel.UseAvailableContentCommand.CanExecute(null));
+        Assert.Single(viewModel.QualitySubstitutionItems);
+        viewModel.UseAvailableContentCommand.Execute(null);
+        var decision = Assert.IsType<DownloadContentConflictDecision>(
+            Assert.IsType<AppDialogResult>(result).Parameters[DownloadContentConflictDialogContract.DecisionParameter]);
+        var preview = Assert.IsType<DownloadQualityPreview>(decision.QualityPreview);
+        Assert.Equal(64, preview.Preference.VideoQuality);
+        Assert.Equal("720P", Assert.Single(preview.Items).VideoQuality);
+    }
+
+    [Fact]
+    public async Task FailedPreviewDisablesConfirmationUntilRetrySucceeds()
+    {
+        var attempts = 0;
+        var page = CreatePreviewPage();
+        page = page with
+        {
+            RefreshQualityAsync = (_, _) => ++attempts == 1
+                ? Task.FromException<PreparedDownloadPage>(new IOException("preview failed"))
+                : Task.FromResult(page)
+        };
+        var viewModel = new DownloadContentConflictDialogViewModel();
+        viewModel.OnDialogOpened(DownloadContentConflictDialogContract.CreateRequest(CreatePreviewPrompt(page)));
+        await Assert.IsAssignableFrom<Task>(viewModel.RefreshPreviewCommand.ExecutionTask);
+
+        Assert.True(viewModel.HasPreviewError);
+        Assert.False(viewModel.UseAvailableContentCommand.CanExecute(null));
+        Assert.False(viewModel.SkipPageCommand.CanExecute(null));
+        Assert.True(viewModel.CancelDownloadCommand.CanExecute(null));
+        await viewModel.RefreshPreviewCommand.ExecuteAsync(null);
+        Assert.False(viewModel.HasPreviewError);
+        Assert.True(viewModel.UseAvailableContentCommand.CanExecute(null));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BackReturnsExplicitDecision(bool batch)
+    public void CancelReturnsExplicitDecision(bool batch)
     {
         var viewModel = new DownloadContentConflictDialogViewModel();
         AppDialogResult? result = null;
@@ -18,11 +76,11 @@ public sealed class DownloadContentConflictDialogViewModelTests
         var prompt = batch ? CreateQualityBatchPrompt() : CreatePrompt();
         viewModel.OnDialogOpened(DownloadContentConflictDialogContract.CreateRequest(prompt));
 
-        viewModel.BackCommand.Execute(null);
+        viewModel.CancelDownloadCommand.Execute(null);
 
         var decision = Assert.IsType<DownloadContentConflictDecision>(
             Assert.IsType<AppDialogResult>(result).Parameters[DownloadContentConflictDialogContract.DecisionParameter]);
-        Assert.Equal(DownloadContentConflictAction.ReturnToSettings, decision.Action);
+        Assert.Equal(DownloadContentConflictAction.CancelBatch, decision.Action);
         Assert.Equal(batch, decision.ApplyToAll);
     }
 
@@ -179,6 +237,22 @@ public sealed class DownloadContentConflictDialogViewModelTests
             CreateItem("第三批 · 第一集", 32, "480P 清晰")
         ]);
     }
+
+    private static PreparedDownloadPage CreatePreviewPage() => new(
+        new VideoPage { Name = "page", IsSelected = true },
+        new VideoInfoView(),
+        new VideoQuality { Quality = 80, QualityFormat = "1080P" },
+        "192 kbps",
+        new DownloadMediaCapabilities(DownloadMediaOutputModes.AudioVideo | DownloadMediaOutputModes.VideoOnly | DownloadMediaOutputModes.AudioOnly),
+        DownloadQualitySubstitutions.None)
+    {
+        PreferredQuality = new DownloadQualityPreference(80, 30280)
+    };
+
+    private static DownloadContentConflictPrompt CreatePreviewPrompt(PreparedDownloadPage page) =>
+        DownloadContentConflictPrompt.QualitySubstitutionBatch(
+            CreateQualityBatchPrompt().Items,
+            [new PreparedDownload([new PreparedDownloadSection(new VideoSection(), [page])])]);
 
     private sealed class StubDialogService(AppDialogResult result) : IAppDialogService
     {

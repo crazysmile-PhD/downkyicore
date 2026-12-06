@@ -465,7 +465,18 @@
     <system:String x:Key="SkipCurrentVersion">このバージョンをスキップする</system:String>
     <system:String x:Key="NewVersionTitle">更新のお知らせ</system:String>
     <system:String x:Key="Cancel">キャンセル</system:String>
-    <system:String x:Key="CancelDownloadAndReturn">今回のダウンロードをキャンセルして戻る</system:String>
+    <system:String x:Key="CancelDownload">ダウンロードをキャンセル</system:String>
+    <system:String x:Key="ActualDownloadQuality">現在利用可能な品質</system:String>
+    <system:String x:Key="DownloadQualityPreviewItems">すべての {0} 本を表示</system:String>
+    <system:String x:Key="SkipMismatchedQuality">希望品質に満たない動画をスキップ</system:String>
+    <system:String x:Key="ActualVideoQuality">画質：{0}</system:String>
+    <system:String x:Key="ActualAudioQuality">音質：{0}</system:String>
+    <system:String x:Key="DownloadQualityPreviewGroup">{0}（{1} 本）</system:String>
+    <system:String x:Key="DownloadQualitySessionHint">今回の変更は全体設定には影響しません。</system:String>
+    <system:String x:Key="DownloadQualitySessionMessage">一部の動画では元の希望品質を取得できません。今回の品質を選択してください。現在利用可能な品質を以下に表示します。</system:String>
+    <system:String x:Key="DownloadQualityPreviewLoading">利用可能なダウンロード品質を確認しています…</system:String>
+    <system:String x:Key="DownloadQualityPreviewError">ダウンロード品質を確認できませんでした。再試行してください。</system:String>
+    <system:String x:Key="DownloadQualityPreviewRetry">再試行</system:String>
     <system:String x:Key="ConfirmReboot">この変更は再起動後に反映されます。今すぐ再起動しますか？</system:String>
     <system:String x:Key="ConfirmDelete">削除してもよろしいですか?</system:String>
     <system:String x:Key="SelectDirectory">フォルダーを選択してください</system:String>
@@ -554,7 +565,7 @@
     <system:String x:Key="DownloadQualityBatchGroup">{0}（{1} 本）</system:String>
     <system:String x:Key="DownloadQualityBatchAffectedItems">影響を受ける {0} 本の動画を表示</system:String>
     <system:String x:Key="DownloadQualityBatchSettingsHint">この案内が頻繁に表示される場合は、「設定 → 動画」で優先する画質と音質を変更してください。</system:String>
-    <system:String x:Key="UseAvailableQualityBatch">表示された品質でダウンロード（{0} 本）</system:String>
+    <system:String x:Key="UseAvailableQualityBatch">ダウンロードを確認</system:String>
     <system:String x:Key="SkipQualityBatch">この {0} 本をスキップ</system:String>
 
 

@@ -465,7 +465,18 @@
     <system:String x:Key="SkipCurrentVersion">跳过此版本</system:String>
     <system:String x:Key="NewVersionTitle">更新提示</system:String>
     <system:String x:Key="Cancel">取消</system:String>
-    <system:String x:Key="CancelDownloadAndReturn">取消本次下载并返回</system:String>
+    <system:String x:Key="CancelDownload">取消下载</system:String>
+    <system:String x:Key="ActualDownloadQuality">当前可用品质</system:String>
+    <system:String x:Key="DownloadQualityPreviewItems">查看全部 {0} 个视频</system:String>
+    <system:String x:Key="SkipMismatchedQuality">跳过不符合品质的视频</system:String>
+    <system:String x:Key="ActualVideoQuality">画质：{0}</system:String>
+    <system:String x:Key="ActualAudioQuality">音质：{0}</system:String>
+    <system:String x:Key="DownloadQualityPreviewGroup">{0}（{1} 部）</system:String>
+    <system:String x:Key="DownloadQualitySessionHint">本次调整不会影响全局设置。</system:String>
+    <system:String x:Key="DownloadQualitySessionMessage">部分视频无法取得原本偏好的品质。请选择本次下载品质，以下列出当前可用品质。</system:String>
+    <system:String x:Key="DownloadQualityPreviewLoading">正在确认可用的下载品质…</system:String>
+    <system:String x:Key="DownloadQualityPreviewError">无法确认下载品质，请重试。</system:String>
+    <system:String x:Key="DownloadQualityPreviewRetry">重试</system:String>
     <system:String x:Key="ConfirmReboot">此项需重启生效，您确定要重新启动吗？</system:String>
     <system:String x:Key="ConfirmDelete">您确定要删除吗？</system:String>
     <system:String x:Key="SelectDirectory">请选择文件夹</system:String>
@@ -554,7 +565,7 @@
     <system:String x:Key="DownloadQualityBatchGroup">{0}（{1} 个视频）</system:String>
     <system:String x:Key="DownloadQualityBatchAffectedItems">查看受影响的 {0} 个视频</system:String>
     <system:String x:Key="DownloadQualityBatchSettingsHint">如果经常出现此提示，可在“设置 → 视频”中调整优先下载的画质和音质。</system:String>
-    <system:String x:Key="UseAvailableQualityBatch">按列表所示品质下载（{0} 个视频）</system:String>
+    <system:String x:Key="UseAvailableQualityBatch">确认下载</system:String>
     <system:String x:Key="SkipQualityBatch">跳过这 {0} 个视频</system:String>
     
     

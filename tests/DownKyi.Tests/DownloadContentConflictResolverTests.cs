@@ -452,7 +452,7 @@ public sealed class DownloadContentConflictResolverTests
     public async Task ReturningFromQualitySuggestionCancelsEntireBatch()
     {
         var dialogs = new RecordingDialogService(
-            new DownloadContentConflictDecision(DownloadContentConflictAction.ReturnToSettings, ApplyToAll: true));
+            new DownloadContentConflictDecision(DownloadContentConflictAction.CancelBatch, ApplyToAll: true));
         var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
         var requested = DownloadContentSelection.None with { Video = true, Audio = true };
         var first = CreatePreparedDownload(CreatePage(video: true, audio: true));
@@ -466,7 +466,7 @@ public sealed class DownloadContentConflictResolverTests
         Assert.Equal(2, plans.Count);
         Assert.All(plans, plan =>
         {
-            Assert.Equal(DownloadPlanningStopReason.ReturnToSettings, plan.StopReason);
+            Assert.Equal(DownloadPlanningStopReason.CancelBatch, plan.StopReason);
             Assert.All(plan.Sections, section => Assert.Empty(section.Pages));
         });
         Assert.Single(dialogs.Requests);
@@ -476,7 +476,7 @@ public sealed class DownloadContentConflictResolverTests
     public async Task ReturningFromMixedConflictDiscardsEarlierPlannedPages()
     {
         var dialogs = new RecordingDialogService(
-            new DownloadContentConflictDecision(DownloadContentConflictAction.ReturnToSettings, ApplyToAll: true));
+            new DownloadContentConflictDecision(DownloadContentConflictAction.CancelBatch, ApplyToAll: true));
         var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
         var requested = DownloadContentSelection.None with { Video = true, Cover = true };
         var first = CreatePreparedDownload(CreatePage(video: true, audio: false));
@@ -488,7 +488,7 @@ public sealed class DownloadContentConflictResolverTests
         Assert.Equal(2, plans.Count);
         Assert.All(plans, plan =>
         {
-            Assert.Equal(DownloadPlanningStopReason.ReturnToSettings, plan.StopReason);
+            Assert.Equal(DownloadPlanningStopReason.CancelBatch, plan.StopReason);
             Assert.All(plan.Sections, section => Assert.Empty(section.Pages));
         });
         Assert.Single(dialogs.Requests);

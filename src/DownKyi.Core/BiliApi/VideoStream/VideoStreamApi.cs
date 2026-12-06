@@ -102,12 +102,12 @@ public static partial class VideoStreamApi
                     avid,
                     bvid,
                     cid,
-                    PlaybackQualityCatalog.MaximumProbeQuality,
+                    request.RequireExactMatch ? request.PreferredVideoQuality : PlaybackQualityCatalog.MaximumProbeQuality,
                     cancellationToken),
                 timeProvider,
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (webpage != null &&
+        catch (Exception exception) when (!request.RequireExactMatch && webpage != null &&
             IsRecoverableSupplementFailure(exception, cancellationToken))
         {
             return webpage;
@@ -116,6 +116,11 @@ public static partial class VideoStreamApi
         if (webpage == null)
         {
             return api;
+        }
+
+        if (api == null && request.RequireExactMatch)
+        {
+            throw new PlaybackResourceUnavailableException("Playback availability could not be refreshed.");
         }
 
         if (api != null)
@@ -294,7 +299,9 @@ public static partial class VideoStreamApi
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(episodeId);
-        var quality = selection?.ProbeQuality ?? PlaybackQualityCatalog.MaximumProbeQuality;
+        var quality = selection?.ProbeQuality ?? (discoveryRequest is { RequireExactMatch: true }
+            ? discoveryRequest.PreferredVideoQuality
+            : PlaybackQualityCatalog.MaximumProbeQuality);
         if (selection is { RequireVideo: false, AudioId: null })
         {
             throw SelectionUnavailable(selection);
@@ -407,7 +414,7 @@ public static partial class VideoStreamApi
                     nameof(GetBangumiPlayUrlAsync)),
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (discoveryRequest is not null && embeddedPlayUrl != null
+        catch (Exception exception) when (discoveryRequest is { RequireExactMatch: false } && embeddedPlayUrl != null
             && IsRecoverableSupplementFailure(exception, cancellationToken))
         {
             return CompleteBangumiPlayback(

@@ -77,9 +77,9 @@ public sealed class DownloadContentConflictDialogPresentationTests
                 expander.IsExpanded = true;
                 window.UpdateLayout();
 
-                var back = Assert.IsType<Button>(view.FindControl<Button>("BackButton"));
-                Assert.Same(viewModel.BackCommand, back.Command);
-                Assert.True(back.IsVisible);
+                var cancel = Assert.IsType<Button>(view.FindControl<Button>("CancelDownloadButton"));
+                Assert.Same(viewModel.CancelDownloadCommand, cancel.Command);
+                Assert.True(cancel.IsVisible);
 
                 Assert.Equal("下载品质需要确认", viewModel.Title);
                 Assert.Equal(

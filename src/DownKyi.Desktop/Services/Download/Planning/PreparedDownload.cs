@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using DownKyi.Core.BiliApi.BiliUtils;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Presentation;
+using DownKyi.Services.Video;
 
 namespace DownKyi.Services.Download;
 
@@ -180,6 +183,10 @@ internal sealed record DownloadQualitySubstitutions(
             CreateAudioSubstitution(page.AudioQualityMatch, page.AudioQualityFormat));
     }
 
+    public static DownloadQualitySubstitutions From(PlaybackQualitySelection selection) =>
+        new(CreateVideoSubstitution(selection.VideoMatch, selection.VideoQuality),
+            CreateAudioSubstitution(selection.AudioMatch, selection.AudioQuality));
+
     private static DownloadQualitySubstitution? CreateVideoSubstitution(
         PlaybackQualityMatch? match,
         VideoQuality? selected)
@@ -239,6 +246,23 @@ internal sealed record PreparedDownloadPage(
     DownloadMediaCapabilities AvailableMedia,
     DownloadQualitySubstitutions QualitySubstitutions)
 {
+    public DownloadQualityPreference? PreferredQuality { get; init; }
+
+    public Func<DownloadQualityPreference, CancellationToken, Task<PreparedDownloadPage>>? RefreshQualityAsync { get; init; }
+
+    public PreparedDownloadPage SelectQuality(DownloadQualityPreference preference, PlayUrlAvailability availability, int videoCodec)
+    {
+        var selection = VideoPagePlaybackMapper.SelectQuality(
+            availability, preference.VideoQuality, preference.AudioQuality, videoCodec);
+        return this with
+        {
+            VideoQuality = selection.VideoQuality,
+            AudioQualityFormat = selection.AudioQuality,
+            AvailableMedia = DownloadMediaCapabilities.From(availability, selection.VideoQuality, selection.AudioQuality),
+            QualitySubstitutions = DownloadQualitySubstitutions.From(selection)
+        };
+    }
+
     public static PreparedDownloadPage Create(VideoPage page, VideoInfoView video)
     {
         ArgumentNullException.ThrowIfNull(page);

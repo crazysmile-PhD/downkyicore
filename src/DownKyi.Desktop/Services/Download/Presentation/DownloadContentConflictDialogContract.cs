@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Desktop;
+using DownKyi.Domain.Downloads;
 
 namespace DownKyi.Services.Download;
 
@@ -16,6 +17,15 @@ internal enum DownloadContentConflictPromptMode
 internal sealed record DownloadContentConflictPromptItem(
     string PageName,
     DownloadContentConflict Conflict);
+
+internal sealed record DownloadQualityPreference(int VideoQuality, int AudioQuality);
+
+internal sealed record DownloadQualityPreviewItem(string PageName, string VideoQuality, string AudioQuality);
+
+internal sealed record DownloadQualityPreview(
+    DownloadQualityPreference Preference,
+    IReadOnlyList<DownloadQualityPreviewItem> Items,
+    IReadOnlyList<PreparedDownload> PreparedDownloads);
 
 internal sealed record DownloadContentConflictPrompt
 {
@@ -32,10 +42,69 @@ internal sealed record DownloadContentConflictPrompt
 
     private DownloadContentConflictPrompt(
         DownloadContentConflictPromptMode mode,
-        IReadOnlyList<DownloadContentConflictPromptItem> items)
+        IReadOnlyList<DownloadContentConflictPromptItem> items,
+        IReadOnlyList<PreparedDownload>? preparedDownloads = null,
+        bool isAll = false,
+        DownloadContentSelection? requestedContent = null)
     {
         Mode = mode;
         Items = Array.AsReadOnly(items.ToArray());
+        _preparedDownloads = preparedDownloads;
+        _isAll = isAll;
+        _requestedContent = requestedContent ?? items[0].Conflict.RequestedContent;
+        QualityPreference = preparedDownloads?.SelectMany(download => download.Sections)
+            .SelectMany(section => section.Pages)
+            .Where(page => isAll || page.Page.IsSelected)
+            .Select(page => page.PreferredQuality)
+            .FirstOrDefault(preference => preference != null);
+    }
+
+    private readonly IReadOnlyList<PreparedDownload>? _preparedDownloads;
+    private readonly bool _isAll;
+    private readonly DownloadContentSelection? _requestedContent;
+
+    public DownloadQualityPreference? QualityPreference { get; }
+
+    public async Task<DownloadQualityPreview> PreviewQualityAsync(
+        DownloadQualityPreference preference,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(preference);
+        if (_preparedDownloads == null)
+            throw new InvalidOperationException("Quality preview is unavailable for this prompt.");
+
+        var downloads = new List<PreparedDownload>(_preparedDownloads.Count);
+        var items = new List<DownloadQualityPreviewItem>();
+        foreach (var download in _preparedDownloads)
+        {
+            var sections = new List<PreparedDownloadSection>(download.Sections.Count);
+            foreach (var section in download.Sections)
+            {
+                var pages = new List<PreparedDownloadPage>(section.Pages.Count);
+                foreach (var page in section.Pages)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var selectedPage = page;
+                    if ((_isAll || page.Page.IsSelected) && page.RefreshQualityAsync is { } refresh)
+                    {
+                        selectedPage = await refresh(preference, cancellationToken).ConfigureAwait(false);
+                    }
+                    if ((_isAll || page.Page.IsSelected) && _requestedContent != null &&
+                        selectedPage.AvailableMedia.TryGetCompatibleContent(_requestedContent, out var compatible) &&
+                        (compatible.Video || compatible.Audio))
+                    {
+                        items.Add(new DownloadQualityPreviewItem(
+                            page.Page.Name,
+                            compatible.Video ? selectedPage.VideoQuality?.QualityFormat ?? string.Empty : string.Empty,
+                            compatible.Audio ? selectedPage.AudioQualityFormat : string.Empty));
+                    }
+                    pages.Add(selectedPage);
+                }
+                sections.Add(new PreparedDownloadSection(section.Section, pages));
+            }
+            downloads.Add(new PreparedDownload(sections, download.CollectionTitle));
+        }
+        return new DownloadQualityPreview(preference, items, downloads);
     }
 
     public DownloadContentConflictPromptMode Mode { get; }
@@ -47,7 +116,10 @@ internal sealed record DownloadContentConflictPrompt
     public DownloadContentConflict Conflict => GetSingleItem().Conflict;
 
     public static DownloadContentConflictPrompt QualitySubstitutionBatch(
-        IReadOnlyList<DownloadContentConflictPromptItem> items)
+        IReadOnlyList<DownloadContentConflictPromptItem> items,
+        IReadOnlyList<PreparedDownload>? preparedDownloads = null,
+        bool isAll = false,
+        DownloadContentSelection? requestedContent = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         if (items.Count == 0)
@@ -57,7 +129,7 @@ internal sealed record DownloadContentConflictPrompt
                 nameof(items));
         }
 
-        if (items.Any(item => item == null || !item.Conflict.IsQualitySubstitutionOnly))
+        if (items.Any(item => item == null || !item.Conflict.QualitySubstitutions.HasAny))
         {
             throw new ArgumentException(
                 "A quality substitution batch can contain only pure quality substitutions.",
@@ -66,7 +138,7 @@ internal sealed record DownloadContentConflictPrompt
 
         return new DownloadContentConflictPrompt(
             DownloadContentConflictPromptMode.QualitySubstitutionBatch,
-            items);
+            items, preparedDownloads, isAll, requestedContent);
     }
 
     private DownloadContentConflictPromptItem GetSingleItem()

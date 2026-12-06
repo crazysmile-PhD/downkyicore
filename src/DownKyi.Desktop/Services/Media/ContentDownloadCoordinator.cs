@@ -333,7 +333,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
                     cancellationToken)
                 .ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
-            if (finalizedDownloads.Any(download => download.StopReason == DownloadPlanningStopReason.ReturnToSettings))
+            if (finalizedDownloads.Any(download => download.StopReason == DownloadPlanningStopReason.CancelBatch))
             {
                 return ContentDownloadExecutionResult.CanceledByUser;
             }

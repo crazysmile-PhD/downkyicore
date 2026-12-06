@@ -318,6 +318,42 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExactDiscoveryQueriesRequestedQualityEvenWhenWebpageHasHigher(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(requests.Count == 1
+                ? bangumi
+                    ? """
+                      <script>const playurlSSRData = {"code":0,"result":{"video_info":{"dash":{"video":[{"id":127,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}};</script>
+                      """
+                    : """
+                      <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":127,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}</script>
+                      """
+                : bangumi
+                    ? """
+                      {"code":0,"result":{"video_info":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://api.invalid/video"}],"audio":[]}}}}
+                      """
+                    : """
+                      {"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://api.invalid/video"}],"audio":[]}}}
+                      """);
+        });
+        var request = new PlaybackDiscoveryRequest(80, 30280, true, false) { RequireExactMatch = true };
+
+        var result = bangumi
+            ? await client.GetBangumiPlaybackDiscoveryAsync(1, "BV1fixture", 2, 3489, request, TestContext.Current.CancellationToken)
+            : await client.GetVideoPlaybackDiscoveryAsync(KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1, request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("qn=80", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains(result!.Availability!.Video, item => item.Quality == 80);
+    }
+
+    [Theory]
     [InlineData(80)]
     [InlineData(112)]
     public async Task OrdinaryDiscoverySkipsApiWhenSelectedWebpageVideoIsSufficient(int webpageQuality)

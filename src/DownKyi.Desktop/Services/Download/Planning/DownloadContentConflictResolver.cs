@@ -12,7 +12,7 @@ internal enum DownloadContentConflictAction
 {
     UseAvailableContent,
     SkipPage,
-    ReturnToSettings
+    CancelBatch
 }
 
 internal sealed record DownloadContentConflict(
@@ -53,7 +53,8 @@ internal sealed record DownloadContentConflict(
 
 internal sealed record DownloadContentConflictDecision(
     DownloadContentConflictAction Action,
-    bool ApplyToAll);
+    bool ApplyToAll,
+    DownloadQualityPreview? QualityPreview = null);
 
 internal sealed class DownloadContentConflictChoices
 {
@@ -155,13 +156,16 @@ internal sealed class DownloadContentConflictResolver
         {
             DownloadContentConflictAction.UseAvailableContent => DownloadPageResolution.Finalized(conflict.AvailableContent),
             DownloadContentConflictAction.SkipPage => DownloadPageResolution.SkippedByUser(),
-            DownloadContentConflictAction.ReturnToSettings => DownloadPageResolution.ReturnToSettings(),
+            DownloadContentConflictAction.CancelBatch => DownloadPageResolution.CancelBatch(),
             _ => throw new InvalidOperationException("Unsupported download conflict decision.")
         };
     }
 
-    public async Task<DownloadContentConflictAction> ResolveQualitySubstitutionBatchAsync(
+    public async Task<DownloadContentConflictDecision> ResolveQualitySubstitutionBatchAsync(
         IReadOnlyList<DownloadContentConflictPromptItem> items,
+        IReadOnlyList<PreparedDownload>? preparedDownloads = null,
+        bool isAll = false,
+        DownloadContentSelection? requestedContent = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -173,7 +177,7 @@ internal sealed class DownloadContentConflictResolver
                 nameof(items));
         }
 
-        if (items.Any(item => !item.Conflict.IsQualitySubstitutionOnly))
+        if (items.Any(item => !item.Conflict.QualitySubstitutions.HasAny))
         {
             throw new ArgumentException(
                 "A quality substitution batch can contain only pure quality substitutions.",
@@ -182,7 +186,7 @@ internal sealed class DownloadContentConflictResolver
 
         var decision = await DownloadContentConflictDialogContract.ShowAsync(
             _dialogService,
-            DownloadContentConflictPrompt.QualitySubstitutionBatch(items),
+            DownloadContentConflictPrompt.QualitySubstitutionBatch(items, preparedDownloads, isAll, requestedContent),
             cancellationToken).ConfigureAwait(true);
         if (!decision.ApplyToAll)
         {
@@ -190,7 +194,7 @@ internal sealed class DownloadContentConflictResolver
                 "A quality substitution batch decision must apply to the whole displayed batch.");
         }
 
-        return decision.Action;
+        return decision;
     }
 
     private async Task<DownloadContentConflictAction> ResolveActionAsync(
@@ -210,7 +214,7 @@ internal sealed class DownloadContentConflictResolver
             cancellationToken).ConfigureAwait(true);
         return (decision.ApplyToAll, decision.Action) switch
         {
-            (true, not DownloadContentConflictAction.ReturnToSettings) => choices.Remember(conflict, decision.Action),
+            (true, not DownloadContentConflictAction.CancelBatch) => choices.Remember(conflict, decision.Action),
             _ => decision.Action
         };
     }
@@ -229,6 +233,6 @@ internal sealed record DownloadPageResolution(
     public static DownloadPageResolution SkippedByUser() =>
         new(null, DownloadPlanningStopReason.SkippedByUser);
 
-    public static DownloadPageResolution ReturnToSettings() =>
-        new(null, DownloadPlanningStopReason.ReturnToSettings);
+    public static DownloadPageResolution CancelBatch() =>
+        new(null, DownloadPlanningStopReason.CancelBatch);
 }

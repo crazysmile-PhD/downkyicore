@@ -672,7 +672,7 @@ public sealed class ContentDownloadCoordinatorTests
             Assert.Equal(AppDialog.DownloadContentConflict, request.Dialog);
             return Task.FromResult(new AppDialogResult(AppDialogOutcome.Accepted,
                 DownloadContentConflictDialogContract.Encode(new DownloadContentConflictDecision(
-                    DownloadContentConflictAction.ReturnToSettings, ApplyToAll: false))));
+                    DownloadContentConflictAction.CancelBatch, ApplyToAll: false))));
         }
     }
 

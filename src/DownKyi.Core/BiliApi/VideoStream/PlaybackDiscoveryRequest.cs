@@ -9,6 +9,8 @@ public sealed record PlaybackDiscoveryRequest(
     bool RequireVideo,
     bool RequireAudio)
 {
+    public bool RequireExactMatch { get; init; }
+
     public bool NeedsApiSupplement(PlayUrlAvailability availability)
     {
         ArgumentNullException.ThrowIfNull(availability);
@@ -16,7 +18,9 @@ public sealed record PlaybackDiscoveryRequest(
         var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
             availability.Video.Select(video => video.Quality),
             PreferredVideoQuality);
-        if (RequireVideo && !videoMatch.SatisfiesWithoutConfirmation)
+        if (RequireVideo && !(RequireExactMatch
+                ? videoMatch.Kind == PlaybackQualityMatchKind.Exact
+                : videoMatch.SatisfiesWithoutConfirmation))
         {
             return true;
         }
@@ -29,7 +33,9 @@ public sealed record PlaybackDiscoveryRequest(
         var audioMatch = PlaybackQualityCatalog.SelectAudioQuality(
             availability.Audio,
             PreferredAudioQuality);
-        if (audioMatch.SatisfiesWithoutConfirmation)
+        if (RequireExactMatch
+            ? audioMatch.Kind == PlaybackQualityMatchKind.Exact
+            : audioMatch.SatisfiesWithoutConfirmation)
         {
             return false;
         }
@@ -39,6 +45,8 @@ public sealed record PlaybackDiscoveryRequest(
                 .Where(video => video.StreamKind == PlayUrlStreamKind.Durl)
                 .Select(video => video.Quality),
             PreferredVideoQuality);
-        return !RequireVideo || !combinedStreamMatch.SatisfiesWithoutConfirmation;
+        return !RequireVideo || !(RequireExactMatch
+            ? combinedStreamMatch.Kind == PlaybackQualityMatchKind.Exact
+            : combinedStreamMatch.SatisfiesWithoutConfirmation);
     }
 }
