@@ -30,10 +30,13 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     private readonly Channel<BatchRequest> _requests = Channel.CreateUnbounded<BatchRequest>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly List<Task> _running = [];
+    private readonly SemaphoreSlim _preparationGate = new(1, 1);
+    private readonly object _lifetimeLock = new();
     private CancellationTokenRegistration _shutdownRegistration;
     private Task? _workerTask;
     private int _started;
     private bool _disposed;
+    private bool _stopping;
 
     public ContentDownloadBatchOwner(
         ContentDownloadCoordinator coordinator,
@@ -116,13 +119,17 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+        lock (_lifetimeLock)
         {
-            _shutdownRegistration = _applicationCancellation.ShutdownToken.Register(
-                static state => ((ChannelWriter<BatchRequest>)state!).TryComplete(), _requests.Writer);
-            _workerTask = ProcessQueueAsync();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stopping) throw new InvalidOperationException("Content download batch owner is stopping.");
+            if (Interlocked.CompareExchange(ref _started, 1, 0) == 0)
+            {
+                _shutdownRegistration = _applicationCancellation.ShutdownToken.Register(
+                    static state => ((ChannelWriter<BatchRequest>)state!).TryComplete(), _requests.Writer);
+                _workerTask = ProcessQueueAsync();
+            }
         }
 
         return Task.CompletedTask;
@@ -214,36 +221,58 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        Task? workerTask;
+        lock (_lifetimeLock)
+        {
+            _stopping = true;
+            workerTask = _workerTask;
+        }
+
         await _applicationCancellation.RequestShutdownAsync().ConfigureAwait(false);
         _requests.Writer.TryComplete();
-        var workerTask = _workerTask;
         if (workerTask != null)
         {
             await workerTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        await Task.WhenAll(_running).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _requests.Writer.TryComplete();
-        _shutdownRegistration.Dispose();
+        lock (_lifetimeLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _requests.Writer.TryComplete();
+            _shutdownRegistration.Dispose();
+            if (_started == 0) _preparationGate.Dispose();
+        }
     }
 
     private async Task ProcessQueueAsync()
     {
-        await foreach (var request in _requests.Reader.ReadAllAsync().ConfigureAwait(false))
+        try
         {
-            _running.RemoveAll(static task => task.IsCompletedSuccessfully);
-            var operation = RunBatchAsync(request);
-            _running.Add(operation);
-            var next = await Task.WhenAny(operation, request.Batch.Suspended).ConfigureAwait(false);
-            if (next == operation)
+            await foreach (var request in _requests.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                await operation.ConfigureAwait(false);
+                _running.RemoveAll(static task => task.IsCompletedSuccessfully);
+                var operation = RunBatchAsync(request);
+                _running.Add(operation);
+                var next = await Task.WhenAny(operation, request.Batch.Suspended).ConfigureAwait(false);
+                if (next == operation)
+                {
+                    await operation.ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            try
+            {
+                await Task.WhenAll(_running).ConfigureAwait(false);
+            }
+            finally
+            {
+                _preparationGate.Dispose();
             }
         }
     }
@@ -251,6 +280,7 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     private ContentDownloadBatch CreateBatch(string title) =>
         new(title, _dispatcher, _notifications, batch => Batches.Remove(batch),
             _applicationCancellation.CreateOperationScope(),
+            _preparationGate,
             batch => _logger.LogInformationMessage($"event=download.prepare.cancel_requested; batch={batch.DiagnosticId}; reason=user"));
 
     private async Task RunBatchAsync(BatchRequest request)
@@ -259,6 +289,7 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
         using var operationScope = _logger.BeginOperationScope(batch.DiagnosticId);
         try
         {
+            await batch.EnterPreparationAsync(batch.CancellationToken).ConfigureAwait(false);
             batch.CancellationToken.ThrowIfCancellationRequested();
             await batch.StartAsync(DictionaryResource.GetString("PreparingDownloads", "Preparing downloads"))
                 .ConfigureAwait(false);
@@ -308,6 +339,7 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
         }
         finally
         {
+            batch.ExitPreparation();
             batch.Release();
         }
     }

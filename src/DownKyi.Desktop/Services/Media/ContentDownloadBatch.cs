@@ -13,6 +13,7 @@ namespace DownKyi.Services.Media;
 internal sealed class ContentDownloadBatch : ObservableObject
 {
     private readonly CancellationTokenSource _cancellation;
+    private readonly SemaphoreSlim _preparationGate;
     private readonly IUiDispatcher _dispatcher;
     private readonly IUserNotificationService _notifications;
     private readonly Action<ContentDownloadBatch> _dismiss;
@@ -25,6 +26,7 @@ internal sealed class ContentDownloadBatch : ObservableObject
     private bool _isWaiting;
     private bool _isFinished;
     private bool _started;
+    private bool _hasPreparationSlot;
     private bool _hasProgress;
     private int _processedCount;
     private int _totalCount;
@@ -35,6 +37,7 @@ internal sealed class ContentDownloadBatch : ObservableObject
         IUserNotificationService notifications,
         Action<ContentDownloadBatch> dismiss,
         CancellationTokenSource cancellation,
+        SemaphoreSlim preparationGate,
         Action<ContentDownloadBatch>? onUserCancel = null)
     {
         Title = title;
@@ -42,6 +45,7 @@ internal sealed class ContentDownloadBatch : ObservableObject
         _notifications = notifications;
         _dismiss = dismiss;
         _cancellation = cancellation;
+        _preparationGate = preparationGate;
         _onUserCancel = onUserCancel;
         _status = DictionaryResource.GetString("DownloadPreparationQueued", "Queued");
         CancelCommand = new RelayCommand(Cancel, () => !IsFinished);
@@ -117,7 +121,8 @@ internal sealed class ContentDownloadBatch : ObservableObject
         if (!keepForReview) _dismiss(this);
     });
 
-    internal async Task<AppDialogResult?> WaitForUserAsync(AppDialogRequest request, CancellationToken cancellationToken)
+    internal async Task<AppDialogResult> WaitForUserAsync(AppDialogRequest request,
+        Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken)
     {
         var resume = new TaskCompletionSource<AppDialogResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
         await _dispatcher.InvokeAsync(() =>
@@ -137,8 +142,25 @@ internal sealed class ContentDownloadBatch : ObservableObject
             _notifications.Show(DictionaryResource.GetString(
                 "DownloadPreparationNeedsAttention", "A download batch needs attention in Download Manager."));
         }).ConfigureAwait(false);
+        ExitPreparation();
         _suspended.TrySetResult();
-        return await resume.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var result = await resume.Task.WaitAsync(cancellationToken).ConfigureAwait(false)
+            ?? await showDialog(cancellationToken).ConfigureAwait(false);
+        await EnterPreparationAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    internal async Task EnterPreparationAsync(CancellationToken cancellationToken)
+    {
+        await _preparationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _hasPreparationSlot = true;
+    }
+
+    internal void ExitPreparation()
+    {
+        if (!_hasPreparationSlot) return;
+        _hasPreparationSlot = false;
+        _preparationGate.Release();
     }
 
     private void Resume()

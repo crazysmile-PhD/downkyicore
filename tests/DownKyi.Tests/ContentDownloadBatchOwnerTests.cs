@@ -73,7 +73,7 @@ public sealed class ContentDownloadBatchOwnerTests
             if (Id(request) == 1)
             {
                 Assert.IsType<ContentDownloadBatch>(scope.Current);
-                var confirmation = scope.WaitAsync(new AppDialogRequest(AppDialog.DownloadDuplicateBatch), token);
+                var confirmation = ShowAsync(scope, new AppDialogRequest(AppDialog.DownloadDuplicateBatch), token);
                 waiting.TrySetResult();
                 await confirmation.ConfigureAwait(false);
                 firstFinished.TrySetResult();
@@ -167,7 +167,6 @@ public sealed class ContentDownloadBatchOwnerTests
         var waiting = new[] { Signal(), Signal(), Signal(), Signal() };
         var results = Enumerable.Range(0, 4)
             .Select(_ => new TaskCompletionSource<AppDialogResult?>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
-        var release = Signal();
         var processor = new Processor(async (request, token) =>
         {
             var index = (int)Id(request) - 1;
@@ -177,10 +176,9 @@ public sealed class ContentDownloadBatchOwnerTests
                 3 => AppDialog.DownloadUnavailableBatch,
                 _ => AppDialog.DownloadContentConflict
             };
-            var pending = scope.WaitAsync(new AppDialogRequest(dialog), token);
+            var pending = ShowAsync(scope, new AppDialogRequest(dialog), token);
             waiting[index].TrySetResult();
             results[index].TrySetResult(await pending.ConfigureAwait(false));
-            await release.Task.WaitAsync(token).ConfigureAwait(false);
             return new ContentDownloadBatchResult(0, 1);
         });
         using var owner = CreateOwner(processor, lifetime, scope);
@@ -214,7 +212,119 @@ public sealed class ContentDownloadBatchOwnerTests
         }
         finally
         {
-            release.TrySetResult();
+            await owner.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ResumedBatchWaitsForPreparationSlotAfterEachConfirmation()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var scope = new ContentDownloadBatchDialogScope();
+        var waiting = new[] { Signal(), Signal() };
+        var resumed = new[] { Signal(), Signal() };
+        var otherStarted = new[] { Signal(), Signal() };
+        var releaseOther = new[] { Signal(), Signal() };
+        var processor = new Processor(async (request, token) =>
+        {
+            var id = Id(request);
+            if (id == 1)
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    var pending = ShowAsync(scope, new AppDialogRequest(AppDialog.DownloadDuplicateBatch), token);
+                    waiting[i].TrySetResult();
+                    await pending.ConfigureAwait(false);
+                    resumed[i].TrySetResult();
+                }
+            }
+            else
+            {
+                var index = (int)id - 2;
+                otherStarted[index].TrySetResult();
+                await releaseOther[index].Task.WaitAsync(token).ConfigureAwait(false);
+            }
+
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, scope);
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
+            for (var i = 0; i < 2; i++)
+            {
+                await waiting[i].Task.WaitAsync(TestContext.Current.CancellationToken);
+                await owner.AddAsync([Item(i + 2)], true, TestContext.Current.CancellationToken);
+                await otherStarted[i].Task.WaitAsync(TestContext.Current.CancellationToken);
+                owner.Batches.Single(batch => batch.Title == "Item 1").ResolveCommand.Execute(null);
+                Assert.NotSame(resumed[i].Task,
+                    await Task.WhenAny(resumed[i].Task, Task.Delay(100, TestContext.Current.CancellationToken)));
+                releaseOther[i].TrySetResult();
+                await resumed[i].Task.WaitAsync(TestContext.Current.CancellationToken);
+            }
+        }
+        finally
+        {
+            foreach (var release in releaseOther) release.TrySetResult();
+            await owner.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ReviewingDialogReleasesPreparationUntilTheDecisionIsMade()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var scope = new ContentDownloadBatchDialogScope();
+        var waiting = Signal();
+        var dialogOpened = Signal();
+        var closeDialog = Signal();
+        var otherStarted = Signal();
+        var releaseOther = Signal();
+        var resumed = Signal();
+        var processor = new Processor(async (request, token) =>
+        {
+            if (Id(request) == 1)
+            {
+                var pending = scope.ShowAsync(new AppDialogRequest(AppDialog.DownloadDuplicateBatch),
+                    async dialogToken =>
+                    {
+                        dialogOpened.TrySetResult();
+                        await closeDialog.Task.WaitAsync(dialogToken).ConfigureAwait(false);
+                        return new AppDialogResult(AppDialogOutcome.Canceled, new Dictionary<string, object?>());
+                    }, token);
+                waiting.TrySetResult();
+                await pending.ConfigureAwait(false);
+                resumed.TrySetResult();
+            }
+            else
+            {
+                otherStarted.TrySetResult();
+                await releaseOther.Task.WaitAsync(token).ConfigureAwait(false);
+            }
+
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, scope);
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
+            await waiting.Task.WaitAsync(TestContext.Current.CancellationToken);
+            owner.Batches.Single().ResolveCommand.Execute(null);
+            await dialogOpened.Task.WaitAsync(TestContext.Current.CancellationToken);
+            await owner.AddAsync([Item(2)], true, TestContext.Current.CancellationToken);
+            await otherStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+            closeDialog.TrySetResult();
+            Assert.NotSame(resumed.Task,
+                await Task.WhenAny(resumed.Task, Task.Delay(100, TestContext.Current.CancellationToken)));
+            releaseOther.TrySetResult();
+            await resumed.Task.WaitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            closeDialog.TrySetResult();
+            releaseOther.TrySetResult();
             await owner.StopAsync(TestContext.Current.CancellationToken);
         }
     }
@@ -234,7 +344,7 @@ public sealed class ContentDownloadBatchOwnerTests
             [new DownloadContentConflictPromptItem("episode", conflict)]);
         var processor = new Processor(async (_, token) =>
         {
-            var pending = scope.WaitAsync(DownloadContentConflictDialogContract.CreateRequest(prompt), token);
+            var pending = ShowAsync(scope, DownloadContentConflictDialogContract.CreateRequest(prompt), token);
             waiting.TrySetResult();
             result.TrySetResult(await pending.ConfigureAwait(false));
             return new ContentDownloadBatchResult(0, 1);
@@ -439,6 +549,36 @@ public sealed class ContentDownloadBatchOwnerTests
         }
     }
 
+    [Fact]
+    public async Task DisposeWhilePreparingDefersGateDisposalUntilWorkFinishes()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var started = Signal();
+        var release = Signal();
+        var processor = new Processor(async (_, _) =>
+        {
+            started.TrySetResult();
+            await release.Task.ConfigureAwait(false);
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, new ContentDownloadBatchDialogScope());
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
+            await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+            owner.Dispose();
+            var stop = owner.StopAsync(TestContext.Current.CancellationToken);
+            Assert.False(stop.IsCompleted);
+            release.TrySetResult();
+            await stop.ConfigureAwait(true);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     private static ContentDownloadBatchOwner CreateOwner(
         IContentDownloadBatchProcessor processor,
         ApplicationCancellation lifetime,
@@ -447,6 +587,11 @@ public sealed class ContentDownloadBatchOwnerTests
             NullLogger<ContentDownloadBatchOwner>.Instance);
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static Task<AppDialogResult> ShowAsync(ContentDownloadBatchDialogScope scope,
+        AppDialogRequest request, CancellationToken cancellationToken) =>
+        scope.ShowAsync(request, _ => Task.FromResult(
+            new AppDialogResult(AppDialogOutcome.Canceled, new Dictionary<string, object?>())), cancellationToken);
 
     private static ContentDownloadItem Item(long id) => new(new BilibiliAvidInput(id), true, $"Item {id}");
 

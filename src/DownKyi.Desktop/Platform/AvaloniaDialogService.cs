@@ -36,11 +36,15 @@ internal sealed class AvaloniaDialogService : IAppDialogService
         cancellationToken.ThrowIfCancellationRequested();
         if (_deferral != null)
         {
-            var deferredResult = await _deferral.WaitAsync(request, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (deferredResult != null) return deferredResult;
+            return await _deferral.ShowAsync(request, token => ShowOnUiAsync(request, token), cancellationToken)
+                .ConfigureAwait(false);
         }
 
+        return await ShowOnUiAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AppDialogResult> ShowOnUiAsync(AppDialogRequest request, CancellationToken cancellationToken)
+    {
         if (!Dispatcher.UIThread.CheckAccess())
         {
             return await Dispatcher.UIThread

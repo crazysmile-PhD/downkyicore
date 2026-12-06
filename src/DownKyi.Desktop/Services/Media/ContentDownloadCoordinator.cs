@@ -44,7 +44,27 @@ internal readonly record struct ContentDownloadBatchResult(
     int FailedCount = 0,
     bool Submitted = false,
     string? Summary = null,
-    bool NeedsAttention = false);
+    bool NeedsAttention = false)
+{
+    public static ContentDownloadBatchResult FromDownloadAddResult(DownloadAddResult result, int additionalSkipped = 0)
+    {
+        var skipped = result.SkippedCount + additionalSkipped;
+        var summary = result.Outcome is DownloadAddOutcome.Rejected or DownloadAddOutcome.Canceled or DownloadAddOutcome.Failed
+            ? DownloadAddNotificationFormatter.Create(result).Message
+            : null;
+        if (summary != null && additionalSkipped > 0)
+        {
+            summary += " (" + DownloadAddNotificationFormatter.FormatCounts(
+                result.AddedCount, result.DuplicateCount, result.FailedCount, skipped) + ")";
+        }
+
+        return new ContentDownloadBatchResult(
+            result.AddedCount, skipped, result.DuplicateCount, result.FailedCount,
+            Summary: summary,
+            NeedsAttention: result.Outcome is DownloadAddOutcome.Failed or DownloadAddOutcome.Rejected
+                && result.StopReason != DownloadAddStopReason.SkippedByUser);
+    }
+}
 
 internal readonly record struct ContentDownloadBatchProgress(
     int ProcessedCount,
@@ -316,11 +336,8 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
             var addResult = await addToDownloadSession
                 .AddToDownloadBatch(selection, finalizedDownloads, cancellationToken)
                 .ConfigureAwait(false);
-            return ContentDownloadExecutionResult.Completed(new ContentDownloadBatchResult(
-                addResult.AddedCount,
-                skippedCount + addResult.SkippedCount,
-                addResult.DuplicateCount,
-                addResult.FailedCount));
+            return ContentDownloadExecutionResult.Completed(
+                ContentDownloadBatchResult.FromDownloadAddResult(addResult, skippedCount));
 
             void ReportProgress()
             {

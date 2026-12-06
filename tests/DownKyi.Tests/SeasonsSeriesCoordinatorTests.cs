@@ -50,15 +50,19 @@ public sealed class SeasonsSeriesCoordinatorTests
         var releasePageTwo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var processor = new RecordingBatchProcessor();
+        var metadataRequests = 0;
+        var archiveRequests = 0;
         var client = new TestBilibiliApiClient
         {
             GetStringAsyncHandler = async (request, token) =>
             {
                 if (request.RequestAddress.Contains("/x/series/series?", StringComparison.Ordinal))
                 {
+                    Interlocked.Increment(ref metadataRequests);
                     return """{ "code": 0, "data": { "meta": { "mid": 42, "series_id": 99, "name": "series", "total": 3 } } }""";
                 }
 
+                Interlocked.Increment(ref archiveRequests);
                 if (request.RequestAddress.Contains("pn=2", StringComparison.Ordinal))
                 {
                     pageTwoStarted.TrySetResult();
@@ -94,12 +98,45 @@ public sealed class SeasonsSeriesCoordinatorTests
             Assert.Equal(3, request.Items.Count);
             Assert.Equal(["one", "two", "three"], request.Items.Select(item => item.DisplayName));
             Assert.All(request.Items, item => Assert.Equal("series", item.CollectionTitle));
+            Assert.Equal(1, metadataRequests);
+            Assert.Equal(2, archiveRequests);
         }
         finally
         {
             releasePageTwo.TrySetResult();
             await owner.StopAsync(TestContext.Current.CancellationToken);
         }
+    }
+
+    [Theory]
+    [InlineData(43, 99)]
+    [InlineData(42, 100)]
+    public async Task DownloadAllRejectsSeriesMetadataForAnotherIdentity(long mid, long id)
+    {
+        var processor = new RecordingBatchProcessor();
+        var submitter = new CapturingSubmitter();
+        var archiveRequests = 0;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                if (request.RequestAddress.Contains("/x/series/series?", StringComparison.Ordinal))
+                {
+                    return Task.FromResult($$"""{ "code": 0, "data": { "meta": { "mid": {{mid}}, "series_id": {{id}}, "name": "series", "total": 3 } } }""");
+                }
+
+                archiveRequests++;
+                return Task.FromResult("""{ "code": 0, "data": { "aids": [], "archives": [] } }""");
+            }
+        };
+        var coordinator = new SeasonsSeriesCoordinator(new ThrowingDownloadCoordinator(), client,
+            new RecordingDownloadFactory(), processor, submitter);
+        await coordinator.AddAllToDownloadAsync(42, 99, SeasonsSeriesKind.Series, 2, "series", TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => submitter.Execute!(
+            new Progress<ContentDownloadBatchProgress>(), TestContext.Current.CancellationToken));
+        Assert.Equal(0, archiveRequests);
+        Assert.False(processor.Executed.Task.IsCompleted);
     }
 
     [Theory]

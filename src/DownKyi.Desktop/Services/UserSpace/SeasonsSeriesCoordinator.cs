@@ -103,13 +103,7 @@ internal sealed class SeasonsSeriesCoordinator : ISeasonsSeriesCoordinator
             case SeasonsSeriesKind.Series:
                 var meta = await _client.GetSeriesMetaAsync(id, cancellationToken)
                     .ConfigureAwait(false);
-                var series = await _client.GetSeriesDetailAsync(
-                    mid,
-                    id,
-                    page,
-                    pageSize,
-                    cancellationToken).ConfigureAwait(false);
-                if (series == null || meta == null)
+                if (meta == null)
                 {
                     throw new InvalidOperationException("The requested Bilibili series returned no data.");
                 }
@@ -119,13 +113,25 @@ internal sealed class SeasonsSeriesCoordinator : ISeasonsSeriesCoordinator
                     throw new InvalidOperationException("The requested Bilibili series did not match the supplied uploader and series IDs.");
                 }
 
-                return new SeasonsSeriesPageSnapshot(
-                    series.Archives,
-                    meta.Meta.Name,
-                    meta.Meta.Total);
+                return await LoadSeriesPageAsync(mid, id, page, pageSize, meta.Meta.Name, meta.Meta.Total,
+                    cancellationToken).ConfigureAwait(false);
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
+    }
+
+    private async Task<SeasonsSeriesPageSnapshot> LoadSeriesPageAsync(
+        long mid, long id, int page, int pageSize, string title, int totalCount,
+        CancellationToken cancellationToken)
+    {
+        var series = await _client.GetSeriesDetailAsync(mid, id, page, pageSize, cancellationToken)
+            .ConfigureAwait(false);
+        if (series == null)
+        {
+            throw new InvalidOperationException("The requested Bilibili series returned no data.");
+        }
+
+        return new SeasonsSeriesPageSnapshot(series.Archives, title, totalCount);
     }
 
     public Task<ContentDownloadBatchResult?> AddToDownloadAsync(
@@ -165,11 +171,15 @@ internal sealed class SeasonsSeriesCoordinator : ISeasonsSeriesCoordinator
                 var discoveredCount = 0;
                 var totalCount = 0;
                 var invalidCount = 0;
+                var seriesTitle = string.Empty;
                 for (var page = 1; ; page++)
                 {
-                    var snapshot = await LoadPageAsync(mid, id, kind, page, pageSize, batchToken)
-                        .ConfigureAwait(false);
+                    var snapshot = kind == SeasonsSeriesKind.Series && page > 1
+                        ? await LoadSeriesPageAsync(mid, id, page, pageSize, seriesTitle, totalCount, batchToken)
+                            .ConfigureAwait(false)
+                        : await LoadPageAsync(mid, id, kind, page, pageSize, batchToken).ConfigureAwait(false);
                     batchToken.ThrowIfCancellationRequested();
+                    if (kind == SeasonsSeriesKind.Series) seriesTitle = snapshot.Title;
                     foreach (var archive in snapshot.Archives)
                     {
                         var item = ContentDownloadItem.TryCreate(archive.Bvid, true, archive.Title,

@@ -90,9 +90,10 @@ public sealed class DownloadNavigationVisibilityTests
             AssertCounts(view, "0", "3");
             Assert.False(loadMore.IsVisible);
 
+            using var preparationGate = new SemaphoreSlim(1, 1);
             var batches = Enumerable.Range(1, 60).Select(i => new ContentDownloadBatch(
                 $"Preparation {i}", new AvaloniaUiDispatcher(), new Notifications(), _ => { },
-                new CancellationTokenSource())).ToArray();
+                new CancellationTokenSource(), preparationGate)).ToArray();
             try
             {
                 foreach (var batch in batches) viewModel.PreparationBatches.Add(batch);

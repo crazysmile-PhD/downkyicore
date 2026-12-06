@@ -12,8 +12,9 @@ internal sealed class ContentDownloadBatchDialogScope : IBackgroundDialogDeferra
 
     public ContentDownloadBatch? Current => _current.Value;
 
-    public Task<AppDialogResult?> WaitAsync(AppDialogRequest request, CancellationToken cancellationToken) =>
-        Current?.WaitForUserAsync(request, cancellationToken) ?? Task.FromResult<AppDialogResult?>(null);
+    public Task<AppDialogResult> ShowAsync(AppDialogRequest request,
+        Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken) =>
+        Current?.WaitForUserAsync(request, showDialog, cancellationToken) ?? showDialog(cancellationToken);
 
     public IDisposable Enter(ContentDownloadBatch batch)
     {

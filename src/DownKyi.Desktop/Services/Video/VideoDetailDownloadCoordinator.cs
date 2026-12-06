@@ -87,11 +87,7 @@ internal sealed class VideoDetailDownloadCoordinator : IVideoDetailDownloadCoord
                         var result = await addService
                             .AddToDownloadBatch(selection, [finalizedDownload], batchToken)
                             .ConfigureAwait(false);
-                        return new ContentDownloadBatchResult(
-                            result.AddedCount, result.SkippedCount, result.DuplicateCount, result.FailedCount,
-                            Summary: DownloadAddNotificationFormatter.Create(result).Message,
-                            NeedsAttention: result.Outcome is DownloadAddOutcome.Failed or DownloadAddOutcome.Rejected
-                                && result.StopReason != DownloadAddStopReason.SkippedByUser);
+                        return ContentDownloadBatchResult.FromDownloadAddResult(result);
                     },
                     cancellationToken).ConfigureAwait(false);
                 return DownloadAddResult.Submitted;
