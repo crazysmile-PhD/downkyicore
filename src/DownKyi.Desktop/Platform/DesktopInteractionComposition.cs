@@ -1,5 +1,6 @@
 using System;
 using DownKyi.Application.Desktop;
+using DownKyi.Services.Media;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DownKyi.Platform;
@@ -11,6 +12,8 @@ internal static class DesktopInteractionComposition
         services.AddSingleton<NavigationViewModelFactory>();
         services.AddSingleton<IAppNavigationService, AvaloniaNavigationService>();
         services.AddSingleton<DialogContentFactory>();
+        services.AddSingleton<ContentDownloadBatchDialogScope>();
+        services.AddSingleton<IBackgroundDialogDeferral>(GetBackgroundDialogDeferral);
         services.AddSingleton<IAppDialogService, AvaloniaDialogService>();
         services.AddSingleton<IUserNotificationService, DesktopNotificationService>();
         services.AddSingleton<IDesktopInteractionContext, DesktopInteractionContext>();
@@ -29,4 +32,7 @@ internal static class DesktopInteractionComposition
 
         return services;
     }
+
+    private static IBackgroundDialogDeferral GetBackgroundDialogDeferral(IServiceProvider provider) =>
+        provider.GetRequiredService<ContentDownloadBatchDialogScope>();
 }

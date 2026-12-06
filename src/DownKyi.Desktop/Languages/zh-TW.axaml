@@ -103,6 +103,20 @@
     <system:String x:Key="DownloadSelectedPublication">下載所選項目</system:String>
     <system:String x:Key="DownloadAllPublication">下載全部</system:String>
     <system:String x:Key="PreparingDownloads">正在準備下載</system:String>
+    <system:String x:Key="DownloadPreparationBulkHint">僅處理目前等待確認的任務：畫質無法使用時改用其他可用畫質（如 1080P → 720P）；音訊或影片無法使用時，可能只下載可用部分。可點選「處理問題」查看詳情。</system:String>
+    <system:String x:Key="DownloadPreparationUseAvailableAll">全部接受畫質或內容調整</system:String>
+    <system:String x:Key="DownloadPreparationSkipDuplicatesAll">跳過所有重複項</system:String>
+    <system:String x:Key="DownloadPreparationSkipUnavailableAll">跳過所有無法使用項目</system:String>
+    <system:String x:Key="DownloadPreparationClearFailures">清除失敗記錄</system:String>
+    <system:String x:Key="DownloadPreparationEmpty">目前沒有準備任務</system:String>
+    <system:String x:Key="DownloadPreparationTasks">準備任務</system:String>
+    <system:String x:Key="DownloadPreparationQueued">排隊中</system:String>
+    <system:String x:Key="DownloadPreparationWaiting">等待處理</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">下載準備工作需要處理，請前往下載管理。</system:String>
+    <system:String x:Key="DownloadPreparationSubmitted">下載準備工作已送出</system:String>
+    <system:String x:Key="DownloadPreparationProgress">正在準備 {0} / {1}</system:String>
+    <system:String x:Key="DownloadPreparationResolve">處理問題</system:String>
+    <system:String x:Key="DownloadPreparationDismiss">移除紀錄</system:String>
     <system:String x:Key="CancelDownloadPreparation">取消準備</system:String>
     <system:String x:Key="TipDownloadPreparationAlreadyRunning">目前正在準備下載。請先取消準備，再重新選擇加入方式。</system:String>
     <system:String x:Key="PublicationWait">請稍候…</system:String>
@@ -300,6 +314,7 @@
     <system:String x:Key="OptionalFields">可選欄位：</system:String>
     <system:String x:Key="DisplayOrder">序號</system:String>
     <system:String x:Key="DisplaySection">影片章節</system:String>
+    <system:String x:Key="DisplayCollectionOrMainTitle">合集名稱（無合集時使用影片標題）</system:String>
     <system:String x:Key="DisplayMainTitle">影片標題</system:String>
     <system:String x:Key="DisplayPageTitle">分P標題</system:String>
     <system:String x:Key="DisplayVideoZone">影片分區</system:String>
@@ -492,6 +507,7 @@
     <system:String x:Key="DownloadUnavailableReasonAccessRestrictedOrUnavailable">目前帳號可能沒有存取權限，或者影片已經不可見。</system:String>
     <system:String x:Key="DownloadUnavailableReasonVideoUnavailable">影片已失效、不可見或無法取得稿件資料。</system:String>
     <system:String x:Key="DownloadUnavailableReasonNoPlaybackResource">沒有找到可下載的影片或音訊資源。</system:String>
+    <system:String x:Key="DownloadUnavailableReasonIoFailure">讀取或寫入時發生 I/O 錯誤，請檢查網路和儲存空間。</system:String>
     <system:String x:Key="DownloadUnavailableReasonNetworkFailure">取得影片資料時發生網路錯誤。</system:String>
     <system:String x:Key="DownloadUnavailableReasonRequestTimedOut">取得影片資料或播放資源時逾時。</system:String>
     <system:String x:Key="DownloadUnavailableReasonInvalidResponse">B 站傳回的影片資料無法辨識或不完整。</system:String>

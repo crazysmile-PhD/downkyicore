@@ -103,6 +103,20 @@
     <system:String x:Key="DownloadSelectedPublication">Download selected</system:String>
     <system:String x:Key="DownloadAllPublication">Download all</system:String>
     <system:String x:Key="PreparingDownloads">Preparing downloads</system:String>
+    <system:String x:Key="DownloadPreparationBulkHint">Only tasks currently awaiting confirmation are affected. If the requested quality is unavailable, another available quality will be used (for example, 1080P → 720P). If audio or video is unavailable, only the available parts may be downloaded. Select Review for details.</system:String>
+    <system:String x:Key="DownloadPreparationUseAvailableAll">Accept quality or content changes</system:String>
+    <system:String x:Key="DownloadPreparationSkipDuplicatesAll">Skip duplicates</system:String>
+    <system:String x:Key="DownloadPreparationSkipUnavailableAll">Skip unavailable items</system:String>
+    <system:String x:Key="DownloadPreparationClearFailures">Clear failed records</system:String>
+    <system:String x:Key="DownloadPreparationEmpty">No preparation tasks</system:String>
+    <system:String x:Key="DownloadPreparationTasks">Preparing downloads</system:String>
+    <system:String x:Key="DownloadPreparationQueued">Queued</system:String>
+    <system:String x:Key="DownloadPreparationWaiting">Needs attention</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">A download batch needs attention in Download Manager.</system:String>
+    <system:String x:Key="DownloadPreparationSubmitted">Download preparation queued</system:String>
+    <system:String x:Key="DownloadPreparationProgress">Preparing {0} / {1}</system:String>
+    <system:String x:Key="DownloadPreparationResolve">Review</system:String>
+    <system:String x:Key="DownloadPreparationDismiss">Dismiss</system:String>
     <system:String x:Key="CancelDownloadPreparation">Cancel preparation</system:String>
     <system:String x:Key="TipDownloadPreparationAlreadyRunning">Downloads are being prepared. Cancel preparation before choosing how to add them again.</system:String>
     <system:String x:Key="PublicationWait">Please wait…</system:String>
@@ -300,6 +314,7 @@
     <system:String x:Key="OptionalFields">Optional fields:</system:String>
     <system:String x:Key="DisplayOrder">Number</system:String>
     <system:String x:Key="DisplaySection">Video chapter</system:String>
+    <system:String x:Key="DisplayCollectionOrMainTitle">Collection title (video title if unavailable)</system:String>
     <system:String x:Key="DisplayMainTitle">Video title</system:String>
     <system:String x:Key="DisplayPageTitle">Part title</system:String>
     <system:String x:Key="DisplayVideoZone">Video category</system:String>
@@ -492,6 +507,7 @@
     <system:String x:Key="DownloadUnavailableReasonAccessRestrictedOrUnavailable">This account may not have access, or the video may no longer be visible.</system:String>
     <system:String x:Key="DownloadUnavailableReasonVideoUnavailable">The video is unavailable, hidden, or its metadata could not be loaded.</system:String>
     <system:String x:Key="DownloadUnavailableReasonNoPlaybackResource">No downloadable video or audio resource was found.</system:String>
+    <system:String x:Key="DownloadUnavailableReasonIoFailure">An I/O error occurred while reading or writing. Check the network and storage.</system:String>
     <system:String x:Key="DownloadUnavailableReasonNetworkFailure">A network error occurred while loading the video.</system:String>
     <system:String x:Key="DownloadUnavailableReasonRequestTimedOut">The video metadata or playback request timed out.</system:String>
     <system:String x:Key="DownloadUnavailableReasonInvalidResponse">Bilibili returned incomplete or unrecognized video data.</system:String>

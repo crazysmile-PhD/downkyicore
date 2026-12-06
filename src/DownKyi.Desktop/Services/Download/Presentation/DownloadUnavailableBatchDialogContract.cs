@@ -24,7 +24,8 @@ internal enum DownloadUnavailableReason
     RequestTimedOut,
     InvalidResponse,
     ApiRejected,
-    NoDownloadData
+    NoDownloadData,
+    IoFailure
 }
 
 internal sealed record DownloadUnavailableBatchPromptItem

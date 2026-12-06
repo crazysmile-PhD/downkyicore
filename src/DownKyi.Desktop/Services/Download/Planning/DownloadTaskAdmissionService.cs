@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
 using DownKyi.Domain.Downloads;
+using DownKyi.Platform;
 using DownKyi.ViewModels.DownloadManager;
 
 namespace DownKyi.Services.Download;
@@ -23,6 +24,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     private readonly DownloadCommittedTaskDispatcher _committedTaskDispatcher;
     private readonly IDownloadRuntimeAvailability _runtimeAvailability;
     private readonly IPhysicalOutputPathResolver _physicalOutputPathResolver;
+    private readonly IUiDispatcher? _uiDispatcher;
     private readonly SemaphoreSlim _admissionGate = new(1, 1);
     private bool _disposed;
 
@@ -34,7 +36,8 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         DownloadTaskProjectionStore projections,
         DownloadCommittedTaskDispatcher committedTaskDispatcher,
         IDownloadRuntimeAvailability runtimeAvailability,
-        IPhysicalOutputPathResolver physicalOutputPathResolver)
+        IPhysicalOutputPathResolver physicalOutputPathResolver,
+        IUiDispatcher? uiDispatcher = null)
     {
         _downloadLists = downloadLists ?? throw new ArgumentNullException(nameof(downloadLists));
         _outputReservations = outputReservations
@@ -48,6 +51,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             ?? throw new ArgumentNullException(nameof(runtimeAvailability));
         _physicalOutputPathResolver = physicalOutputPathResolver
             ?? throw new ArgumentNullException(nameof(physicalOutputPathResolver));
+        _uiDispatcher = uiDispatcher;
     }
 
     public async Task<bool> AdmitAsync(
@@ -106,9 +110,16 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             item.DownloadBase.FilePath = admittedBasePath;
 
             await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(true);
-            _downloadLists.AddDownloading(item);
             var taskId = new DownloadTaskId(item.DownloadBase.Id);
-            await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+            try
+            {
+                if (_uiDispatcher == null) _downloadLists.AddDownloading(item);
+                else await _uiDispatcher.InvokeAsync(() => _downloadLists.AddDownloading(item)).ConfigureAwait(true);
+            }
+            finally
+            {
+                await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+            }
             return true;
         }
         finally

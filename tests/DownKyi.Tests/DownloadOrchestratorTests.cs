@@ -13,6 +13,19 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadOrchestratorTests
 {
+    [Fact]
+    public async Task PauseAcknowledgementAfterCompletionDoesNotReportAnError()
+    {
+        using var context = new OrchestratorContext();
+        var taskId = (await context.AddQueuedTasksAsync(1))[0];
+        var token = TestContext.Current.CancellationToken;
+        await context.StateWriter.StartAsync(taskId, token);
+        await context.StateWriter.CompleteAsync(taskId, new DownloadCompletion(1, "finished", null), token);
+
+        await context.StateWriter.ConfirmPausedIfPausingAsync(taskId, token);
+        Assert.Null(await context.Tasks.FindAsync(taskId, token));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(4)]

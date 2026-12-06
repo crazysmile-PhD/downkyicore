@@ -14,6 +14,19 @@ namespace DownKyi.Desktop.Tests;
 public sealed class AvaloniaDialogServiceTests
 {
     [AvaloniaFact]
+    public async Task DeferredBatchDecisionReturnsWithoutOpeningDialog()
+    {
+        var provider = new ServiceCollection().BuildServiceProvider();
+        await using var providerScope = provider.ConfigureAwait(true);
+        var expected = new AppDialogResult(AppDialogOutcome.Accepted, new Dictionary<string, object?>());
+        var service = new AvaloniaDialogService(new DialogContentFactory(provider), new AvaloniaDesktopContext(),
+            new CompletedDeferral(expected));
+        var result = await service.ShowAsync(new AppDialogRequest(AppDialog.DownloadContentConflict),
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Same(expected, result);
+    }
+
+    [AvaloniaFact]
     public async Task SynchronousCloseDuringOpenReturnsWithoutShowingAClosedWindow()
     {
         DesktopTestResources.EnsureDownloadProjectionResources();
@@ -70,6 +83,12 @@ public sealed class AvaloniaDialogServiceTests
                 "migration failed",
                 failure));
         }
+    }
+
+    private sealed class CompletedDeferral(AppDialogResult result) : IBackgroundDialogDeferral
+    {
+        public Task<AppDialogResult?> WaitAsync(AppDialogRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult<AppDialogResult?>(result);
     }
 
     private sealed class ApplicationLifecycleStub : IApplicationLifecycle

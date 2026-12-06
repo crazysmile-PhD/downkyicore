@@ -21,6 +21,7 @@ public enum FileNamePart
 
     UpMid,
     UpName,
+    CollectionOrMainTitle,
 
     Slash = 100,
 

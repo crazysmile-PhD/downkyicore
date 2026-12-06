@@ -266,7 +266,7 @@ internal sealed record PreparedDownloadSection(
     VideoSection Section,
     IReadOnlyList<PreparedDownloadPage> Pages);
 
-internal sealed record PreparedDownload(IReadOnlyList<PreparedDownloadSection> Sections)
+internal sealed record PreparedDownload(IReadOnlyList<PreparedDownloadSection> Sections, string? CollectionTitle = null)
 {
     public static PreparedDownload Create(
         VideoInfoView video,
@@ -282,7 +282,7 @@ internal sealed record PreparedDownload(IReadOnlyList<PreparedDownloadSection> S
                 return new PreparedDownloadSection(
                     section,
                     section.VideoPages.Select(page => PreparedDownloadPage.Create(page, video)).ToArray());
-            }).ToArray());
+            }).ToArray(), video.CollectionTitle);
     }
 }
 
@@ -303,4 +303,5 @@ internal sealed record FinalizedDownload(
     IReadOnlyList<FinalizedDownloadSection> Sections,
     DownloadPlanningStopReason? StopReason,
     int CandidateCount,
-    int SkippedCount);
+    int SkippedCount,
+    string? CollectionTitle = null);

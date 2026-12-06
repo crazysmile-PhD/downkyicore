@@ -572,7 +572,8 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
         Assert.Contains("CancellationToken", favoritesCoordinatorSource, StringComparison.Ordinal);
         Assert.Contains("Task.Run", downloadCoordinatorSource, StringComparison.Ordinal);
         Assert.Contains("_serviceFactory.Create", downloadCoordinatorSource, StringComparison.Ordinal);
-        Assert.Contains("DownloadAddCoordinator", downloadCoordinatorSource, StringComparison.Ordinal);
+        Assert.Contains("SelectBatchAsync", downloadCoordinatorSource, StringComparison.Ordinal);
+        Assert.Contains("ExecuteBatchAsync", downloadCoordinatorSource, StringComparison.Ordinal);
 
         foreach (var source in viewModelPaths.Select(File.ReadAllText))
         {

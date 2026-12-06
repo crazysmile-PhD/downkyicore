@@ -1,9 +1,24 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:DownKyi.ViewModels"
+             xmlns:media="clr-namespace:DownKyi.Services.Media"
              x:Class="DownKyi.Views.ViewDownloadManager"
              x:DataType="vm:DownloadManagerViewModel"
              Background="{DynamicResource SpacePaper}">
+    <UserControl.Styles>
+        <Style Selector="Button.preparation-tab"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="0,0,0,3" /><Setter Property="Padding" Value="20,12" /><Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" /></Style>
+        <Style Selector="Button.preparation-tab.selected"><Setter Property="Foreground" Value="{DynamicResource SpaceInk}" /><Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" /></Style>
+        <Style Selector="TextBlock.preparation-status"><Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" /></Style>
+        <Style Selector="TextBlock.preparation-status.waiting"><Setter Property="Foreground" Value="{DynamicResource DownloadWarning}" /></Style>
+        <Style Selector="TextBlock.preparation-status.failed"><Setter Property="Foreground" Value="{DynamicResource DownloadWarning}" /></Style>
+    </UserControl.Styles>
+    <UserControl.Resources>
+        <ControlTheme x:Key="PreparationListItem" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template"><ControlTemplate><ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch" /></ControlTemplate></Setter>
+        </ControlTheme>
+    </UserControl.Resources>
     <Grid RowDefinitions="Auto,16,*" Margin="24,18,24,20">
         <Border BorderBrush="{DynamicResource SpaceInk}" BorderThickness="0,0,0,1" Padding="0,0,0,12">
             <Grid Name="DownloadPageHeader" ColumnDefinitions="Auto,*,Auto" MinHeight="56">
@@ -15,7 +30,8 @@
                                    Foreground="{DynamicResource SpaceInk}" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <ListBox Name="NameLeftTabHeaders" Grid.Column="2" VerticalAlignment="Center"
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <ListBox Name="NameLeftTabHeaders" VerticalAlignment="Center"
                          Theme="{StaticResource PersonalTabs}" ItemContainerTheme="{StaticResource DownloadSectionItem}"
                          ItemsSource="{Binding TabHeaders}" SelectedIndex="{Binding SelectTabId}">
                     <Interaction.Behaviors>
@@ -28,9 +44,53 @@
                         <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                 </ListBox>
+                <Button Name="PreparationTab" Classes="preparation-tab" Classes.selected="{Binding IsPreparationSelected}"
+                        Command="{Binding ShowPreparationCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{DynamicResource DownloadPreparationTasks}" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding PreparationBatches.Count}" FontFamily="Cascadia Mono,Consolas,monospace" />
+                    </StackPanel>
+                </Button>
+                </StackPanel>
             </Grid>
         </Border>
         <ContentControl Name="DownloadRegion" Grid.Row="2" Content="{Binding RegionContent}"
+                        IsVisible="{Binding !IsPreparationSelected}"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <Grid Name="PreparationPanel" Grid.Row="2" IsVisible="{Binding IsPreparationSelected}" RowDefinitions="Auto,*,Auto">
+            <StackPanel Spacing="10" Margin="0,0,0,14">
+                <TextBlock Text="{DynamicResource DownloadPreparationTasks}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource SpaceInk}" />
+                <TextBlock Text="{DynamicResource DownloadPreparationBulkHint}" Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+                <WrapPanel Orientation="Horizontal">
+                    <Button Margin="0,0,8,8" Theme="{StaticResource DownloadActionButton}" Command="{Binding PreparationOwner.UseAvailableCommand}" Content="{DynamicResource DownloadPreparationUseAvailableAll}" />
+                    <Button Margin="0,0,8,8" Theme="{StaticResource DownloadActionButton}" Command="{Binding PreparationOwner.SkipDuplicatesCommand}" Content="{DynamicResource DownloadPreparationSkipDuplicatesAll}" />
+                    <Button Margin="0,0,8,8" Theme="{StaticResource DownloadActionButton}" Command="{Binding PreparationOwner.SkipUnavailableCommand}" Content="{DynamicResource DownloadPreparationSkipUnavailableAll}" />
+                    <Button Margin="0,0,8,8" Theme="{StaticResource DownloadActionButton}" Command="{Binding PreparationOwner.ClearFailuresCommand}" Content="{DynamicResource DownloadPreparationClearFailures}" />
+                </WrapPanel>
+            </StackPanel>
+            <Grid Grid.Row="1">
+                <ListBox Name="PreparationList" ItemsSource="{Binding PreparationBatches}" ItemContainerTheme="{StaticResource PreparationListItem}"
+                         Background="Transparent" BorderThickness="0"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="media:ContentDownloadBatch">
+                            <Border Padding="12,14" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SpaceRule}">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                    <StackPanel Spacing="5" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SpaceInk}"><ToolTip.Tip><TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxWidth="500" /></ToolTip.Tip></TextBlock>
+                                        <TextBlock Text="{Binding Status}" Classes="preparation-status" Classes.waiting="{Binding IsWaiting}" Classes.failed="{Binding IsFinished}" TextWrapping="Wrap" />
+                                        <ProgressBar IsVisible="{Binding HasProgress}" Value="{Binding ProcessedCount}" Maximum="{Binding TotalCount}" Height="4" Theme="{StaticResource DownloadProgress}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding IsWaiting}" Command="{Binding ResolveCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationResolve}" />
+                                    <Button Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding !IsFinished}" Command="{Binding CancelCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource CancelDownloadPreparation}" />
+                                    <Button Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding IsFinished}" Command="{Binding DismissCommand}" Theme="{StaticResource DownloadActionButton}" Content="{DynamicResource DownloadPreparationDismiss}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock IsVisible="{Binding !PreparationBatches.Count}" Text="{DynamicResource DownloadPreparationEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SpaceMuted}" />
+            </Grid>
+        </Grid>
     </Grid>
 </UserControl>

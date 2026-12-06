@@ -9,6 +9,38 @@ namespace DownKyi.Infrastructure.Tests;
 
 public sealed class SettingsStoreTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DefaultNamingMigratesToCollectionAwareTokenWithoutChangingCustomTemplates(bool useDefault)
+    {
+        var directory = CreateTestDirectory();
+        var path = Path.Combine(directory, "settings.json");
+        var legacy = useDefault
+            ? new[] { 3, 100, 2, 100, 1, 102, 4, 102, 7, 102, 8 }
+            : new[] { 14, 100, 3, 102, 4 };
+        try
+        {
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+            {
+                SchemaVersion = 1,
+                Video = new { FileNameParts = legacy }
+            }), TestContext.Current.CancellationToken);
+            using var store = new SettingsStore(path);
+            var expected = useDefault
+                ? ApplicationSettingsDefaults.FileNameParts
+                : legacy.Select(value => (FileNamePart)value).ToImmutableArray();
+            Assert.Equal(expected, store.Current.Video.FileNameParts);
+            await store.FlushAsync(TestContext.Current.CancellationToken);
+            using var reopened = new SettingsStore(path);
+            Assert.Equal(expected, reopened.Current.Video.FileNameParts);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     [Fact]
     public async Task EqualValuesAndRecreatedCollectionsPreserveThePublishedSnapshotAndFile()
     {

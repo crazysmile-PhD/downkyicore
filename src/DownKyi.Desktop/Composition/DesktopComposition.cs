@@ -90,8 +90,12 @@ internal static class DesktopComposition
         services.AddSingleton<IVideoDetailDownloadCoordinator, VideoDetailDownloadCoordinator>();
         services.AddSingleton<IContentInfoServiceFactory, ContentInfoServiceFactory>();
         services.AddSingleton<ContentDownloadCoordinator>();
+        services.AddSingleton<IContentDownloadBatchProcessor>(provider =>
+            provider.GetRequiredService<ContentDownloadCoordinator>());
         services.AddSingleton<ContentDownloadBatchOwner>();
         services.AddSingleton<IContentDownloadCoordinator>(provider =>
+            provider.GetRequiredService<ContentDownloadBatchOwner>());
+        services.AddSingleton<IDownloadBatchSubmitter>(provider =>
             provider.GetRequiredService<ContentDownloadBatchOwner>());
         services.AddSingleton<IHostedService>(provider =>
             provider.GetRequiredService<ContentDownloadBatchOwner>());

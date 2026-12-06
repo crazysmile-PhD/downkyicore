@@ -22,15 +22,17 @@ namespace DownKyi.Services.Media;
 internal sealed record ContentDownloadItem(
     BilibiliMediaInput Input,
     bool IsSelected,
-    string? DisplayName = null)
+    string? DisplayName = null,
+    string? CollectionTitle = null)
 {
     public static ContentDownloadItem? TryCreate(
         string? source,
         bool isSelected,
-        string? displayName = null)
+        string? displayName = null,
+        string? collectionTitle = null)
     {
         return BilibiliInputParser.Parse(source) is BilibiliMediaInput input
-            ? new ContentDownloadItem(input, isSelected, displayName)
+            ? new ContentDownloadItem(input, isSelected, displayName, collectionTitle)
             : null;
     }
 }
@@ -39,11 +41,19 @@ internal readonly record struct ContentDownloadBatchResult(
     int AddedCount,
     int SkippedCount,
     int DuplicateCount = 0,
-    int FailedCount = 0);
+    int FailedCount = 0,
+    bool Submitted = false,
+    string? Summary = null,
+    bool NeedsAttention = false);
 
 internal readonly record struct ContentDownloadBatchProgress(
     int ProcessedCount,
     int TotalCount);
+
+internal sealed record ContentDownloadBatchRequest(
+    IAddToDownloadSession Session,
+    IReadOnlyList<ContentDownloadItem> Items,
+    DownloadAddSelection Selection);
 
 internal interface IContentInfoServiceFactory
 {
@@ -114,7 +124,19 @@ internal interface IContentDownloadCoordinator
         IProgress<ContentDownloadBatchProgress>? progress = null);
 }
 
-internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator
+internal interface IContentDownloadBatchProcessor
+{
+    Task<ContentDownloadBatchRequest?> SelectBatchAsync(
+        IReadOnlyList<ContentDownloadItem> selectedItems,
+        CancellationToken cancellationToken);
+
+    Task<ContentDownloadBatchResult?> ExecuteBatchAsync(
+        ContentDownloadBatchRequest request,
+        IProgress<ContentDownloadBatchProgress>? progress,
+        CancellationToken cancellationToken);
+}
+
+internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, IContentDownloadBatchProcessor
 {
     private readonly IAddToDownloadServiceFactory _serviceFactory;
     private readonly IContentInfoServiceFactory _infoServiceFactory;
@@ -156,23 +178,45 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator
         progress?.Report(new ContentDownloadBatchProgress(
             ProcessedCount: 0,
             TotalCount: selectedItems.Length));
-        var addToDownloadSession = _serviceFactory.Create(ToPlayStreamType(selectedItems[0].Input));
-        var flow = await DownloadAddCoordinator.AddToDownloadIfSelectionAcceptedAsync(
-            () => addToDownloadSession.SelectDownloadAsync(cancellationToken: cancellationToken),
-            selection => AddItemsAsync(
-                addToDownloadSession,
-                selectedItems,
-                selection,
-                progress,
-                cancellationToken),
-            cancellationToken).ConfigureAwait(true);
-        return flow is
+        var request = await SelectBatchAsync(selectedItems, cancellationToken).ConfigureAwait(true);
+        return request == null
+            ? null
+            : await ExecuteBatchAsync(request, progress, cancellationToken).ConfigureAwait(true);
+    }
+
+    public async Task<ContentDownloadBatchRequest?> SelectBatchAsync(
+        IReadOnlyList<ContentDownloadItem> selectedItems,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(selectedItems);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (selectedItems.Count == 0)
         {
-            Outcome: DownloadAddFlowOutcome.Completed,
-            Value: { Canceled: false } execution
+            throw new ArgumentException("A download batch requires at least one item.", nameof(selectedItems));
         }
-            ? execution.BatchResult
+
+        var session = _serviceFactory.Create(ToPlayStreamType(selectedItems[0].Input));
+        var selection = await session.SelectDownloadAsync(cancellationToken: cancellationToken)
+            .ConfigureAwait(true);
+        cancellationToken.ThrowIfCancellationRequested();
+        return selection is { Outcome: DownloadSelectionOutcome.Accepted, Selection: { } accepted }
+            ? new ContentDownloadBatchRequest(session, selectedItems.ToArray(), accepted)
             : null;
+    }
+
+    public async Task<ContentDownloadBatchResult?> ExecuteBatchAsync(
+        ContentDownloadBatchRequest request,
+        IProgress<ContentDownloadBatchProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var execution = await AddItemsAsync(
+            request.Session,
+            request.Items.ToArray(),
+            request.Selection,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+        return execution.Canceled ? null : execution.BatchResult;
     }
 
     private Task<ContentDownloadExecutionResult> AddItemsAsync(
@@ -228,7 +272,9 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator
                 }
                 else
                 {
-                    preparedDownloads.Add(preparedDownload);
+                    preparedDownloads.Add(string.IsNullOrWhiteSpace(item.CollectionTitle)
+                        ? preparedDownload
+                        : preparedDownload with { CollectionTitle = item.CollectionTitle });
                 }
 
                 processedCount++;

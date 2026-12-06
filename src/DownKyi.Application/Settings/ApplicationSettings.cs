@@ -10,7 +10,7 @@ public static class ApplicationSettingsDefaults
 
     public static ImmutableArray<FileNamePart> FileNameParts { get; } =
     [
-        FileNamePart.MainTitle,
+        FileNamePart.CollectionOrMainTitle,
         FileNamePart.Slash,
         FileNamePart.Section,
         FileNamePart.Slash,

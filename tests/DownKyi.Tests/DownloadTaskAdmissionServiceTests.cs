@@ -6,6 +6,7 @@ using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
+using DownKyi.Platform;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Data.Sqlite;
@@ -18,6 +19,31 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         Path.GetTempPath(),
         "downkyi-admission-tests",
         Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task BackgroundAdmissionPublishesListChangesThroughUiDispatcher()
+    {
+        Directory.CreateDirectory(_directory);
+        using var store = CreateStore();
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        var state = new DownloadListState();
+        var dispatcher = new TrackingDispatcher();
+        var queued = new RecordingDownloadTaskQueue();
+        using var admission = CreateAdmission(state, tasks, history, projections, queued, dispatcher: dispatcher);
+        var observedOnDispatcher = false;
+        ((System.Collections.Specialized.INotifyCollectionChanged)state.Downloading).CollectionChanged += (_, _) =>
+            observedOnDispatcher = dispatcher.InDispatch;
+
+        var item = CreateItem("ui-dispatch", Path.Combine(_directory, "item"), 42);
+        Assert.True(await Task.Run(() => admission.AdmitAsync(item, TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken));
+        Assert.True(observedOnDispatcher);
+        Assert.Single(state.Downloading);
+        Assert.Single(queued.Enqueued);
+    }
 
     [Fact]
     public async Task ConcurrentAdmissionsPersistDistinctOutputPathsBeforeQueueing()
@@ -1282,7 +1308,8 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         DownloadTaskProjectionStore projections,
         IDownloadTaskQueue queue,
         IPhysicalOutputPathResolver? resolver = null,
-        IDownloadRuntimeAvailability? runtimeAvailability = null)
+        IDownloadRuntimeAvailability? runtimeAvailability = null,
+        IUiDispatcher? dispatcher = null)
     {
         var stateWriter = new DownloadTaskStateWriter(tasks);
         return new DownloadTaskAdmissionService(
@@ -1293,7 +1320,8 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             projections,
             new DownloadCommittedTaskDispatcher(queue, stateWriter),
             runtimeAvailability ?? new ReadyDownloadRuntimeAvailability(),
-            resolver ?? new RecordingPhysicalOutputPathResolver(static path => path));
+            resolver ?? new RecordingPhysicalOutputPathResolver(static path => path),
+            dispatcher);
     }
 
     private static async Task CompleteItemAsync(
@@ -1489,6 +1517,18 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         {
             Inputs.Add(logicalBasePath);
             return resolve(logicalBasePath);
+        }
+    }
+
+    private sealed class TrackingDispatcher : IUiDispatcher
+    {
+        public bool InDispatch { get; private set; }
+        public Task InvokeAsync(Action action)
+        {
+            InDispatch = true;
+            try { action(); }
+            finally { InDispatch = false; }
+            return Task.CompletedTask;
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Downloads;
@@ -12,12 +13,30 @@ using DownKyi.Platform;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
 
 public sealed class DownloadManagerCoordinatorTests
 {
+    [Fact]
+    public async Task UserDeletionLogsCancellationWithSafeTaskIdentifier()
+    {
+        var logger = new RecordingLogger<DownloadManagerCoordinator>();
+        using var context = new CoordinatorContext(logger: logger);
+        var item = context.CreateDownloadingItem("private-task-id", DownloadStatus.WaitForDownload);
+        context.State.AddDownloading(item);
+        await context.Storage.AddDownloadingAsync(item, TestContext.Current.CancellationToken);
+        await context.Coordinator.DeleteAsync(item, TestContext.Current.CancellationToken);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("event=download.task.cancel_requested", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("reason=user_delete", entry.Message, StringComparison.Ordinal);
+        Assert.Contains(DownloadDiagnosticLogger.ShortId(item.DownloadBase.Id), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(item.DownloadBase.Id, entry.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task PauseAllDelegatesIntentWithoutMutatingQueuedItems()
     {
@@ -561,7 +580,8 @@ public sealed class DownloadManagerCoordinatorTests
             IDownloadRuntimeAvailability? runtimeAvailability = null,
             IDownloadSchedulerControl? schedulerControl = null,
             bool useStaging = false,
-            IUiDispatcher? uiDispatcher = null)
+            IUiDispatcher? uiDispatcher = null,
+            ILogger<DownloadManagerCoordinator>? logger = null)
         {
             Directory.CreateDirectory(_directory);
             _databasePath = Path.Combine(_directory, "download.db");
@@ -601,7 +621,8 @@ public sealed class DownloadManagerCoordinatorTests
                 fileService,
                 State,
                 Launcher,
-                uiDispatcher ?? new ImmediateUiDispatcher());
+                uiDispatcher ?? new ImmediateUiDispatcher(),
+                logger);
         }
 
         public SqliteDownloadTaskStore Store { get; private set; }
@@ -920,5 +941,15 @@ public sealed class DownloadManagerCoordinatorTests
                 new DownloadRuntimeUnavailableException(
                     "Synthetic unavailable download runtime.")));
         }
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+        public IReadOnlyCollection<(LogLevel Level, string Message)> Entries => _entries.ToArray();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => _entries.Enqueue((logLevel, formatter(state, exception)));
     }
 }

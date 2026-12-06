@@ -6,6 +6,7 @@ using DownKyi.Domain.Downloads;
 using DownKyi.Presentation;
 using DownKyi.Services;
 using DownKyi.Services.Download;
+using DownKyi.Services.Media;
 using DownKyi.Services.Video;
 
 namespace DownKyi.Tests;
@@ -69,13 +70,47 @@ public sealed class VideoDetailDownloadCoordinatorTests
             isAll: false,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result.AddedCount);
+        Assert.Equal(DownloadAddOutcome.Submitted, result.Outcome);
         Assert.Equal(1, session.PrepareCount);
         Assert.Equal(1, session.AddCount);
-        Assert.Same(video, Assert.Single(Assert.Single(session.CreatedPreparedDownload!.Sections).Pages).Video);
+        Assert.NotSame(video, Assert.Single(Assert.Single(session.CreatedPreparedDownload!.Sections).Pages).Video);
         Assert.Equal(session.Selection.Directory, session.ReceivedDirectory);
         Assert.NotNull(session.ReceivedFinalizedDownload);
         Assert.Same(page, session.ReceivedSubtitlePage);
+    }
+
+    [Fact]
+    public async Task SubmissionCapturesSelectionBeforeBackgroundPreparation()
+    {
+        var session = new RecordingSession();
+        var submitter = new DeferredBatchSubmitter();
+        var coordinator = CreateCoordinator(new RecordingFactory(session), submitter);
+        var page = new VideoPage { IsSelected = true, Name = "original" };
+        var video = new VideoInfoView { Title = "original title" };
+        using var pageCancellation = new CancellationTokenSource();
+
+        var result = await coordinator.AddAsync(
+            new BilibiliBvidInput("BV17x411w7KC"), video,
+            [new VideoSection { VideoPages = [page] }], false, pageCancellation.Token);
+        Assert.Equal(DownloadAddOutcome.Submitted, result.Outcome);
+        Assert.Equal(0, session.PrepareCount);
+        await pageCancellation.CancelAsync();
+
+        page.IsSelected = true;
+        page.Name = "changed";
+        video.Title = "changed title";
+        var second = await coordinator.AddAsync(
+            new BilibiliBvidInput("BV17x411w7KC"), video,
+            [new VideoSection { VideoPages = [page] }], false, TestContext.Current.CancellationToken);
+        Assert.Equal(DownloadAddOutcome.Submitted, second.Outcome);
+        Assert.Equal(2, submitter.Count);
+        Assert.Equal(0, session.PrepareCount);
+        page.IsSelected = false;
+        await submitter.RunAsync(0, TestContext.Current.CancellationToken);
+        var prepared = Assert.Single(Assert.Single(session.CreatedPreparedDownload!.Sections).Pages);
+        Assert.True(prepared.Page.IsSelected);
+        Assert.Equal("original", prepared.Page.Name);
+        Assert.Equal("original title", prepared.Video.Title);
     }
 
     private sealed class RecordingFactory(IAddToDownloadSession? session = null)
@@ -163,10 +198,43 @@ public sealed class VideoDetailDownloadCoordinatorTests
     }
 
     private static VideoDetailDownloadCoordinator CreateCoordinator(
-        IAddToDownloadServiceFactory factory)
+        IAddToDownloadServiceFactory factory,
+        IDownloadBatchSubmitter? submitter = null)
     {
         var resolver = new DownloadContentConflictResolver(new UnexpectedDialogService());
-        return new VideoDetailDownloadCoordinator(factory, new DownloadActionPlanner(resolver));
+        return new VideoDetailDownloadCoordinator(factory, new DownloadActionPlanner(resolver),
+            submitter ?? new ImmediateBatchSubmitter());
+    }
+
+    private sealed class ImmediateBatchSubmitter : IDownloadBatchSubmitter
+    {
+        public async Task SubmitAsync(string title,
+            Func<IProgress<ContentDownloadBatchProgress>, CancellationToken, Task<ContentDownloadBatchResult?>> execute,
+            CancellationToken cancellationToken)
+        {
+            await execute(new Progress<ContentDownloadBatchProgress>(), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class DeferredBatchSubmitter : IDownloadBatchSubmitter
+    {
+        private readonly List<Func<IProgress<ContentDownloadBatchProgress>, CancellationToken,
+            Task<ContentDownloadBatchResult?>>> _executions = [];
+
+        public int Count => _executions.Count;
+
+        public Task SubmitAsync(string title,
+            Func<IProgress<ContentDownloadBatchProgress>, CancellationToken, Task<ContentDownloadBatchResult?>> execute,
+            CancellationToken cancellationToken)
+        {
+            _executions.Add(execute);
+            return Task.CompletedTask;
+        }
+
+        public async Task RunAsync(int index, CancellationToken token)
+        {
+            await _executions[index](new Progress<ContentDownloadBatchProgress>(), token).ConfigureAwait(false);
+        }
     }
 
     private sealed class UnexpectedDialogService : DownKyi.Application.Desktop.IAppDialogService

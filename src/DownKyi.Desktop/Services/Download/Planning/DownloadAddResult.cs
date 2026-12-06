@@ -35,6 +35,9 @@ internal readonly record struct DownloadAddResult
     public bool HasRecordedWork => AddedCount > 0 || DuplicateCount > 0
         || FailedCount > 0 || SkippedCount > 0;
 
+    public static DownloadAddResult Submitted { get; } =
+        new(0, 0, 0, 0, DownloadAddOutcome.Submitted, null);
+
     public static DownloadAddResult FromCounts(
         int addedCount,
         int duplicateCount,
@@ -63,7 +66,7 @@ internal readonly record struct DownloadAddResult
         DownloadAddStopReason stopReason,
         int skippedCount = 0)
     {
-        if (outcome is DownloadAddOutcome.Completed or DownloadAddOutcome.Partial)
+        if (outcome is DownloadAddOutcome.Submitted or DownloadAddOutcome.Completed or DownloadAddOutcome.Partial)
         {
             throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
         }
