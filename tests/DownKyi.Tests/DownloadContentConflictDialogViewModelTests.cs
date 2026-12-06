@@ -7,6 +7,25 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadContentConflictDialogViewModelTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BackReturnsExplicitDecision(bool batch)
+    {
+        var viewModel = new DownloadContentConflictDialogViewModel();
+        AppDialogResult? result = null;
+        viewModel.CloseRequested += (_, value) => result = value;
+        var prompt = batch ? CreateQualityBatchPrompt() : CreatePrompt();
+        viewModel.OnDialogOpened(DownloadContentConflictDialogContract.CreateRequest(prompt));
+
+        viewModel.BackCommand.Execute(null);
+
+        var decision = Assert.IsType<DownloadContentConflictDecision>(
+            Assert.IsType<AppDialogResult>(result).Parameters[DownloadContentConflictDialogContract.DecisionParameter]);
+        Assert.Equal(DownloadContentConflictAction.ReturnToSettings, decision.Action);
+        Assert.Equal(batch, decision.ApplyToAll);
+    }
+
     [Fact]
     public void AvailableChoiceReturnsTypedDecisionWithApplyToAll()
     {

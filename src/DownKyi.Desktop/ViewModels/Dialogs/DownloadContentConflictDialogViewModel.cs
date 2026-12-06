@@ -38,6 +38,8 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
             Close(DownloadContentConflictAction.UseAvailableContent));
         SkipPageCommand = new RelayCommand(() =>
             Close(DownloadContentConflictAction.SkipPage));
+        BackCommand = new RelayCommand(() =>
+            Close(DownloadContentConflictAction.ReturnToSettings));
     }
 
     public string Message
@@ -127,6 +129,8 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
     public RelayCommand UseAvailableContentCommand { get; }
 
     public RelayCommand SkipPageCommand { get; }
+
+    public RelayCommand BackCommand { get; }
 
     public override bool CanCloseDialog()
     {

@@ -465,6 +465,7 @@
     <system:String x:Key="SkipCurrentVersion">Skip this version</system:String>
     <system:String x:Key="NewVersionTitle">Update available</system:String>
     <system:String x:Key="Cancel">Cancel</system:String>
+    <system:String x:Key="CancelDownloadAndReturn">Cancel this download and go back</system:String>
     <system:String x:Key="ConfirmReboot">This change requires a restart. Restart now?</system:String>
     <system:String x:Key="ConfirmDelete">Are you sure you want to delete it?</system:String>
     <system:String x:Key="SelectDirectory">Please select a folder</system:String>

@@ -14,6 +14,20 @@ namespace DownKyi.Tests;
 public sealed class VideoDetailDownloadCoordinatorTests
 {
     [Fact]
+    public async Task ReturningFromConflictDoesNotAdmitVideoDownload()
+    {
+        var session = new RecordingSession(requested: DownloadContentSelection.None with { Video = true, Cover = true });
+        var coordinator = CreateCoordinator(new RecordingFactory(session), dialogs: new ReturnFromConflictDialogService());
+        var page = new VideoPage { IsSelected = true };
+
+        await coordinator.AddAsync(new BilibiliBvidInput("BV17x411w7KC"), new VideoInfoView(),
+            [new VideoSection { VideoPages = [page] }], false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, session.PrepareCount);
+        Assert.Equal(0, session.AddCount);
+    }
+
+    [Fact]
     public async Task PreCanceledAddDoesNotCreateDownloadService()
     {
         var factory = new RecordingFactory();
@@ -127,7 +141,7 @@ public sealed class VideoDetailDownloadCoordinatorTests
 
     }
 
-    private sealed class RecordingSession(bool selectionAccepted = true) : IAddToDownloadSession
+    private sealed class RecordingSession(bool selectionAccepted = true, DownloadContentSelection? requested = null) : IAddToDownloadSession
     {
         public int DirectorySelectionCount { get; private set; }
 
@@ -137,7 +151,7 @@ public sealed class VideoDetailDownloadCoordinatorTests
 
         public DownloadAddSelection Selection { get; } = new(
             @"D:\Downloads",
-            DownloadContentSelection.None with { Video = true });
+            requested ?? (DownloadContentSelection.None with { Video = true }));
 
         public string? ReceivedDirectory { get; private set; }
 
@@ -199,11 +213,22 @@ public sealed class VideoDetailDownloadCoordinatorTests
 
     private static VideoDetailDownloadCoordinator CreateCoordinator(
         IAddToDownloadServiceFactory factory,
-        IDownloadBatchSubmitter? submitter = null)
+        IDownloadBatchSubmitter? submitter = null,
+        DownKyi.Application.Desktop.IAppDialogService? dialogs = null)
     {
-        var resolver = new DownloadContentConflictResolver(new UnexpectedDialogService());
+        var resolver = new DownloadContentConflictResolver(dialogs ?? new UnexpectedDialogService());
         return new VideoDetailDownloadCoordinator(factory, new DownloadActionPlanner(resolver),
             submitter ?? new ImmediateBatchSubmitter());
+    }
+
+    private sealed class ReturnFromConflictDialogService : DownKyi.Application.Desktop.IAppDialogService
+    {
+        public Task<DownKyi.Application.Desktop.AppDialogResult> ShowAsync(
+            DownKyi.Application.Desktop.AppDialogRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new DownKyi.Application.Desktop.AppDialogResult(
+                DownKyi.Application.Desktop.AppDialogOutcome.Accepted,
+                DownloadContentConflictDialogContract.Encode(new DownloadContentConflictDecision(
+                    DownloadContentConflictAction.ReturnToSettings, ApplyToAll: false))));
     }
 
     private sealed class ImmediateBatchSubmitter : IDownloadBatchSubmitter

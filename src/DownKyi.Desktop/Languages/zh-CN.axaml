@@ -465,6 +465,7 @@
     <system:String x:Key="SkipCurrentVersion">跳过此版本</system:String>
     <system:String x:Key="NewVersionTitle">更新提示</system:String>
     <system:String x:Key="Cancel">取消</system:String>
+    <system:String x:Key="CancelDownloadAndReturn">取消本次下载并返回</system:String>
     <system:String x:Key="ConfirmReboot">此项需重启生效，您确定要重新启动吗？</system:String>
     <system:String x:Key="ConfirmDelete">您确定要删除吗？</system:String>
     <system:String x:Key="SelectDirectory">请选择文件夹</system:String>

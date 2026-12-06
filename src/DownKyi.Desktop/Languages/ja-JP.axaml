@@ -465,6 +465,7 @@
     <system:String x:Key="SkipCurrentVersion">このバージョンをスキップする</system:String>
     <system:String x:Key="NewVersionTitle">更新のお知らせ</system:String>
     <system:String x:Key="Cancel">キャンセル</system:String>
+    <system:String x:Key="CancelDownloadAndReturn">今回のダウンロードをキャンセルして戻る</system:String>
     <system:String x:Key="ConfirmReboot">この変更は再起動後に反映されます。今すぐ再起動しますか？</system:String>
     <system:String x:Key="ConfirmDelete">削除してもよろしいですか?</system:String>
     <system:String x:Key="SelectDirectory">フォルダーを選択してください</system:String>

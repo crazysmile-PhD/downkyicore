@@ -449,6 +449,52 @@ public sealed class DownloadContentConflictResolverTests
     }
 
     [Fact]
+    public async Task ReturningFromQualitySuggestionCancelsEntireBatch()
+    {
+        var dialogs = new RecordingDialogService(
+            new DownloadContentConflictDecision(DownloadContentConflictAction.ReturnToSettings, ApplyToAll: true));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var requested = DownloadContentSelection.None with { Video = true, Audio = true };
+        var first = CreatePreparedDownload(CreatePage(video: true, audio: true));
+        var second = CreatePreparedDownload(
+            CreateLowerVideoQualityPage(64, "720P", includeAudio: true),
+            CreateLowerAudioQualityPage());
+
+        var plans = await planner.PlanBatchAsync(requested, [first, second], false,
+            new DownloadContentConflictChoices(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plans.Count);
+        Assert.All(plans, plan =>
+        {
+            Assert.Equal(DownloadPlanningStopReason.ReturnToSettings, plan.StopReason);
+            Assert.All(plan.Sections, section => Assert.Empty(section.Pages));
+        });
+        Assert.Single(dialogs.Requests);
+    }
+
+    [Fact]
+    public async Task ReturningFromMixedConflictDiscardsEarlierPlannedPages()
+    {
+        var dialogs = new RecordingDialogService(
+            new DownloadContentConflictDecision(DownloadContentConflictAction.ReturnToSettings, ApplyToAll: true));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var requested = DownloadContentSelection.None with { Video = true, Cover = true };
+        var first = CreatePreparedDownload(CreatePage(video: true, audio: false));
+        var second = CreatePreparedDownload(CreatePage(video: false, audio: false));
+
+        var plans = await planner.PlanBatchAsync(requested, [first, second], false,
+            new DownloadContentConflictChoices(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plans.Count);
+        Assert.All(plans, plan =>
+        {
+            Assert.Equal(DownloadPlanningStopReason.ReturnToSettings, plan.StopReason);
+            Assert.All(plan.Sections, section => Assert.Empty(section.Pages));
+        });
+        Assert.Single(dialogs.Requests);
+    }
+
+    [Fact]
     public async Task BatchQualitySkipOnlyRemovesAffectedPages()
     {
         var dialogs = new RecordingDialogService(

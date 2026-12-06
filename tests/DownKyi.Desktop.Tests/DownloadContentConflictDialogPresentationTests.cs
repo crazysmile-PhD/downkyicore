@@ -77,6 +77,10 @@ public sealed class DownloadContentConflictDialogPresentationTests
                 expander.IsExpanded = true;
                 window.UpdateLayout();
 
+                var back = Assert.IsType<Button>(view.FindControl<Button>("BackButton"));
+                Assert.Same(viewModel.BackCommand, back.Command);
+                Assert.True(back.IsVisible);
+
                 Assert.Equal("下载品质需要确认", viewModel.Title);
                 Assert.Equal(
                     "本次下载列表中有 3 个视频无法取得首选画质或音质。确认后将按下列实际可用品质下载。",

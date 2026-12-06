@@ -12,7 +12,8 @@ internal enum DownloadPlanningStopReason
     NoContentRequested,
     NoPagesSelected,
     NoAvailableContent,
-    SkippedByUser
+    SkippedByUser,
+    ReturnToSettings
 }
 
 internal sealed class DownloadActionPlanner
@@ -86,17 +87,28 @@ internal sealed class DownloadActionPlanner
                 .ConfigureAwait(true);
         }
 
+        if (qualityAction == DownloadContentConflictAction.ReturnToSettings)
+        {
+            return CancelPlans(preparedDownloadSnapshot);
+        }
+
         var results = new List<FinalizedDownload>(preparedDownloadSnapshot.Length);
         foreach (var preparedDownload in preparedDownloadSnapshot)
         {
-            results.Add(await PlanPreparedDownloadAsync(
+            var result = await PlanPreparedDownloadAsync(
                 requestedContent,
                 actionableContent,
                 preparedDownload,
                 isAll,
                 choices,
                 qualityAction,
-                cancellationToken).ConfigureAwait(true));
+                cancellationToken).ConfigureAwait(true);
+            if (result.StopReason == DownloadPlanningStopReason.ReturnToSettings)
+            {
+                return CancelPlans(preparedDownloadSnapshot);
+            }
+
+            results.Add(result);
         }
 
         return results;
@@ -185,6 +197,8 @@ internal sealed class DownloadActionPlanner
                         case DownloadPlanningStopReason.SkippedByUser:
                             skippedCount++;
                             break;
+                        case DownloadPlanningStopReason.ReturnToSettings:
+                            return EmptyPlan(preparedDownload, DownloadPlanningStopReason.ReturnToSettings, 0, 0);
                         default:
                             throw new InvalidOperationException(
                                 "A page resolution must contain finalized content or a stop reason.");
@@ -275,4 +289,9 @@ internal sealed class DownloadActionPlanner
             stopReason,
             candidateCount,
             skippedCount);
+
+    private static FinalizedDownload[] CancelPlans(
+        IReadOnlyList<PreparedDownload> preparedDownloads) =>
+        preparedDownloads.Select(preparedDownload =>
+            EmptyPlan(preparedDownload, DownloadPlanningStopReason.ReturnToSettings, 0, 0)).ToArray();
 }

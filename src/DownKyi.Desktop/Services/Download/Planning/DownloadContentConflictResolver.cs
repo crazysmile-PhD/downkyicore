@@ -11,7 +11,8 @@ namespace DownKyi.Services.Download;
 internal enum DownloadContentConflictAction
 {
     UseAvailableContent,
-    SkipPage
+    SkipPage,
+    ReturnToSettings
 }
 
 internal sealed record DownloadContentConflict(
@@ -150,9 +151,13 @@ internal sealed class DownloadContentConflictResolver
             conflict,
             choices,
             cancellationToken).ConfigureAwait(true);
-        return action == DownloadContentConflictAction.UseAvailableContent
-            ? DownloadPageResolution.Finalized(conflict.AvailableContent)
-            : DownloadPageResolution.SkippedByUser();
+        return action switch
+        {
+            DownloadContentConflictAction.UseAvailableContent => DownloadPageResolution.Finalized(conflict.AvailableContent),
+            DownloadContentConflictAction.SkipPage => DownloadPageResolution.SkippedByUser(),
+            DownloadContentConflictAction.ReturnToSettings => DownloadPageResolution.ReturnToSettings(),
+            _ => throw new InvalidOperationException("Unsupported download conflict decision.")
+        };
     }
 
     public async Task<DownloadContentConflictAction> ResolveQualitySubstitutionBatchAsync(
@@ -203,10 +208,10 @@ internal sealed class DownloadContentConflictResolver
             _dialogService,
             new DownloadContentConflictPrompt(pageName, conflict),
             cancellationToken).ConfigureAwait(true);
-        return decision.ApplyToAll switch
+        return (decision.ApplyToAll, decision.Action) switch
         {
-            true => choices.Remember(conflict, decision.Action),
-            false => decision.Action
+            (true, not DownloadContentConflictAction.ReturnToSettings) => choices.Remember(conflict, decision.Action),
+            _ => decision.Action
         };
     }
 }
@@ -223,4 +228,7 @@ internal sealed record DownloadPageResolution(
 
     public static DownloadPageResolution SkippedByUser() =>
         new(null, DownloadPlanningStopReason.SkippedByUser);
+
+    public static DownloadPageResolution ReturnToSettings() =>
+        new(null, DownloadPlanningStopReason.ReturnToSettings);
 }

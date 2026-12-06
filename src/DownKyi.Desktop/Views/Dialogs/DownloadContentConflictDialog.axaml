@@ -10,11 +10,23 @@
     </UserControl.Styles>
     <Border Background="{DynamicResource SpacePaper}" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1">
         <Grid RowDefinitions="40,*,Auto">
-            <Grid Classes="dialog-titlebar" ColumnDefinitions="*,40" WindowDecorationProperties.ElementRole="TitleBar">
+            <Grid Classes="dialog-titlebar" ColumnDefinitions="40,*" WindowDecorationProperties.ElementRole="TitleBar">
+                <Button
+                    x:Name="BackButton"
+                    Command="{Binding BackCommand}"
+                    WindowDecorationProperties.ElementRole="User"
+                    Classes="studio-back"
+                    Theme="{StaticResource PersonalNavigationButton}"
+                    Padding="8"
+                    AutomationProperties.Name="{DynamicResource CancelDownloadAndReturn}"
+                    ToolTip.Tip="{DynamicResource CancelDownloadAndReturn}">
+                    <Path Width="24" Height="24" Theme="{StaticResource NavigationIcon.ArrowBack}" Fill="{DynamicResource SpaceInk}" />
+                </Button>
                 <TextBlock
+                    Grid.Column="1"
                     Text="DownKyi"
                     FontSize="12"
-                    Margin="24,0"
+                    Margin="8,0"
                     VerticalAlignment="Center"
                     Foreground="{DynamicResource SpaceMuted}" />
             </Grid>

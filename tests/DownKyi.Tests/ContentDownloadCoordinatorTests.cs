@@ -18,6 +18,23 @@ namespace DownKyi.Tests;
 public sealed class ContentDownloadCoordinatorTests
 {
     [Fact]
+    public async Task ReturningFromConflictDoesNotAdmitAnyDownloads()
+    {
+        var session = new RecordingSession(@"D:\Downloads", requested: DownloadContentSelection.None with { Video = true, Cover = true }, prepare: index => PreparedDownload.Create(
+            new VideoInfoView(),
+            [new VideoSection { VideoPages = [new VideoPage { IsSelected = true }] }]));
+        var dialogs = new ReturnFromConflictDialogService();
+        var coordinator = CreateCoordinator(new RecordingFactory(session), new RecordingInfoServiceFactory(), dialogs);
+
+        var result = await coordinator.AddAsync(
+            [Item("BV17x411w7KC"), Item("BV1GJ411x7h7")], true, TestContext.Current.CancellationToken);
+
+        Assert.Null(result);
+        Assert.Equal(2, session.PrepareCount);
+        Assert.Equal(0, session.BatchAddCount);
+    }
+
+    [Fact]
     public async Task CollectionContextReachesFinalizedDownloads()
     {
         var session = new RecordingSession(@"D:\Downloads");
@@ -541,7 +558,9 @@ public sealed class ContentDownloadCoordinatorTests
         string? directory,
         Action<int>? afterAdd = null,
         IReadOnlySet<int>? skippedPreparationCalls = null,
-        Func<int, DownloadAddResult>? batchResult = null) : IAddToDownloadSession
+        Func<int, DownloadAddResult>? batchResult = null,
+        Func<int, PreparedDownload>? prepare = null,
+        DownloadContentSelection? requested = null) : IAddToDownloadSession
     {
         public int DirectorySelectionCount { get; private set; }
 
@@ -557,7 +576,7 @@ public sealed class ContentDownloadCoordinatorTests
 
         public DownloadAddSelection Selection { get; } = new(
             @"D:\Downloads",
-            DownloadContentSelection.None with { Video = true });
+            requested ?? (DownloadContentSelection.None with { Video = true }));
 
         public Task<DownloadSelectionResult> SelectDownloadAsync(
             VideoPage? subtitlePage = null,
@@ -597,7 +616,7 @@ public sealed class ContentDownloadCoordinatorTests
                 return Task.FromResult<PreparedDownload?>(null);
             }
 
-            return Task.FromResult<PreparedDownload?>(PreparedDownload.Create(
+            return Task.FromResult<PreparedDownload?>(prepare?.Invoke(PrepareCount) ?? PreparedDownload.Create(
                 new VideoInfoView(),
                 [new VideoSection()]));
         }
@@ -637,13 +656,24 @@ public sealed class ContentDownloadCoordinatorTests
         IContentInfoServiceFactory infoServiceFactory,
         IAppDialogService? dialogService = null)
     {
-        var resolver = new DownloadContentConflictResolver(new UnexpectedDialogService());
+        var resolver = new DownloadContentConflictResolver(dialogService ?? new UnexpectedDialogService());
         return new ContentDownloadCoordinator(
             factory,
             infoServiceFactory,
             new DownloadActionPlanner(resolver),
             dialogService ?? new UnexpectedDialogService(),
             NullLogger<ContentDownloadCoordinator>.Instance);
+    }
+
+    private sealed class ReturnFromConflictDialogService : IAppDialogService
+    {
+        public Task<AppDialogResult> ShowAsync(AppDialogRequest request, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(AppDialog.DownloadContentConflict, request.Dialog);
+            return Task.FromResult(new AppDialogResult(AppDialogOutcome.Accepted,
+                DownloadContentConflictDialogContract.Encode(new DownloadContentConflictDecision(
+                    DownloadContentConflictAction.ReturnToSettings, ApplyToAll: false))));
+        }
     }
 
     private sealed class UnexpectedDialogService : IAppDialogService
