@@ -214,6 +214,9 @@ jobs:
             -RuntimeIdentifier "win-${{ matrix.cpu }}" `
             -ExpectedVersion "${{ steps.version.outputs.content }}" `
             -OutputPath "script/pupnet/output/expected-publish-manifest-win-${{ matrix.cpu }}.json"
+      - name: Test published FFmpeg watermark paths
+        shell: pwsh
+        run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory "artifacts/publish/win-${{ matrix.cpu }}/ffmpeg"
       - name: Package
         run: |
           & "$env:GITHUB_WORKSPACE\.tools\pupnet.exe" DownKyi.pupnet.conf --app-version ${{ steps.version.outputs.content }} --kind ${{ matrix.kind }} -r win-${{ matrix.cpu }} -y
@@ -315,6 +318,42 @@ jobs:
           name: linux-${{ matrix.cpu }}-canonical-publish
           path: linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar
           retention-days: 1
+  watermark-linux-runtime:
+    name: Published FFmpeg watermark runtime (${{ matrix.cpu }})
+    needs: build-linux-publish
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x64
+            runner: ubuntu-26.04
+          - cpu: arm64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install .NET
+        uses: $/.github/actions/setup-dotnet
+        with:
+          global-json-file: global.json
+      - name: Install runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2
+      - name: Download canonical Linux publish
+        uses: $/.github/actions/download-artifact
+        with:
+          name: linux-${{ matrix.cpu }}-canonical-publish
+          path: canonical
+      - name: Restore canonical Linux publish
+        run: |
+          mkdir -p artifacts
+          tar -xf "canonical/linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar" -C artifacts
+      - name: Test published FFmpeg watermark paths
+        shell: pwsh
+        run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory "artifacts/publish/linux-${{ matrix.cpu }}/ffmpeg"
   build-linux:
     runs-on: ${{ matrix.os }}
     needs: [changelog, build-linux-publish]
@@ -611,6 +650,9 @@ jobs:
         with:
           cpu: ${{ matrix.cpu }}
           manifest-path: artifacts/macos/pre-sign-publish-manifest-osx-${{ matrix.cpu }}.json
+      - name: Test published FFmpeg watermark paths
+        shell: pwsh
+        run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory "script/macos/哔哩下载姬.app/Contents/MacOS/ffmpeg"
       - name: Sign app
         run: |
           chmod +x codesign-common.sh prepare-app-layout.sh sign.sh verify-app-signature.sh verify-app-loader.sh sign-dmg.sh verify-dmg.sh validate-dmg-package.sh verify-runtime-architecture.sh
@@ -697,7 +739,7 @@ jobs:
             script/macos/publish-manifest-osx-${{ matrix.cpu }}.json
   pre-release-validation:
     name: Pre-release artifacts (${{ matrix.scope }})
-    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos]
+    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]
     if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false

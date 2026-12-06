@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 
@@ -95,11 +96,22 @@ def prepare_source_archive(vcpkg_root):
     return version
 
 
-def validate(ffmpeg, ffprobe, rid):
+def archive_version():
+    with tarfile.open(MANIFEST / "ffmpeg-source.tar.gz", "r:gz") as archive:
+        root = next(iter(archive)).name.split("/")[0]
+    match = re.fullmatch(r"FFmpeg-n(\d+(?:\.\d+)+)", root)
+    if not match:
+        raise RuntimeError("The FFmpeg source archive has an unexpected root directory")
+    return match.group(1)
+
+
+def validate(ffmpeg, ffprobe, rid, expected_version):
     version = run(str(ffmpeg), "-version", capture=True).stdout
-    if not version.startswith("ffmpeg version "):
-        raise RuntimeError("The source build did not produce a working FFmpeg executable")
-    run(str(ffprobe), "-version", capture=True)
+    probe_version = run(str(ffprobe), "-version", capture=True).stdout
+    for name, output in (("ffmpeg", version), ("ffprobe", probe_version)):
+        match = re.match(rf"{name} version (\S+)", output)
+        if not match or match.group(1).split("-", 1)[0] != expected_version:
+            raise RuntimeError(f"{rid}: {name} does not match source version {expected_version}")
     encoders = run(str(ffmpeg), "-hide_banner", "-encoders", capture=True).stdout
     for name in ("libx264", "libmp3lame", "aac", "mjpeg", *REQUIRED_ENCODERS[rid]):
         if not any(parts[1] == name for line in encoders.splitlines()
@@ -150,12 +162,20 @@ def validate(ffmpeg, ffprobe, rid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("rid", choices=TRIPLETS)
+    parser.add_argument("rid", nargs="?", choices=TRIPLETS)
+    parser.add_argument("--source-version", action="store_true")
     parser.add_argument("--vcpkg-root", type=Path, default=ROOT / ".tools" / "vcpkg")
     args = parser.parse_args()
+    if args.source_version:
+        print(archive_version())
+        return
+    if not args.rid:
+        parser.error("rid is required unless --source-version is specified")
     baseline = json.loads((MANIFEST / "vcpkg.json").read_text(encoding="utf-8"))["builtin-baseline"]
     vcpkg = ensure_vcpkg(args.vcpkg_root.resolve(), baseline)
     version = prepare_source_archive(vcpkg.parent)
+    if version != archive_version():
+        raise RuntimeError("The archive version differs from the pinned vcpkg port")
     print(f"Using stored FFmpeg {version} source archive")
     triplet = TRIPLETS[args.rid]
     run(str(vcpkg), "install", "--triplet", triplet,
@@ -169,7 +189,7 @@ def main():
     ffprobe = tools / f"ffprobe{extension}"
     if not ffmpeg.is_file() or not ffprobe.is_file():
         raise FileNotFoundError(f"vcpkg did not install FFmpeg tools in {tools}")
-    validate(ffmpeg, ffprobe, args.rid)
+    validate(ffmpeg, ffprobe, args.rid, version)
 
     destination = ROOT / "src" / "DownKyi.Core" / "Binary" / args.rid / "ffmpeg"
     destination.parent.mkdir(parents=True, exist_ok=True)

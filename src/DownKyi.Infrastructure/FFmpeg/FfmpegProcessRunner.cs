@@ -1,14 +1,29 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 
 namespace DownKyi.Infrastructure.FFmpeg;
 
 internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
 {
-    public async Task<FfmpegProcessResult> RunAsync(
+    public Task<FfmpegProcessResult> RunAsync(
         FfmpegCommand command,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(command, timeout, null, cancellationToken);
+
+    public Task<FfmpegProcessResult> RunWithProgressAsync(
+        FfmpegCommand command,
+        TimeSpan timeout,
+        Action<string> progress,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(command, timeout, progress, cancellationToken);
+
+    private static async Task<FfmpegProcessResult> RunCoreAsync(
+        FfmpegCommand command,
+        TimeSpan timeout,
+        Action<string>? progress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
@@ -28,7 +43,9 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
             }
 
             var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            var errorTask = progress == null
+                ? process.StandardError.ReadToEndAsync(cancellationToken)
+                : ReadProgressAsync(process.StandardError, progress, cancellationToken);
             using var timeoutSource = new CancellationTokenSource(timeout);
             using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
@@ -49,6 +66,17 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
             catch (OperationCanceledException)
             {
                 TryKill(process);
+                try
+                {
+                    await process.WaitForExitAsync(CancellationToken.None)
+                        .WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    return new FfmpegProcessResult(false, -1, string.Empty,
+                        "FFmpeg did not stop after cancellation.", false);
+                }
+                await Task.WhenAll(CompleteReadAsync(outputTask), CompleteReadAsync(errorTask)).ConfigureAwait(false);
                 throw;
             }
 
@@ -78,6 +106,24 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
         }
     }
 
+    private static async Task<string> ReadProgressAsync(
+        StreamReader reader,
+        Action<string> progress,
+        CancellationToken cancellationToken)
+    {
+        var output = new StringBuilder();
+        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        {
+            output.AppendLine(line);
+            if (line.TrimStart().StartsWith("frame=", StringComparison.Ordinal))
+            {
+                progress(line.Trim());
+            }
+        }
+
+        return output.ToString();
+    }
+
     private static Process CreateProcess(FfmpegCommand command)
     {
         var startInfo = new ProcessStartInfo
@@ -88,6 +134,9 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+
+        if (command.WorkingDirectory != null)
+            startInfo.WorkingDirectory = command.WorkingDirectory;
 
         foreach (var argument in command.Arguments)
         {

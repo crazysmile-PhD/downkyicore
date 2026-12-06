@@ -10,6 +10,8 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
     <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+    <VlcWindowsPackageVersion>3.0.24</VlcWindowsPackageVersion>
+    <VlcMacEnabled Condition="'$(VlcMacEnabled)' == '' And '$(RuntimeIdentifier)' != 'osx-x64' And '$(RuntimeIdentifier)' != 'osx-arm64' And ('$(RuntimeIdentifier)' != '' Or '$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' != 'True')">false</VlcMacEnabled>
   </PropertyGroup>
 
   <ItemGroup>

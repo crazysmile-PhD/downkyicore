@@ -20,7 +20,7 @@
                 Classes="studio-title" />
             <StackPanel Margin="0,24,0,0">
                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource VideoFilePath}" />
-                <Grid Margin="0,8,0,0" ColumnDefinitions="*,Auto">
+                <Grid Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto">
                     <TextBox
                         Name="NameVideoPath"
                         Grid.Column="0"
@@ -37,6 +37,13 @@
                         Margin="12,0,0,0"
                         Command="{Binding SelectVideoCommand}"
                         Content="{DynamicResource SelectVideo}" />
+                    <Button
+                        Name="NameOpenPreviewButton"
+                        Grid.Column="2"
+                        Height="36"
+                        Margin="12,0,0,0"
+                        Click="OpenPreviewClick"
+                        Content="{DynamicResource DelogoOpenPreview}" />
                 </Grid>
             </StackPanel>
             <Grid
@@ -51,13 +58,28 @@
                     Background="{DynamicResource BrushMediaCanvas}"
                     BorderBrush="{DynamicResource SpaceRule}"
                     BorderThickness="1">
-                    <customControl:VideoFramePreview
-                        EdgeThreshold="5"
-                        IsWatermarkInteractive="True"
-                        Source="{Binding Source}"
-                        WatermarkBrush="{Binding SelectedColor}"
-                        WatermarkRect="{Binding WatermarkArea, Mode=TwoWay}"
-                        WatermarkThickness="2" />
+                    <Grid>
+                        <customControl:VideoFramePreview
+                            EdgeThreshold="5"
+                            IsWatermarkInteractive="{Binding CanUseRectangle}"
+                            FrameRevision="{Binding FrameRevision}"
+                            Source="{Binding Source}"
+                            WatermarkBrush="{Binding SelectedColor}"
+                            WatermarkRect="{Binding WatermarkArea, Mode=TwoWay}"
+                            WatermarkThickness="2" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="24"
+                            Foreground="{DynamicResource SpaceCream}"
+                            IsHitTestVisible="False"
+                            IsVisible="{Binding !HasPreview}"
+                            Text="{DynamicResource DelogoDropHint}"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                        <Border Name="NameDropHighlight" IsVisible="False" IsHitTestVisible="False"
+                                BorderBrush="{DynamicResource SpaceAccent}" BorderThickness="3" />
+                    </Grid>
                 </Border>
                 <Border
                     Name="NameLogoGeometryPanel"
@@ -89,6 +111,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoWidth}" />
                                 <TextBox
                                     Name="NameLogoWidth"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -107,6 +130,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoHeight}" />
                                 <TextBox
                                     Name="NameLogoHeight"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -125,6 +149,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoX}" />
                                 <TextBox
                                     Name="NameLogoX"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -143,6 +168,7 @@
                                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource LogoY}" />
                                 <TextBox
                                     Name="NameLogoY"
+                                    IsEnabled="{Binding CanEditWatermark}"
                                     Height="34"
                                     Margin="0,6,0,0"
                                     VerticalContentAlignment="Center"
@@ -174,19 +200,43 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                         </StackPanel>
-                        <Button
-                            Name="NameDelogoButton"
-                            Height="36"
-                            Margin="0,16,0,0"
-                            HorizontalAlignment="Stretch"
-                            Command="{Binding DelogoCommand}"
-                            Content="{DynamicResource Delogo}"
-                            Classes="studio-primary" />
+                        <Grid Margin="0,16,0,0" ColumnDefinitions="*,Auto">
+                            <Button
+                                Name="NameDelogoButton"
+                                IsEnabled="{Binding CanStartDelogo}"
+                                Height="36"
+                                HorizontalAlignment="Stretch"
+                                Command="{Binding DelogoCommand}"
+                                Content="{DynamicResource Delogo}"
+                                Classes="studio-primary" />
+                            <Button
+                                Name="NameCancelDelogoButton"
+                                Grid.Column="1"
+                                Height="36"
+                                Margin="8,0,0,0"
+                                Command="{Binding CancelDelogoCommand}"
+                                IsEnabled="{Binding IsDelogoRunning}"
+                                Content="{DynamicResource Cancel}" />
+                        </Grid>
                     </StackPanel>
                 </Border>
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,16,0,0" Spacing="6">
+                    <TextBlock IsVisible="{Binding !HasPaintedMask}" Text="{DynamicResource DelogoRectangleFixedHint}"
+                               Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+                    <TextBlock IsVisible="{Binding HasPaintedMask}" Text="{DynamicResource DelogoMaskActive}"
+                               Foreground="{DynamicResource SpaceInk}" TextWrapping="Wrap" />
+                </StackPanel>
             </Grid>
             <StackPanel Margin="0,24,0,0">
-                <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource OutputInfo}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource OutputInfo}" />
+                    <TextBlock
+                        Name="NameDelogoProgress"
+                        Grid.Column="1"
+                        Foreground="{DynamicResource SpaceInk}"
+                        Text="{Binding ProgressText}"
+                        TextWrapping="Wrap" />
+                </Grid>
                 <TextBox
                     Name="NameStatus"
                     Height="140"

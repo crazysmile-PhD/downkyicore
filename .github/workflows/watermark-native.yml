@@ -1,0 +1,198 @@
+name: Watermark native compatibility
+
+on:
+  pull_request:
+    paths:
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - '.python-version'
+      - 'script/ffmpeg-source/**'
+      - 'script/ffmpeg.sh'
+      - 'script/test-ffmpeg-watermark.ps1'
+      - 'src/DownKyi/DownKyi.csproj'
+      - 'src/DownKyi.Desktop/DownKyi.Desktop.csproj'
+      - 'src/DownKyi.Desktop/CustomControl/VideoFramePreview.cs'
+      - 'src/DownKyi.Desktop/CustomControl/FrameRegionSnapshot.cs'
+      - 'src/DownKyi.Desktop/CustomControl/WatermarkAssist.cs'
+      - 'src/DownKyi.Desktop/ViewModels/Toolbox/DelogoViewModel.cs'
+      - 'src/DownKyi.Desktop/Views/Toolbox/Delogo*'
+      - 'src/DownKyi.Desktop/Views/Toolbox/ViewDelogo*'
+      - 'src/DownKyi.Desktop/Languages/*.axaml'
+      - 'src/DownKyi.Desktop/Views/Toolbox/DelogoPlaybackSession.cs'
+      - 'src/DownKyi.Infrastructure/DownKyi.Infrastructure.csproj'
+      - 'src/DownKyi.Infrastructure/FFmpeg/**'
+      - 'src/DownKyi.Application/Media/IFfmpegMediaMuxer.cs'
+      - 'src/DownKyi.Application/Media/FfmpegOperationResult.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegDelogoRuntimeTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegFrameTimestampTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegRuntimeCompatibilityTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegSeekabilityIntegrationTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegProgressTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegHardwareEncoderDetectorTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegTestTools.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegRawFixtures.cs'
+      - 'tests/DownKyi.Desktop.Tests/DelogoLibVlcPlaybackSmokeTests.cs'
+      - 'tests/DownKyi.Desktop.Tests/Delogo*.cs'
+      - 'script/macos/verify-runtime-architecture.sh'
+      - 'script/macos/Info.plist'
+      - 'tests/DownKyi.MacOS.Tests/MacReleasePackageValidationTests.cs'
+      - '.github/workflows/watermark-native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOWNKYI_REQUIRE_FFMPEG_TESTS: '1'
+  DOWNKYI_REQUIRE_LIBVLC_SMOKE: '1'
+
+jobs:
+  source:
+    name: Build project FFmpeg (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            rid: linux-x64
+            arch: x86_64
+          - runner: ubuntu-26.04-arm
+            rid: linux-arm64
+            arch: aarch64
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install Python for FFmpeg source build
+        uses: $/.github/actions/setup-python
+        with:
+          python-version-file: .python-version
+      - name: Build the project FFmpeg
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nasm libdrm-dev libva2 libva-drm2 libdrm2
+            platform=linux
+          else
+            export HOMEBREW_NO_AUTO_UPDATE=true
+            brew list --versions nasm >/dev/null || brew install nasm
+            platform=mac
+          fi
+          bash ./script/ffmpeg.sh "$platform" "${RID#*-}"
+          tools="$GITHUB_WORKSPACE/src/DownKyi.Core/Binary/$RID/ffmpeg"
+          test -x "$tools/ffmpeg" && test -x "$tools/ffprobe"
+      - name: Upload project FFmpeg
+        uses: $/.github/actions/upload-artifact
+        with:
+          name: watermark-ffmpeg-${{ matrix.rid }}
+          path: src/DownKyi.Core/Binary/${{ matrix.rid }}/ffmpeg
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    name: Watermark native (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    needs: source
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            rid: linux-x64
+            arch: x86_64
+          - runner: ubuntu-26.04-arm
+            rid: linux-arm64
+            arch: aarch64
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install .NET
+        uses: $/.github/actions/setup-dotnet
+        with:
+          global-json-file: global.json
+      - name: Install Python
+        uses: $/.github/actions/setup-python
+        with:
+          python-version-file: .python-version
+      - name: Install Linux runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
+      - name: Download project FFmpeg
+        uses: $/.github/actions/download-artifact
+        with:
+          name: watermark-ffmpeg-${{ matrix.rid }}
+          path: ${{ runner.temp }}/watermark-tools
+      - name: Select project FFmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/watermark-tools"
+          chmod +x "$tools/ffmpeg" "$tools/ffprobe"
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "DOWNKYI_EXPECT_FFMPEG_DIRECTORY=$tools" >> "$GITHUB_ENV"
+      - name: Test project FFmpeg watermark paths
+        shell: pwsh
+        run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory $env:DOWNKYI_EXPECT_FFMPEG_DIRECTORY
+      - name: Build real VLC preview test
+        run: dotnet build ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
+      - name: Test real VLC preview
+        shell: pwsh
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName 'DownKyi.Desktop.Tests.DelogoLibVlcPlaybackSmokeTests'
+      - name: Test macOS package validation
+        if: runner.os == 'macOS'
+        shell: pwsh
+        run: |
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.MacOS.Tests/DownKyi.MacOS.Tests.csproj -Configuration Release -ClassName 'DownKyi.MacOS.Tests.MacReleasePackageValidationTests'
+      - name: Publish platform assets
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: dotnet publish ./src/DownKyi/DownKyi.csproj -c Release -r "$RID" --self-contained false -o "$RUNNER_TEMP/watermark-publish"
+      - name: Verify published Linux app and VLC library
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/watermark-publish/DownKyi"
+          python3 -c 'import ctypes; lib = ctypes.CDLL("libvlc.so.5"); lib.libvlc_get_version.restype = ctypes.c_char_p; assert lib.libvlc_get_version()'
+      - name: Verify published macOS native assets
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Watermark.app"
+          mkdir -p "$app/Contents/MacOS/ffmpeg"
+          cp -R "$RUNNER_TEMP/watermark-publish/." "$app/Contents/MacOS/"
+          cp "$(command -v ffmpeg)" "$(command -v ffprobe)" "$app/Contents/MacOS/ffmpeg/"
+          bash ./script/macos/verify-runtime-architecture.sh "$app" "$RID"

@@ -142,7 +142,7 @@ public sealed class ReleaseWorkflowArchitectureTests
             2);
 
         Assert.Contains(
-            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos]",
+            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
             preRelease);
         Assert.Contains("      fail-fast: false", preRelease);
         Assert.Contains("      matrix: ${{ fromJSON(needs.release-plan.outputs.validation_matrix) }}", preRelease);
@@ -370,7 +370,7 @@ public sealed class ReleaseWorkflowArchitectureTests
         Assert.DoesNotContain(releaseGate, line =>
             GetIndent(line) == 4 && line.TrimStart().StartsWith("if:", StringComparison.Ordinal));
         Assert.Contains(
-            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos]",
+            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
             preRelease);
         AssertJobConditionContains(preRelease, "github.event_name != 'pull_request'");
         Assert.Contains("    needs: [changelog, pre-release-validation]", release);
@@ -415,6 +415,45 @@ public sealed class ReleaseWorkflowArchitectureTests
         Assert.Contains("hashlib.sha512()", sourceBuilder, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(RepositoryRoot, "script", "ffmpeg-source", "ffmpeg-source.tar.gz")));
         Assert.Contains("Build FFmpeg from source", build, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReleaseWatermarkTestsUsePublishedFfmpegOnEachPlatform()
+    {
+        var workflow = ReadWorkflow("build.yml");
+        var windows = GetWorkflowSteps(workflow, "  build-windows:");
+        var mac = GetWorkflowSteps(workflow, "  build-macos:");
+        var linux = GetYamlBlock(NormalizeWorkflowLines(workflow), "  watermark-linux-runtime:", 2);
+
+        Assert.Contains(FindWorkflowStep(windows, "Test published FFmpeg watermark paths"),
+            line => line.Contains("artifacts/publish/win-${{ matrix.cpu }}/ffmpeg", StringComparison.Ordinal));
+        Assert.Contains(FindWorkflowStep(mac, "Test published FFmpeg watermark paths"),
+            line => line.Contains("script/macos/哔哩下载姬.app/Contents/MacOS/ffmpeg", StringComparison.Ordinal));
+        Assert.Contains(linux, line => line.Contains("needs: build-linux-publish", StringComparison.Ordinal));
+        Assert.Contains(linux, line => line.Contains("linux-${{ matrix.cpu }}-canonical-publish", StringComparison.Ordinal));
+        Assert.Contains(linux, line => line.Contains("artifacts/publish/linux-${{ matrix.cpu }}/ffmpeg", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WatermarkNativeTestsBuildAndSelectTheProjectFfmpeg()
+    {
+        var workflow = ReadWorkflow("watermark-native.yml");
+        var build = FindWorkflowStep(GetWorkflowSteps(workflow, "  source:"), "Build the project FFmpeg");
+        var steps = GetWorkflowSteps(workflow, "  native:");
+        var download = FindWorkflowStep(steps, "Download project FFmpeg");
+        var test = FindWorkflowStep(steps, "Test project FFmpeg watermark paths");
+        var testScript = File.ReadAllText(Path.Combine(RepositoryRoot, "script", "test-ffmpeg-watermark.ps1"));
+
+        Assert.Contains("script/ffmpeg-source/**", workflow, StringComparison.Ordinal);
+        Assert.Contains("needs: source", workflow, StringComparison.Ordinal);
+        Assert.Contains(build, line => line.Contains("./script/ffmpeg.sh", StringComparison.Ordinal));
+        Assert.Contains(build, line => line.Contains("src/DownKyi.Core/Binary/$RID/ffmpeg", StringComparison.Ordinal));
+        Assert.Contains(download, line => line.Contains("watermark-ffmpeg-${{ matrix.rid }}", StringComparison.Ordinal));
+        Assert.DoesNotContain("apt-get install -y --no-install-recommends ffmpeg", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("evermeet.cx", workflow, StringComparison.Ordinal);
+        Assert.Contains(test, line => line.Contains("script/test-ffmpeg-watermark.ps1", StringComparison.Ordinal));
+        Assert.Contains("ffmpeg-source/build.py\" --source-version", testScript, StringComparison.Ordinal);
+        Assert.Contains("DOWNKYI_PROJECT_FFMPEG_VERSION", testScript, StringComparison.Ordinal);
     }
 
     [Fact]

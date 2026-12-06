@@ -99,11 +99,47 @@ internal static class FfmpegCommandFactory
     {
         var arguments = CreateBaseArguments();
         arguments.AddRange([
+            "-stats", "-stats_period", "1",
             "-i", inputFile,
-            "-vf", $"delogo=x={x}:y={y}:w={width}:h={height}:show=0",
-            outputFile
+            "-vf", $"delogo=x={x}:y={y}:w={width}:h={height}:show=0"
         ]);
+        AddDelogoOutputArguments(arguments, outputFile);
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "delogo");
+    }
+
+    public static FfmpegCommand BuildMaskedDelogo(string inputFile, string outputFile, string maskDirectory)
+    {
+        var arguments = CreateBaseArguments();
+        arguments.AddRange([
+            "-stats", "-stats_period", "1", "-i", Path.GetFullPath(inputFile),
+            "-vf", "removelogo=filename=mask.pgm"
+        ]);
+        AddDelogoOutputArguments(arguments, Path.GetFullPath(outputFile));
+        return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "masked-delogo", maskDirectory);
+    }
+
+    public static FfmpegCommand BuildExtractMaskedFrame(
+        string inputFile, string outputFile, TimeSpan timestamp, string maskDirectory)
+    {
+        var arguments = CreateBaseArguments();
+        arguments.AddRange([
+            "-ss", timestamp.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture),
+            "-i", Path.GetFullPath(inputFile), "-map", "0:v:0", "-vf", "removelogo=filename=mask.pgm",
+            "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", Path.GetFullPath(outputFile)
+        ]);
+        return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "extract-masked-frame", maskDirectory);
+    }
+
+    private static void AddDelogoOutputArguments(List<string> arguments, string outputFile)
+    {
+        arguments.AddRange([
+            "-map", "0", "-map", "-0:v", "-map", "0:v:0", "-map_metadata", "0",
+            "-fps_mode", "passthrough", "-enc_time_base:v", "filter",
+            "-c:a", "copy", "-c:s", "copy", "-c:t", "copy", "-c:d", "copy"
+        ]);
+        if (Path.GetExtension(outputFile).ToUpperInvariant() is ".TS" or ".M2T" or ".M2TS" or ".MTS")
+            arguments.AddRange(["-c:v", "libx264"]);
+        arguments.Add(outputFile);
     }
 
     public static FfmpegCommand BuildExtractFrame(
@@ -115,8 +151,10 @@ internal static class FfmpegCommandFactory
         arguments.AddRange([
             "-ss", timestamp.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture),
             "-i", inputFile,
+            "-map", "0:v:0",
             "-frames:v", "1",
             "-c:v", "mjpeg",
+            "-q:v", "2",
             outputFile
         ]);
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "extract-frame");

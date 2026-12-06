@@ -1,3 +1,8 @@
+# GitHub-hosted Ubuntu 26.04 labels predate support in the pinned actionlint.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
 paths:
   .github/workflows/**/*.{yml,yaml}:
     ignore:

@@ -41,3 +41,13 @@ reproduced above.
 Copyright (c) Microsoft Corporation. All rights reserved.
 
 Source: <https://github.com/AzureAD/microsoft-authentication-library-for-dotnet>
+
+## LibVLC and LibVLCSharp
+
+Video preview uses LibVLC and LibVLCSharp by VideoLAN, distributed under the
+GNU Lesser General Public License, version 2.1 or later.
+
+Source: <https://code.videolan.org/videolan/vlc> and
+<https://code.videolan.org/videolan/LibVLCSharp>
+
+License: `THIRD-PARTY-LICENSES/LGPL-2.1.txt`.

@@ -71,13 +71,14 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
 
         var input = Path.Combine(_testDirectory, "audio.m4s");
         var output = Path.Combine(_testDirectory, $"output.{extension}");
+        var pcm = await FfmpegRawFixtures.AudioAsync(_testDirectory, int.Parse(sampleRate, CultureInfo.InvariantCulture), 2,
+            cancellationToken).ConfigureAwait(true);
         var source = await processRunner.RunAsync(
             new FfmpegCommand(
                 FfmpegExecutableLocator.Ffmpeg,
                 [
                     "-hide_banner", "-nostdin", "-y",
-                    "-f", "lavfi",
-                    "-i", $"sine=frequency=1000:sample_rate={sampleRate}:duration=2",
+                    "-f", "s16le", "-ar", sampleRate, "-ac", "1", "-i", pcm,
                     "-ac", "2",
                     "-c:a", codec,
                     "-sample_fmt", codec == "flac" ? "s32" : "fltp",
@@ -295,9 +296,11 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         var second = Path.Combine(_testDirectory, "second.flv");
         foreach (var (path, color) in new[] { (first, "red"), (second, "blue") })
         {
+            var rgb = await FfmpegRawFixtures.VideoAsync(_testDirectory, color, 60, token).ConfigureAwait(true);
+            var pcm = await FfmpegRawFixtures.AudioAsync(_testDirectory, 48000, 2, token).ConfigureAwait(true);
             var source = await realRunner.RunAsync(new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg,
-                ["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", $"color=c={color}:s=320x240:r=30:d=2",
-                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+                ["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "30", "-i", rgb,
+                    "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", pcm,
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path], "create-durl-segment"),
                 ProcessTimeout, token).ConfigureAwait(true);
             Assert.True(source.Succeeded, source.StandardError);
@@ -487,7 +490,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         var clean = Path.Combine(_testDirectory, "clean.ts");
         var corrupt = Path.Combine(_testDirectory, "corrupt.ts");
         await CreateTransportStreamSegmentAsync(processRunner, clean, cancellationToken).ConfigureAwait(true);
-        await CreateCorruptSegmentAsync(processRunner, clean, corrupt, cancellationToken).ConfigureAwait(true);
+        await CreateCorruptSegmentAsync(clean, corrupt, cancellationToken).ConfigureAwait(true);
 
         var recordingRunner = new RecordingMediaRunner(processRunner);
         var runtime = new FfmpegConcatRuntime(
@@ -584,6 +587,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         string executable,
         CancellationToken cancellationToken)
     {
+        FfmpegTestTools.RequireProjectTools();
         var result = await processRunner.RunAsync(
             new FfmpegCommand(executable, ["-version"], "version-check"),
             TimeSpan.FromSeconds(10),
@@ -805,6 +809,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         string color,
         CancellationToken cancellationToken)
     {
+        var rgb = await FfmpegRawFixtures.VideoAsync(Path.GetDirectoryName(output)!, color, 60, cancellationToken).ConfigureAwait(false);
         var result = await processRunner.RunAsync(
             new FfmpegCommand(
                 FfmpegExecutableLocator.Ffmpeg,
@@ -812,8 +817,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                     "-hide_banner",
                     "-nostdin",
                     "-y",
-                    "-f", "lavfi",
-                    "-i", $"color=c={color}:s=320x240:r=30:d=2",
+                    "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "30", "-i", rgb,
                     "-c:v", "libx264",
                     "-pix_fmt", "yuv420p",
                     output
@@ -830,6 +834,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         string output,
         CancellationToken cancellationToken)
     {
+        var pcm = await FfmpegRawFixtures.AudioAsync(Path.GetDirectoryName(output)!, 48000, 2, cancellationToken).ConfigureAwait(false);
         var result = await processRunner.RunAsync(
             new FfmpegCommand(
                 FfmpegExecutableLocator.Ffmpeg,
@@ -837,8 +842,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                     "-hide_banner",
                     "-nostdin",
                     "-y",
-                    "-f", "lavfi",
-                    "-i", "sine=frequency=1000:duration=2",
+                    "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", pcm,
                     "-c:a", "aac",
                     output
                 ],
@@ -854,6 +858,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         string output,
         CancellationToken cancellationToken)
     {
+        var rgb = await FfmpegRawFixtures.VideoAsync(Path.GetDirectoryName(output)!, "pattern", 60, cancellationToken).ConfigureAwait(false);
         var result = await processRunner.RunAsync(
             new FfmpegCommand(
                 FfmpegExecutableLocator.Ffmpeg,
@@ -861,11 +866,11 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                     "-hide_banner",
                     "-nostdin",
                     "-y",
-                    "-f", "lavfi",
-                    "-i", "testsrc2=s=320x240:r=30:d=2",
+                    "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "30", "-i", rgb,
                     "-c:v", "libx264",
                     "-g", "60",
                     "-pix_fmt", "yuv420p",
+                    "-mpegts_start_pid", "256",
                     "-f", "mpegts",
                     output
                 ],
@@ -877,30 +882,20 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
     }
 
     private static async Task CreateCorruptSegmentAsync(
-        FfmpegProcessRunner processRunner,
         string input,
         string output,
         CancellationToken cancellationToken)
     {
-        var result = await processRunner.RunAsync(
-            new FfmpegCommand(
-                FfmpegExecutableLocator.Ffmpeg,
-                [
-                    "-hide_banner",
-                    "-nostdin",
-                    "-y",
-                    "-i", input,
-                    "-map", "0:v:0",
-                    "-c:v", "copy",
-                    "-bsf:v", "noise=amount='if(eq(n,30),10,0)'",
-                    "-f", "mpegts",
-                    output
-                ],
-                "create-corrupt-test-segment"),
-            ProcessTimeout,
-            cancellationToken).ConfigureAwait(false);
-
-        Assert.True(result.Succeeded, result.StandardError);
+        var data = await File.ReadAllBytesAsync(input, cancellationToken).ConfigureAwait(false);
+        const int packetSize = 188;
+        var packets = Enumerable.Range(0, data.Length / packetSize)
+            .Select(index => index * packetSize)
+            .Where(offset => data[offset] == 0x47 && ((data[offset + 1] & 0x1f) << 8 | data[offset + 2]) == 256)
+            .ToArray();
+        Assert.True(packets.Length >= 20, "The fixture must contain enough video transport packets.");
+        foreach (var offset in packets.Skip(packets.Length / 2).Take(10))
+            data[offset + 1] |= 0x80;
+        await File.WriteAllBytesAsync(output, data, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateEmptyVideoStreamSegmentAsync(
@@ -908,6 +903,9 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         string output,
         CancellationToken cancellationToken)
     {
+        var directory = Path.GetDirectoryName(output)!;
+        var pcm = await FfmpegRawFixtures.AudioAsync(directory, 48000, 1, cancellationToken, channels: 2, silence: true).ConfigureAwait(false);
+        var rgb = await FfmpegRawFixtures.VideoAsync(directory, "black", 30, cancellationToken).ConfigureAwait(false);
         var result = await processRunner.RunAsync(
             new FfmpegCommand(
                 FfmpegExecutableLocator.Ffmpeg,
@@ -915,10 +913,8 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                     "-hide_banner",
                     "-nostdin",
                     "-y",
-                    "-f", "lavfi",
-                    "-i", "anullsrc=r=48000:cl=stereo:d=1",
-                    "-f", "lavfi",
-                    "-i", "color=c=black:s=320x240:r=30:d=1",
+                    "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", pcm,
+                    "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "30", "-i", rgb,
                     "-map", "0:a:0",
                     "-map", "1:v:0",
                     "-vf", "select=0",

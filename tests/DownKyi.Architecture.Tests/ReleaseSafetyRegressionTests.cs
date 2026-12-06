@@ -179,8 +179,8 @@ public sealed class ReleaseSafetyRegressionTests
         Assert.Equal($"downkyi_{RepositoryVersion}_linux_self-contained_arm64.deb", arm64Validation.Pattern2);
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
-                "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos]",
-                "needs: [changelog, release-plan, build-windows, build-linux, build-macos]",
+                "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
+                "needs: [changelog, release-plan, build-windows, build-linux, build-macos, watermark-linux-runtime]",
                 StringComparison.Ordinal)));
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
@@ -1700,7 +1700,7 @@ public sealed class ReleaseSafetyRegressionTests
             StringComparison.Ordinal);
 
         Assert.Contains(
-            "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos]",
+            "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
             preRelease,
             StringComparison.Ordinal);
         Assert.Contains(
