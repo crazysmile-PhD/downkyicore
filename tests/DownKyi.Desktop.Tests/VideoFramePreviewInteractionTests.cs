@@ -11,6 +11,60 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoFramePreviewInteractionTests
 {
     [AvaloniaFact]
+    public void DrawingToVideoEdgesKeepsIntegerSelectionInsideEveryEdge()
+    {
+        using var bitmap = new WriteableBitmap(new PixelSize(100, 100), new Vector(192, 192));
+        var preview = new VideoFramePreview { Source = bitmap, WatermarkRect = new Rect(30, 30, 20, 20) };
+        var window = new Window { Width = 400, Height = 400, Content = preview };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Dispatcher.UIThread.RunJobs();
+            var scale = Math.Min(preview.Bounds.Width / 100, preview.Bounds.Height / 100);
+            var left = (preview.Bounds.Width - 100 * scale) / 2;
+            var top = (preview.Bounds.Height - 100 * scale) / 2;
+            var origin = preview.TranslatePoint(default, window)!.Value;
+            var start = origin + new Vector(left + 0.2 * scale, top + 0.2 * scale);
+            var end = origin + new Vector(left + 99.8 * scale, top + 99.8 * scale);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+
+            Assert.Equal(new Rect(1, 1, 98, 98), preview.WatermarkRect);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PaintedMaskUsesVideoPixelsEvenWhenTheBitmapDpiDiffers()
+    {
+        using var bitmap = new WriteableBitmap(new PixelSize(100, 100), new Vector(192, 192));
+        var preview = new VideoFramePreview { Source = bitmap, MaskSourceKey = "video", MaskPaintingEnabled = true, MaskBrushSize = 4 };
+        var window = new Window { Width = 400, Height = 400, Content = preview };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Dispatcher.UIThread.RunJobs();
+            var scale = Math.Min(preview.Bounds.Width / 100, preview.Bounds.Height / 100);
+            var left = (preview.Bounds.Width - 100 * scale) / 2;
+            var top = (preview.Bounds.Height - 100 * scale) / 2;
+            var origin = preview.TranslatePoint(default, window)!.Value;
+            var point = origin + new Vector(left + 75 * scale, top + 75 * scale);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            var mask = Assert.IsType<PaintedMask>(preview.GetPaintedMask());
+            Assert.Equal(100, mask.Width);
+            Assert.Equal(100, mask.Height);
+            Assert.Equal(255, mask.Pixels[75 * 100 + 75]);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ReplacingAFrameKeepsZoomUntilTheVideoDimensionsChange()
     {
         using var first = new WriteableBitmap(new PixelSize(540, 960), new Vector(96, 96));

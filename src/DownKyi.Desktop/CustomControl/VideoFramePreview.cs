@@ -29,7 +29,8 @@ internal sealed class VideoFramePreview : Control, IDisposable
         set
         {
             if (ReferenceEquals(_source, value)) return;
-            var sizeChanged = _source?.Size != value?.Size;
+            var sizeChanged = (_source is null ? (Size?)null : ImagePixelSize(_source)) !=
+                              (value is null ? (Size?)null : ImagePixelSize(value));
             StopEdgePan();
             StopKeyboardPan();
             CancelAssistSelection();
@@ -311,7 +312,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(pixels);
         if (Source is null || string.IsNullOrWhiteSpace(MaskSourceKey) || width <= 0 || height <= 0 ||
-            width != (int)Math.Round(Source.Size.Width) || height != (int)Math.Round(Source.Size.Height) ||
+            width != (int)Math.Round(ImagePixelSize(Source).Width) || height != (int)Math.Round(ImagePixelSize(Source).Height) ||
             (long)width * height != pixels.Length)
             throw new ArgumentException("The mask must match the current identified video frame.", nameof(pixels));
 
@@ -753,10 +754,11 @@ internal sealed class VideoFramePreview : Control, IDisposable
             var scale = GetCurrentScale();
             if (scale > 0)
             {
-                var x1 = Math.Clamp((Math.Min(start.X, end.X) - _imageDestRect.X) / scale, 0, source.Size.Width);
-                var y1 = Math.Clamp((Math.Min(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, source.Size.Height);
-                var x2 = Math.Clamp((Math.Max(start.X, end.X) - _imageDestRect.X) / scale, 0, source.Size.Width);
-                var y2 = Math.Clamp((Math.Max(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, source.Size.Height);
+                var size = ImagePixelSize(source);
+                var x1 = Math.Clamp((Math.Min(start.X, end.X) - _imageDestRect.X) / scale, 0, size.Width);
+                var y1 = Math.Clamp((Math.Min(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, size.Height);
+                var x2 = Math.Clamp((Math.Max(start.X, end.X) - _imageDestRect.X) / scale, 0, size.Width);
+                var y2 = Math.Clamp((Math.Max(start.Y, end.Y) - _imageDestRect.Y) / scale, 0, size.Height);
                 if (x2 - x1 >= 2 && y2 - y1 >= 2) assisted = new Rect(x1, y1, x2 - x1, y2 - y1);
             }
         }
@@ -796,8 +798,22 @@ internal sealed class VideoFramePreview : Control, IDisposable
     {
         if (_pendingWatermarkRect is not { } selection) return;
         _pendingWatermarkRect = null;
-        if (commit && ShowWatermarkRect && IsWatermarkInteractive) WatermarkRect = selection;
+        if (commit && ShowWatermarkRect && IsWatermarkInteractive && Source is { } source &&
+            NormalizeRectangle(selection, ImagePixelSize(source)) is { } validSelection)
+            WatermarkRect = validSelection;
         InvalidateVisual();
+    }
+
+    private static Rect? NormalizeRectangle(Rect selection, Size frameSize)
+    {
+        var width = (int)frameSize.Width;
+        var height = (int)frameSize.Height;
+        if (width < 3 || height < 3) return null;
+        var left = Math.Clamp((int)Math.Round(selection.Left), 1, width - 2);
+        var top = Math.Clamp((int)Math.Round(selection.Top), 1, height - 2);
+        var right = Math.Clamp((int)Math.Round(selection.Right), left + 1, width - 1);
+        var bottom = Math.Clamp((int)Math.Round(selection.Bottom), top + 1, height - 1);
+        return new Rect(left, top, right - left, bottom - top);
     }
 
     private void CancelRectangleSelection()
@@ -936,8 +952,9 @@ internal sealed class VideoFramePreview : Control, IDisposable
             (anchor.Y - _imageDestRect.Y) / oldScale);
         ZoomFactor = nextZoom;
         var nextScale = GetCurrentScale();
-        var centeredX = (Bounds.Width - Source.Size.Width * nextScale) / 2;
-        var centeredY = (Bounds.Height - Source.Size.Height * nextScale) / 2;
+        var size = ImagePixelSize(Source);
+        var centeredX = (Bounds.Width - size.Width * nextScale) / 2;
+        var centeredY = (Bounds.Height - size.Height * nextScale) / 2;
         _pan = new Vector(anchor.X - imagePoint.X * nextScale - centeredX,
             anchor.Y - imagePoint.Y * nextScale - centeredY);
         ClampPan();
@@ -948,8 +965,9 @@ internal sealed class VideoFramePreview : Control, IDisposable
     {
         if (Source == null) return;
         var scale = GetCurrentScale();
-        var maxX = Math.Max(0, (Source.Size.Width * scale - Bounds.Width) / 2);
-        var maxY = Math.Max(0, (Source.Size.Height * scale - Bounds.Height) / 2);
+        var size = ImagePixelSize(Source);
+        var maxX = Math.Max(0, (size.Width * scale - Bounds.Width) / 2);
+        var maxY = Math.Max(0, (size.Height * scale - Bounds.Height) / 2);
         _pan = new Vector(Math.Clamp(_pan.X, -maxX, maxX), Math.Clamp(_pan.Y, -maxY, maxY));
     }
 
@@ -964,7 +982,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         var tBrush = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
         if (Source != null)
         {
-            var sourceSize = new Size(Source.Size.Width, Source.Size.Height);
+            var sourceSize = ImagePixelSize(Source);
             ClampPan();
             var scale = CalculateScale(bounds.Size, sourceSize) * ZoomFactor;
             var scaledSize = sourceSize * scale;
@@ -974,7 +992,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
                 scaledSize.Width,
                 scaledSize.Height);
 
-            context.DrawImage(Source, new Rect(sourceSize), _imageDestRect);
+            context.DrawImage(Source, new Rect(Source.Size), _imageDestRect);
 
             if (_maskOverlay is not null && _paintedCount > 0)
                 context.DrawImage(_maskOverlay, new Rect(sourceSize), _imageDestRect);
@@ -1104,8 +1122,9 @@ internal sealed class VideoFramePreview : Control, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_paintedPixels is not null) return;
         if (Source is null) throw new InvalidOperationException("A video frame is required.");
-        _maskWidth = checked((int)Math.Round(Source.Size.Width));
-        _maskHeight = checked((int)Math.Round(Source.Size.Height));
+        var size = ImagePixelSize(Source);
+        _maskWidth = checked((int)Math.Round(size.Width));
+        _maskHeight = checked((int)Math.Round(size.Height));
         if (_maskWidth <= 0 || _maskHeight <= 0) throw new InvalidOperationException("Invalid video dimensions.");
         _paintedPixels = new byte[checked(_maskWidth * _maskHeight)];
         CreateMaskOverlay();
@@ -1188,7 +1207,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         if (Source == null)
             return 0;
 
-        var sourceSize = new Size(Source.Size.Width, Source.Size.Height);
+        var sourceSize = ImagePixelSize(Source);
         var bounds = new Size(Bounds.Width, Bounds.Height);
         return CalculateScale(bounds, sourceSize) * ZoomFactor;
     }
@@ -1202,4 +1221,8 @@ internal sealed class VideoFramePreview : Control, IDisposable
         double scaleY = bounds.Height / source.Height;
         return Math.Min(scaleX, scaleY);
     }
+
+    private static Size ImagePixelSize(IImage image) => image is Bitmap bitmap
+        ? new Size(bitmap.PixelSize.Width, bitmap.PixelSize.Height)
+        : image.Size;
 }

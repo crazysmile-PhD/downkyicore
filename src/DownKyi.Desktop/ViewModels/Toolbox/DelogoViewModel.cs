@@ -768,6 +768,18 @@ internal class DelogoViewModel : ViewModelBase
             return false;
         }
 
+        if (!HasPaintedMask && _source is { } frame &&
+            (LogoX < 1 || LogoY < 1 || LogoWidth < 1 || LogoHeight < 1 ||
+             (long)LogoX + LogoWidth >= frame.PixelSize.Width ||
+             (long)LogoY + LogoHeight >= frame.PixelSize.Height))
+        {
+            var message = DictionaryResource.GetString("DelogoRectangleOutsideFrame",
+                "Keep the rectangle at least one pixel inside each edge. For very small videos, use a painted mask.");
+            ProgressText = message;
+            Notifications.Show(message);
+            return false;
+        }
+
         if (HasPaintedMask && _delogoMaskedAsync == null)
         {
             ProgressText = DictionaryResource.GetString("DelogoMaskUnavailable", "Painted-mask processing is unavailable.");

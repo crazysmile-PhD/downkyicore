@@ -121,6 +121,13 @@ public sealed class StudioResponsiveLayoutTests
         try
         {
             window.Show();
+            if (child is ViewDelogo delogoView)
+            {
+                var hint = delogoView.FindControl<StackPanel>("NameWatermarkHint")!;
+                var hintText = Assert.IsType<TextBlock>(hint.Children[0]);
+                hintText.IsVisible = true;
+                hintText.Text = string.Concat(Enumerable.Repeat("Watermark selection remains fixed throughout the video. ", 8));
+            }
             foreach (var size in Viewports)
             {
                 window.Width = size.Width;
@@ -153,8 +160,12 @@ public sealed class StudioResponsiveLayoutTests
                 {
                     var preview = BoundsInWindow(delogo.FindControl<Border>("NameVideoPreview")!, window);
                     var geometry = BoundsInWindow(delogo.FindControl<Border>("NameLogoGeometryPanel")!, window);
+                    var hint = BoundsInWindow(delogo.FindControl<StackPanel>("NameWatermarkHint")!, window);
                     Assert.True(preview.Width >= 360);
                     Assert.True(geometry.Top >= preview.Bottom + 16 || geometry.Left >= preview.Right + 16);
+                    Assert.True(hint.Height > 20, $"Expected wrapped watermark hint at {size}: {hint}");
+                    Assert.True(hint.Top >= Math.Max(preview.Bottom, geometry.Bottom) + 15,
+                        $"Watermark hint overlaps the workspace at {size}: preview {preview}, geometry {geometry}, hint {hint}");
                 }
 
                 var scroll = child.GetVisualDescendants().OfType<ScrollViewer>().First();

@@ -161,6 +161,7 @@ public sealed class DelogoPreviewLifetimeTests
     public async Task PreviewCancellationDoesNotCancelRunningDelogoAndKeepsCoordinates()
     {
         var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
         await using var cleanup = fixture.ConfigureAwait(true);
         await fixture.EnterDelogoAsync().ConfigureAwait(true);
         var view = fixture.Child;
@@ -192,6 +193,7 @@ public sealed class DelogoPreviewLifetimeTests
     public async Task DelogoReportsProgressCanBeCanceledAndDoesNotReuseExistingOutput()
     {
         var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
         await using var cleanup = fixture.ConfigureAwait(true);
         await fixture.EnterDelogoAsync().ConfigureAwait(true);
         var view = fixture.Child;
@@ -239,6 +241,7 @@ public sealed class DelogoPreviewLifetimeTests
     public async Task LoaderFailureDuringExportShowsActionableMessageWithoutRawPaths()
     {
         var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
         await using var cleanup = fixture.ConfigureAwait(true);
         await fixture.EnterDelogoAsync().ConfigureAwait(true);
         await fixture.LoadPreviewAsync(fixture.PathFor("input.mp4")).ConfigureAwait(true);
@@ -559,16 +562,67 @@ public sealed class DelogoPreviewLifetimeTests
     }
 
     [AvaloniaFact]
+    public async Task RectangleExportRejectsEdgesAndRoundedCoordinatesOutsideTheFrame()
+    {
+        var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        await fixture.LoadPreviewAsync(fixture.PathFor("rectangle.mp4")).ConfigureAwait(true);
+        var model = fixture.Child;
+        Rect[] invalid = [new(0, 20, 30, 30), new(20, 0, 30, 30), new(130, 20, 30, 30),
+            new(20, 130, 30, 30), new(0.4, 20, 30, 30), new(1.6, 20, 157.6, 30)];
+        foreach (var rectangle in invalid)
+        {
+            model.WatermarkArea = rectangle;
+            await fixture.StartDelogo().WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.Equal(0, fixture.Runner.DelogoCount);
+            Assert.NotEmpty(model.ProgressText);
+        }
+
+        model.WatermarkArea = new Rect(1, 1, 158, 158);
+        model.LogoX = 0;
+        await fixture.StartDelogo().WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(0, fixture.Runner.DelogoCount);
+        model.LogoX = 1;
+        model.LogoWidth = 159;
+        await fixture.StartDelogo().WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(0, fixture.Runner.DelogoCount);
+        model.LogoWidth = 158;
+        var export = fixture.StartDelogo();
+        var call = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        Assert.Equal(new Rect(1, 1, 158, 158), call.Area);
+        await call.SucceedAsync().ConfigureAwait(true);
+        await export.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchingToATinyVideoRejectsRectangleExport()
+    {
+        var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        await fixture.LoadPreviewAsync(fixture.PathFor("large.mp4")).ConfigureAwait(true);
+        fixture.Runner.FrameSize = 1;
+        await fixture.LoadPreviewAsync(fixture.PathFor("tiny.mp4")).ConfigureAwait(true);
+        await fixture.StartDelogo().WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(0, fixture.Runner.DelogoCount);
+        Assert.NotEmpty(fixture.Child.ProgressText);
+    }
+
+    [AvaloniaFact]
     public async Task FinishedExportRestoresThePausedPlaybackFrame()
     {
         var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
         await using var cleanup = fixture.ConfigureAwait(true);
         await fixture.EnterDelogoAsync().ConfigureAwait(true);
         var path = fixture.PathFor("playback-export.mp4");
         await fixture.LoadPreviewAsync(path).ConfigureAwait(true);
         var model = fixture.Child;
         model.SetPreviewPosition(TimeSpan.FromSeconds(1), isPlayback: true);
-        model.UpdatePlaybackFrame(path, [20, 30, 40, 255], 1, 1, 4);
+        model.UpdatePlaybackFrame(path, new byte[160 * 160 * 4], 160, 160, 160 * 4);
         Assert.False(model.CanEditWatermark);
 
         var export = fixture.StartDelogo();
@@ -586,6 +640,7 @@ public sealed class DelogoPreviewLifetimeTests
     public async Task CanceledExportRestoresAnInterruptedSeek()
     {
         var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
         await using var cleanup = fixture.ConfigureAwait(true);
         await fixture.EnterDelogoAsync().ConfigureAwait(true);
         await fixture.LoadPreviewAsync(fixture.PathFor("seek-export.mp4")).ConfigureAwait(true);
@@ -815,8 +870,16 @@ public sealed class DelogoPreviewLifetimeTests
             await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             Assert.Equal(path, Child.VideoPath);
             Assert.True(frame.Stream!.IsDisposed);
-            Assert.Equal(new PixelSize(1, 1), Assert.IsType<Bitmap>(Child.Source).PixelSize);
-            return Assert.IsType<Bitmap>(Child.Source);
+            if (Runner.FrameSize > 1)
+            {
+                var size = Runner.FrameSize;
+                Child.UpdatePlaybackFrame(path, new byte[size * size * 4], size, size, size * 4);
+                typeof(DelogoViewModel).GetMethod("SetPreviewFrameCurrent",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(Child, [true]);
+            }
+            var source = Assert.IsAssignableFrom<Bitmap>(Child.Source);
+            Assert.Equal(new PixelSize(Runner.FrameSize, Runner.FrameSize), source.PixelSize);
+            return source;
         }
 
         public async Task SeekPreviewAsync(TimeSpan position)
@@ -867,6 +930,7 @@ public sealed class DelogoPreviewLifetimeTests
         private volatile bool _closing;
         public FrameCall[] Calls => _calls.ToArray();
         public int DelogoCount => _delogoCalls.Count;
+        public int FrameSize { get; set; } = 1;
 
         public Task<MemoryStream> ExtractFrameAsync(string input, TimeSpan timestamp, CancellationToken token)
         {

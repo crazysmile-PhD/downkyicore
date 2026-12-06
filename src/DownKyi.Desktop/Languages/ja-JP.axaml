@@ -639,6 +639,7 @@
     <system:String x:Key="DelogoAssistRegionTooLarge">選択範囲が大きすぎます。透かしの周囲をより小さく囲んでください。</system:String>
     <system:String x:Key="DelogoAssistReady">自動選択しました。ブラシや消しゴムで調整できます。</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">選択範囲は動画全体で固定され、移動する透かしには追従しません。</system:String>
+    <system:String x:Key="DelogoRectangleOutsideFrame">選択範囲を画面の各端から1ピクセル以上内側に配置してください。画面が小さすぎる場合はブラシマスクを使用してください。</system:String>
     <system:String x:Key="DelogoToolRectangle">枠を選択</system:String>
     <system:String x:Key="DelogoToolBrush">ブラシ</system:String>
     <system:String x:Key="DelogoToolEraser">消しゴム</system:String>
