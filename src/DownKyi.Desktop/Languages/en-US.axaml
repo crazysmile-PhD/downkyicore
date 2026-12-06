@@ -639,6 +639,7 @@
     <system:String x:Key="DelogoAssistRegionTooLarge">The selection is too large. Draw a smaller box around the watermark.</system:String>
     <system:String x:Key="DelogoAssistReady">Selection added. Refine it with the brush or eraser.</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">The rectangle stays fixed for the entire video; it will not follow a moving watermark.</system:String>
+    <system:String x:Key="DelogoRectangleOutsideFrame">Keep the rectangle at least one pixel inside each edge. For very small videos, use a painted mask.</system:String>
     <system:String x:Key="DelogoToolRectangle">Select box</system:String>
     <system:String x:Key="DelogoToolBrush">Brush</system:String>
     <system:String x:Key="DelogoToolEraser">Eraser</system:String>

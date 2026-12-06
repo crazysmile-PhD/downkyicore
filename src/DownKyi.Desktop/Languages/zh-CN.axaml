@@ -639,6 +639,7 @@
     <system:String x:Key="DelogoAssistRegionTooLarge">选区过大，请在水印周围框选较小的区域。</system:String>
     <system:String x:Key="DelogoAssistReady">已自动描绘，可用画笔或橡皮擦微调。</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">选框会固定应用于整段视频，不会跟随移动水印。</system:String>
+    <system:String x:Key="DelogoRectangleOutsideFrame">请让选框与画面每条边至少相隔一个像素。画面过小时可以使用画笔遮罩。</system:String>
     <system:String x:Key="DelogoToolRectangle">框选</system:String>
     <system:String x:Key="DelogoToolBrush">画笔</system:String>
     <system:String x:Key="DelogoToolEraser">橡皮擦</system:String>

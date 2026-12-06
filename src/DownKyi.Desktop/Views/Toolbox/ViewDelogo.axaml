@@ -50,7 +50,7 @@
                 Margin="0,24,0,0"
                 ColumnDefinitions="*,312"
                 Name="DelogoWorkspace"
-                RowDefinitions="Auto,Auto">
+                RowDefinitions="Auto,Auto,Auto">
                 <Border
                     Name="NameVideoPreview"
                     Grid.Column="0"
@@ -220,7 +220,7 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,16,0,0" Spacing="6">
+                <StackPanel Name="NameWatermarkHint" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,16,0,0" Spacing="6">
                     <TextBlock IsVisible="{Binding !HasPaintedMask}" Text="{DynamicResource DelogoRectangleFixedHint}"
                                Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
                     <TextBlock IsVisible="{Binding HasPaintedMask}" Text="{DynamicResource DelogoMaskActive}"
