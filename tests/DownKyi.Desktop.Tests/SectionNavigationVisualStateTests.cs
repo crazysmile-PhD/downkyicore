@@ -100,9 +100,10 @@ public sealed class SectionNavigationVisualStateTests
                 {
                     application.RequestedThemeVariant = theme;
 
-                    AssertBackHeaderContainsTitle(new ViewSettings());
-                    AssertBackHeaderContainsTitle(new ViewDownloadManager());
-                    AssertBackHeaderContainsTitle(new ViewToolbox());
+                    var backTheme = GetTheme(application, "PersonalNavigationButton", theme);
+                    AssertBackHeaderContainsTitle(new ViewSettings(), backTheme);
+                    AssertBackHeaderContainsTitle(new ViewDownloadManager(), backTheme);
+                    AssertBackHeaderContainsTitle(new ViewToolbox(), backTheme);
                 }
             }
             finally
@@ -123,7 +124,7 @@ public sealed class SectionNavigationVisualStateTests
         Assert.Same(itemTheme, navigation.ItemContainerTheme);
     }
 
-    private static void AssertBackHeaderContainsTitle(UserControl view)
+    private static void AssertBackHeaderContainsTitle(UserControl view, ControlTheme backTheme)
     {
         var window = new Window
         {
@@ -138,7 +139,8 @@ public sealed class SectionNavigationVisualStateTests
             window.UpdateLayout();
 
             var button = Assert.Single(
-                view.GetVisualDescendants().OfType<Button>());
+                view.GetVisualDescendants().OfType<Button>(),
+                candidate => ReferenceEquals(candidate.Theme, backTheme));
             var chrome = Assert.Single(
                 button.GetVisualDescendants().OfType<Border>());
             var title = Assert.Single(

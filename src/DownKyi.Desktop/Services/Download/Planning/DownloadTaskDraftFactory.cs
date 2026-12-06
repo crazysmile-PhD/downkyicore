@@ -31,7 +31,8 @@ internal static class DownloadTaskDraftFactory
         string audioQualityFormat,
         DownloadMediaCapabilities availableMedia,
         ApplicationSettings settings,
-        DownloadContentSelection content)
+        DownloadContentSelection content,
+        string? collectionTitle = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentNullException.ThrowIfNull(video);
@@ -83,7 +84,8 @@ internal static class DownloadTaskDraftFactory
                 page,
                 selectedVideo,
                 audioQualityFormat,
-                settings),
+                settings,
+                collectionTitle),
             Order = page.Order,
             MainTitle = video.Title,
             Name = page.Name,
@@ -141,7 +143,8 @@ internal static class DownloadTaskDraftFactory
         VideoPage page,
         VideoQuality? videoQuality,
         string audioQualityFormat,
-        ApplicationSettings settings)
+        ApplicationSettings settings,
+        string? collectionTitle)
     {
         var path = new StringBuilder();
         foreach (var part in settings.Video.FileNameParts)
@@ -158,6 +161,8 @@ internal static class DownloadTaskDraftFactory
                 },
                 FileNamePart.Section => Format.FormatFileName(sectionCount > 1 ? section.Title : string.Empty),
                 FileNamePart.MainTitle => Format.FormatFileName(video.Title),
+                FileNamePart.CollectionOrMainTitle => Format.FormatFileName(
+                    string.IsNullOrWhiteSpace(collectionTitle) ? video.Title : collectionTitle),
                 FileNamePart.PageTitle => Format.FormatFileName(page.Name),
                 FileNamePart.VideoZone => video.VideoZone.Split('>')[0],
                 FileNamePart.AudioQuality => audioQualityFormat,

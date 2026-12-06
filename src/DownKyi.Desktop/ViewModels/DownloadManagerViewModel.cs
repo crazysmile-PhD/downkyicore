@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using DownKyi.Application.Desktop;
 using DownKyi.Images;
 using DownKyi.Presentation;
 using DownKyi.Services.Download;
+using DownKyi.Services.Media;
 using DownKyi.Utils;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Extensions.Logging;
@@ -19,6 +21,15 @@ internal class DownloadManagerViewModel : ViewModelBase
     private readonly ILogger<DownloadManagerViewModel> _logger;
 
     public DownloadListState DownloadLists { get; }
+
+    public ObservableCollection<ContentDownloadBatch> PreparationBatches { get; }
+    public ContentDownloadBatchOwner? PreparationOwner { get; }
+    private bool _isPreparationSelected;
+    public bool IsPreparationSelected
+    {
+        get => _isPreparationSelected;
+        private set => SetProperty(ref _isPreparationSelected, value);
+    }
 
     #region 页面属性申明
 
@@ -35,7 +46,10 @@ internal class DownloadManagerViewModel : ViewModelBase
     public int SelectTabId
     {
         get => _selectTabId;
-        set => SetProperty(ref _selectTabId, value);
+        set
+        {
+            if (SetProperty(ref _selectTabId, value) && value >= 0) IsPreparationSelected = false;
+        }
     }
 
     #endregion
@@ -44,10 +58,13 @@ internal class DownloadManagerViewModel : ViewModelBase
         IDesktopInteractionContext desktopInteractions,
         DownloadListState downloadLists,
         IDownloadManagerCoordinator downloadManagerCoordinator,
-        ILogger<DownloadManagerViewModel> logger)
+        ILogger<DownloadManagerViewModel> logger,
+        ContentDownloadBatchOwner? batchOwner = null)
         : base(desktopInteractions)
     {
         DownloadLists = downloadLists ?? throw new ArgumentNullException(nameof(downloadLists));
+        PreparationOwner = batchOwner;
+        PreparationBatches = batchOwner?.Batches ?? [];
         _downloadManagerCoordinator = downloadManagerCoordinator ?? throw new ArgumentNullException(nameof(downloadManagerCoordinator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         ObserveRegion(AppNavigationRegion.DownloadManager);
@@ -70,6 +87,13 @@ internal class DownloadManagerViewModel : ViewModelBase
     }
 
     #region 命令申明
+
+    private RelayCommand? _showPreparationCommand;
+    public RelayCommand ShowPreparationCommand => _showPreparationCommand ??= new RelayCommand(() =>
+    {
+        SelectTabId = -1;
+        IsPreparationSelected = true;
+    });
 
     private RelayCommand? _backSpaceCommand;
 

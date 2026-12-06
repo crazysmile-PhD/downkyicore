@@ -16,13 +16,16 @@ internal sealed class AvaloniaDialogService : IAppDialogService
     private const double WorkAreaMargin = 32;
     private readonly DialogContentFactory _contentFactory;
     private readonly AvaloniaDesktopContext _desktopContext;
+    private readonly IBackgroundDialogDeferral? _deferral;
 
     public AvaloniaDialogService(
         DialogContentFactory contentFactory,
-        AvaloniaDesktopContext desktopContext)
+        AvaloniaDesktopContext desktopContext,
+        IBackgroundDialogDeferral? deferral = null)
     {
         _contentFactory = contentFactory ?? throw new ArgumentNullException(nameof(contentFactory));
         _desktopContext = desktopContext ?? throw new ArgumentNullException(nameof(desktopContext));
+        _deferral = deferral;
     }
 
     public async Task<AppDialogResult> ShowAsync(
@@ -31,6 +34,17 @@ internal sealed class AvaloniaDialogService : IAppDialogService
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        if (_deferral != null)
+        {
+            return await _deferral.ShowAsync(request, token => ShowOnUiAsync(request, token), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return await ShowOnUiAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AppDialogResult> ShowOnUiAsync(AppDialogRequest request, CancellationToken cancellationToken)
+    {
         if (!Dispatcher.UIThread.CheckAccess())
         {
             return await Dispatcher.UIThread

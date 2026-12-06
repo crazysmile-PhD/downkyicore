@@ -36,7 +36,6 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
     private bool _isLoadingPage;
     private bool _hasMorePages = true;
     private int _nextPage = 1;
-    private int _totalCount;
     private int _loadVersion;
 
     public DownKyiAsyncCommandGate DownloadCommandGate { get; } = new();
@@ -249,7 +248,8 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             .Select(media => new SeasonsSeriesDownloadItem(
                 media.Bvid,
                 media.IsSelected,
-                media.Title))
+                media.Title,
+                Title))
             .ToArray();
         try
         {
@@ -286,54 +286,10 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
     private async Task AddAllToDownloadAsync()
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        DownloadPreparationProgressText = FormatCollectionDiscoveryProgress();
         try
         {
-            var pageCancellation = _loadCancellation;
-            if (pageCancellation == null)
-            {
-                return;
-            }
-
-            using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                pageCancellation.Token);
-            var loadVersion = Volatile.Read(ref _loadVersion);
-            while (_hasMorePages)
-            {
-                linkedCancellation.Token.ThrowIfCancellationRequested();
-                var loaded = await LoadNextPageAsync(
-                    reset: false,
-                    loadVersion,
-                    linkedCancellation.Token,
-                    showLoadingMore: false).ConfigureAwait(true);
-                if (!loaded && _hasMorePages)
-                {
-                    return;
-                }
-
-                DownloadPreparationProgressText = FormatCollectionDiscoveryProgress();
-            }
-
-            DownloadPreparationProgressText = DictionaryResource
-                .GetString("PreparingCollectionDownloads")
-                .Replace(
-                    "{0}",
-                    Medias.Count.ToString(CultureInfo.CurrentCulture),
-                    StringComparison.Ordinal);
-            var items = Medias
-                .Select(media => new SeasonsSeriesDownloadItem(
-                    media.Bvid,
-                    media.IsSelected,
-                    media.Title))
-                .ToArray();
-            var progress = new Progress<ContentDownloadBatchProgress>(ApplyDownloadPreparationProgress);
             var result = await _coordinator
-                .AddToDownloadAsync(
-                    items,
-                    onlySelected: false,
-                    cancellationToken,
-                    progress)
+                .AddAllToDownloadAsync(_mid, _id, _kind, VideoNumberInPage, Title, cancellationToken)
                 .ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
             if (result != null)
@@ -356,35 +312,6 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             DownloadPreparationProgressText = string.Empty;
             ReleaseCancellationSource(ref _downloadCancellation, cancellationToken);
         }
-    }
-
-    private string FormatCollectionDiscoveryProgress()
-    {
-        var total = Math.Max(_totalCount, Medias.Count);
-        return DictionaryResource
-            .GetString("DiscoveringCollectionVideos")
-            .Replace(
-                "{0}",
-                Medias.Count.ToString(CultureInfo.CurrentCulture),
-                StringComparison.Ordinal)
-            .Replace(
-                "{1}",
-                total.ToString(CultureInfo.CurrentCulture),
-                StringComparison.Ordinal);
-    }
-
-    private void ApplyDownloadPreparationProgress(ContentDownloadBatchProgress progress)
-    {
-        DownloadPreparationProgressText = DictionaryResource
-            .GetString("PreparingCollectionDownloadItems")
-            .Replace(
-                "{0}",
-                progress.ProcessedCount.ToString(CultureInfo.CurrentCulture),
-                StringComparison.Ordinal)
-            .Replace(
-                "{1}",
-                progress.TotalCount.ToString(CultureInfo.CurrentCulture),
-                StringComparison.Ordinal);
     }
 
     private async Task<bool> LoadNextPageAsync(
@@ -445,7 +372,6 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             }
 
             _nextPage = requestedPage + 1;
-            _totalCount = Math.Max(page.TotalCount, Medias.Count);
             _hasMorePages = newMedia.Length > 0 && Medias.Count < page.TotalCount;
             IsSelectAll = Medias.Count > 0 && Medias.All(media => media.IsSelected);
             NoDataVisibility = Medias.Count == 0;
@@ -560,7 +486,6 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
         _isLoadingPage = false;
         _hasMorePages = true;
         _nextPage = 1;
-        _totalCount = 0;
         Medias.Clear();
         IsSelectAll = false;
         LoadingVisibility = false;

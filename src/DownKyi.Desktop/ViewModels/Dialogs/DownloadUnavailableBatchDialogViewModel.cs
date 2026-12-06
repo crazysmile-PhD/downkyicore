@@ -100,6 +100,7 @@ internal sealed class DownloadUnavailableBatchDialogViewModel : BaseDialogViewMo
             DownloadUnavailableReason.VideoUnavailable => "DownloadUnavailableReasonVideoUnavailable",
             DownloadUnavailableReason.NoPlaybackResource => "DownloadUnavailableReasonNoPlaybackResource",
             DownloadUnavailableReason.NetworkFailure => "DownloadUnavailableReasonNetworkFailure",
+            DownloadUnavailableReason.IoFailure => "DownloadUnavailableReasonIoFailure",
             DownloadUnavailableReason.RequestTimedOut => "DownloadUnavailableReasonRequestTimedOut",
             DownloadUnavailableReason.InvalidResponse => "DownloadUnavailableReasonInvalidResponse",
             DownloadUnavailableReason.ApiRejected => "DownloadUnavailableReasonApiRejected",

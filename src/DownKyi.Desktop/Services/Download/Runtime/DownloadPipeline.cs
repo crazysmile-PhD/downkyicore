@@ -46,6 +46,9 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
                 .ConfigureAwait(true);
             if (!initialization.TryGetValue(out var context))
             {
+                _logger.LogWarningMessage(
+                    $"event=download.task.failed; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
+                    $"stage=initialize; code={initialization.Error?.Code ?? "unknown"}");
                 await _stateWriter.FailAsync(taskId,
                     DownloadActivityPresenter.CreateFailure(initialization.Error), cancellationToken)
                     .ConfigureAwait(true);
@@ -62,8 +65,8 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
             }
 
             _logger.LogWarningMessage(
-                $"Download stage {failedStage ?? "unknown"} failed with " +
-                $"{stageResult.Error?.Code ?? "unknown"}.");
+                $"event=download.task.failed; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
+                $"stage={failedStage ?? "unknown"}; code={stageResult.Error?.Code ?? "unknown"}");
             var failure = DownloadActivityPresenter.CreateFailure(stageResult.Error);
             if (stageResult.Error?.Kind == OperationErrorKind.Validation)
             {
@@ -85,10 +88,11 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
 
             await _stateWriter.FailAsync(taskId, failure, cancellationToken).ConfigureAwait(true);
         }
-        catch (OperationCanceledException exception)
+        catch (OperationCanceledException)
             when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogDebugMessage(exception.Message);
+            _logger.LogInformationMessage(
+                $"event=download.task.interrupted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; reason=token");
         }
     }
 

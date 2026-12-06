@@ -11,6 +11,7 @@ using Avalonia.Xaml.Interactivity;
 using DownKyi.Application.Bilibili;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Application.Downloads;
 using DownKyi.Application.Lifetime;
 using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
@@ -20,6 +21,7 @@ using DownKyi.CustomAction;
 using DownKyi.CustomControl.AsyncImageLoader;
 using DownKyi.CustomControl.AsyncImageLoader.Loaders;
 using DownKyi.Desktop.Composition;
+using DownKyi.Domain.Downloads;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.Logging;
 using DownKyi.Infrastructure.Settings;
@@ -349,7 +351,7 @@ public sealed class UiSmokeTests
     }
 
     [AvaloniaFact]
-    public async Task DownloadAllDiscoversTheWholeSeriesIntoTheVisibleListBeforeSubmissionCompletes()
+    public async Task DownloadAllCanBeSubmittedAgainWhileDiscoveryContinues()
     {
         await AvaloniaTestDispatcher.RunAsync(async () =>
         {
@@ -400,25 +402,16 @@ public sealed class UiSmokeTests
                     DispatcherPriority.Background);
                 window.UpdateLayout();
 
-                Assert.Equal([1, 2, 3], coordinator.RequestedPages);
-                Assert.Equal(5, series.Medias.Count);
-                Assert.Equal(
-                    ["BV1series1", "BV1series2", "BV1series3", "BV1series4", "BV1series5"],
-                    coordinator.SubmittedItems.Select(item => item.Bvid));
-                Assert.False(coordinator.OnlySelected);
-                Assert.True(series.DownloadCommandGate.IsExecuting);
-                Assert.Equal(
-                    "正在准备下载项目 5/5",
-                    series.DownloadPreparationProgressText);
-                var progress = Assert.IsType<TextBlock>(
-                    view.FindControl<TextBlock>("DownloadPreparationProgressText"));
-                Assert.Equal("正在准备下载项目 5/5", progress.Text);
-
-                coordinator.DownloadCompletion.TrySetResult(
-                    new ContentDownloadBatchResult(AddedCount: 5, SkippedCount: 0));
                 await released.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                Assert.Equal([1], coordinator.RequestedPages);
+                Assert.Equal(2, series.Medias.Count);
+                Assert.False(coordinator.DownloadCompletion.Task.IsCompleted);
                 Assert.False(series.DownloadCommandGate.IsExecuting);
-                Assert.Equal(string.Empty, series.DownloadPreparationProgressText);
+                var secondReleased = ObserveGateReleased(series.DownloadCommandGate);
+                series.AddAllToDownloadCommand.Execute(null);
+                await secondReleased.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                Assert.Equal(2, coordinator.AllRequestCount);
+                Assert.False(coordinator.DownloadCompletion.Task.IsCompleted);
             }
             finally
             {
@@ -736,6 +729,80 @@ public sealed class UiSmokeTests
                 Directory.Delete(directory, recursive: true);
             }
         }).ConfigureAwait(true);
+    }
+
+    [AvaloniaFact]
+    public async Task FavoritesCanSubmitAnotherBatchWhilePreparationIsRunning()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            DesktopTestResources.EnsureProductThemeResources();
+            var directory = Path.Combine(Path.GetTempPath(), $"downkyi-favorites-submit-{Guid.NewGuid():N}");
+            var settings = new SettingsStore(Path.Combine(directory, "settings.json"));
+            using var lifetime = new ApplicationCancellation();
+            using var navigation = new AvaloniaNavigationService(
+                _ => new NavigationProbe(AppRoute.MyFavorites), static action => action());
+            var interactions = new DesktopInteractionContextStub(navigation);
+            var processor = new BackgroundBatchProcessor();
+            using var owner = new ContentDownloadBatchOwner(
+                processor, lifetime, new AvaloniaUiDispatcher(), interactions.Notifications,
+                new ContentDownloadBatchDialogScope(), NullLogger<ContentDownloadBatchOwner>.Instance);
+            await owner.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using var favorites = new MyFavoritesViewModel(
+                interactions, owner, new FavoritesCoordinatorStub(navigation, settings),
+                NullLogger<MyFavoritesViewModel>.Instance);
+            favorites.Medias.Add(new FavoritesMedia(navigation, AppRoute.MyFavorites, settings)
+            {
+                Bvid = "BV17x411w7KC",
+                Title = "First video",
+                IsSelected = true
+            });
+            try
+            {
+                var firstReleased = ObserveGateReleased(favorites.DownloadCommandGate);
+                favorites.AddToDownloadCommand.Execute(null);
+                await firstReleased.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await processor.Started.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                Assert.False(favorites.DownloadCommandGate.IsExecuting);
+
+                var secondReleased = ObserveGateReleased(favorites.DownloadCommandGate);
+                favorites.AddToDownloadCommand.Execute(null);
+                await secondReleased.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                Assert.Equal(2, owner.Batches.Count);
+                Assert.False(processor.Release.Task.IsCompleted);
+            }
+            finally
+            {
+                processor.Release.TrySetResult();
+                await owner.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await settings.DisposeAsync().ConfigureAwait(true);
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
+            }
+        }).ConfigureAwait(true);
+    }
+
+    private sealed class BackgroundBatchProcessor : IContentDownloadBatchProcessor
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ContentDownloadBatchRequest?> SelectBatchAsync(
+            IReadOnlyList<ContentDownloadItem> selectedItems, CancellationToken cancellationToken) =>
+            Task.FromResult<ContentDownloadBatchRequest?>(new ContentDownloadBatchRequest(
+                null!, selectedItems.ToArray(), new DownloadAddSelection("test", DownloadContentSelection.None)));
+
+        public async Task<ContentDownloadBatchResult?> ExecuteBatchAsync(
+            ContentDownloadBatchRequest request,
+            IProgress<ContentDownloadBatchProgress>? progress,
+            CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new ContentDownloadBatchResult(1, 0);
+        }
     }
 
     private static Task ObserveGateReleased(DownKyi.Commands.DownKyiAsyncCommandGate gate)
@@ -1809,6 +1876,9 @@ public sealed class UiSmokeTests
             bool onlySelected,
             CancellationToken cancellationToken,
             IProgress<ContentDownloadBatchProgress>? progress = null) => throw new NotSupportedException();
+
+        public Task<ContentDownloadBatchResult?> AddAllToDownloadAsync(long mid, long id, SeasonsSeriesKind kind,
+            int pageSize, string title, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class ContinuousSeriesPageCoordinatorStub(
@@ -1848,6 +1918,9 @@ public sealed class UiSmokeTests
             bool onlySelected,
             CancellationToken cancellationToken,
             IProgress<ContentDownloadBatchProgress>? progress = null) => throw new NotSupportedException();
+
+        public Task<ContentDownloadBatchResult?> AddAllToDownloadAsync(long mid, long id, SeasonsSeriesKind kind,
+            int pageSize, string title, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class StreamingSeriesDownloadCoordinatorStub(
@@ -1860,6 +1933,8 @@ public sealed class UiSmokeTests
         public IReadOnlyList<SeasonsSeriesDownloadItem> SubmittedItems { get; private set; } = [];
 
         public bool OnlySelected { get; private set; }
+
+        public int AllRequestCount { get; private set; }
 
         public TaskCompletionSource DownloadStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1914,6 +1989,15 @@ public sealed class UiSmokeTests
             IProgress<ContentDownloadBatchProgress>? progress = null) =>
             await SubmitAsync(items, onlySelected, progress, cancellationToken)
                 .ConfigureAwait(true);
+
+        public Task<ContentDownloadBatchResult?> AddAllToDownloadAsync(long mid, long id, SeasonsSeriesKind kind,
+            int pageSize, string title, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AllRequestCount++;
+            DownloadStarted.TrySetResult();
+            return Task.FromResult<ContentDownloadBatchResult?>(new ContentDownloadBatchResult(0, 0, Submitted: true));
+        }
 
         private async Task<ContentDownloadBatchResult?> SubmitAsync(
             IReadOnlyList<SeasonsSeriesDownloadItem> items,

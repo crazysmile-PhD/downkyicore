@@ -184,7 +184,7 @@ internal sealed class DownloadPreparationService
             preparedSections.Add(new PreparedDownloadSection(section, preparedPages));
         }
 
-        return new PreparedDownload(preparedSections);
+        return new PreparedDownload(preparedSections, videoInfoView.CollectionTitle);
     }
 
     private static IList<VideoSection> SelectEpisode(

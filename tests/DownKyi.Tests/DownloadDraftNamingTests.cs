@@ -9,6 +9,17 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadDraftNamingTests
 {
+    [Theory]
+    [InlineData("collection/name", "collectionname/page")]
+    [InlineData(null, "main/page")]
+    public void CollectionTokenUsesSanitizedCollectionTitleOrVideoFallback(string? collectionTitle, string expected)
+    {
+        using var fixture = new Fixture();
+        Assert.Equal(Path.Combine(fixture.Directory, expected),
+            fixture.Create([FileNamePart.CollectionOrMainTitle, FileNamePart.Slash, FileNamePart.PageTitle],
+                collectionTitle: collectionTitle));
+    }
+
     [Fact]
     public void EveryMetadataFieldKeepsItsExistingText()
     {
@@ -196,7 +207,7 @@ public sealed class DownloadDraftNamingTests
         public Fixture() => Section = new VideoSection { Title = "section", VideoPages = [Page] };
 
         public string Create(IReadOnlyList<FileNamePart> parts, OrderFormat format = OrderFormat.Natural,
-            int sectionCount = 2, bool video = false)
+            int sectionCount = 2, bool video = false, string? collectionTitle = null)
         {
             var current = _settings.Store.Current;
             var settings = current with { Video = current.Video with { FileNameParts = [.. parts], OrderFormat = format } };
@@ -204,7 +215,7 @@ public sealed class DownloadDraftNamingTests
             var content = video ? DownloadContentSelection.None with { Video = true, Audio = true }
                 : DownloadContentSelection.None with { Cover = true };
             return DownloadTaskDraftFactory.Create(Directory, Video, Section, sectionCount, Page, quality, "FLAC",
-                new DownloadMediaCapabilities(DownloadMediaOutputModes.AudioVideo), settings, content).DownloadBase.FilePath;
+                new DownloadMediaCapabilities(DownloadMediaOutputModes.AudioVideo), settings, content, collectionTitle).DownloadBase.FilePath;
         }
 
         public void Dispose() => _settings.Dispose();

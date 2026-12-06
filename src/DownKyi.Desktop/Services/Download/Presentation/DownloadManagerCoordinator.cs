@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Desktop;
+using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Lifetime;
 using DownKyi.Application.Settings;
@@ -13,6 +14,8 @@ using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.ViewModels;
 using DownKyi.ViewModels.DownloadManager;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Services.Download;
 
@@ -72,6 +75,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     private readonly DownloadListState _downloadLists;
     private readonly IPlatformLauncher _platformLauncher;
     private readonly IUiDispatcher _uiDispatcher;
+    private readonly ILogger<DownloadManagerCoordinator> _logger;
     private readonly object _downloadedHistoryLoadGate = new();
     private HistoryRead? _downloadedHistoryRead;
     private DownloadHistoryCursor? _historyCursor;
@@ -92,7 +96,8 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         DownloadTaskFileService fileService,
         DownloadListState downloadLists,
         IPlatformLauncher platformLauncher,
-        IUiDispatcher uiDispatcher)
+        IUiDispatcher uiDispatcher,
+        ILogger<DownloadManagerCoordinator>? logger = null)
     {
         _applicationCancellation = applicationCancellation
             ?? throw new ArgumentNullException(nameof(applicationCancellation));
@@ -109,6 +114,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         _downloadLists = downloadLists ?? throw new ArgumentNullException(nameof(downloadLists));
         _platformLauncher = platformLauncher ?? throw new ArgumentNullException(nameof(platformLauncher));
         _uiDispatcher = uiDispatcher ?? throw new ArgumentNullException(nameof(uiDispatcher));
+        _logger = logger ?? NullLogger<DownloadManagerCoordinator>.Instance;
     }
 
     public Task PauseAllAsync(
@@ -159,6 +165,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         cancellationToken.ThrowIfCancellationRequested();
 
         var taskId = GetTaskId(item);
+        LogCancelRequested(taskId);
         if (_storage.GetRequiredSnapshot(taskId).Phase != DownloadPhase.Canceled)
         {
             await _stateWriter.CancelAsync(taskId, cancellationToken).ConfigureAwait(true);
@@ -199,6 +206,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             {
                 if (_storage.GetRequiredSnapshot(taskId).Phase != DownloadPhase.Canceled)
                 {
+                    LogCancelRequested(taskId);
                     await _stateWriter.CancelAsync(taskId, cancellationToken).ConfigureAwait(true);
                 }
 
@@ -245,6 +253,10 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     {
         await _taskQueue.CancelAsync(taskId).ConfigureAwait(true);
     }
+
+    private void LogCancelRequested(DownloadTaskId taskId) =>
+        _logger.LogInformationMessage(
+            $"event=download.task.cancel_requested; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; reason=user_delete");
 
     private static bool IsDeleteFailure(Exception exception) =>
         exception is InvalidOperationException or IOException or TimeoutException;

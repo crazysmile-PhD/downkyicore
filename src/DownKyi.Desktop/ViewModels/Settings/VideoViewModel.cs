@@ -331,6 +331,7 @@ internal partial class VideoViewModel : ViewModelBase
             FileNamePart.Order => DictionaryResource.GetString("DisplayOrder"),
             FileNamePart.Section => DictionaryResource.GetString("DisplaySection"),
             FileNamePart.MainTitle => DictionaryResource.GetString("DisplayMainTitle"),
+            FileNamePart.CollectionOrMainTitle => DictionaryResource.GetString("DisplayCollectionOrMainTitle"),
             FileNamePart.PageTitle => DictionaryResource.GetString("DisplayPageTitle"),
             FileNamePart.VideoZone => DictionaryResource.GetString("DisplayVideoZone"),
             FileNamePart.AudioQuality => DictionaryResource.GetString("DisplayAudioQuality"),

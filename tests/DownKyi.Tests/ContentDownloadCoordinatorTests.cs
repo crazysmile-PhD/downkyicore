@@ -18,6 +18,36 @@ namespace DownKyi.Tests;
 public sealed class ContentDownloadCoordinatorTests
 {
     [Fact]
+    public async Task CollectionContextReachesFinalizedDownloads()
+    {
+        var session = new RecordingSession(@"D:\Downloads");
+        var coordinator = CreateCoordinator(new RecordingFactory(session), new RecordingInfoServiceFactory());
+        var items = new[] { Item("BV17x411w7KC") with { CollectionTitle = "series" },
+            Item("BV1GJ411x7h7") with { CollectionTitle = "series" } };
+        await coordinator.AddAsync(items, true, TestContext.Current.CancellationToken);
+        Assert.Equal(2, session.FinalizedDownloads.Count);
+        Assert.All(session.FinalizedDownloads, item => Assert.Equal("series", item.CollectionTitle));
+    }
+
+    [Fact]
+    public async Task SelectionCapturesBatchBeforePreparationStarts()
+    {
+        var session = new RecordingSession(@"D:\Downloads");
+        var coordinator = CreateCoordinator(new RecordingFactory(session), new RecordingInfoServiceFactory());
+        var items = new List<ContentDownloadItem> { Item("BV17x411w7KC") };
+
+        var request = await coordinator.SelectBatchAsync(items, TestContext.Current.CancellationToken);
+        Assert.NotNull(request);
+        Assert.Equal(1, session.DirectorySelectionCount);
+        Assert.Equal(0, session.PrepareCount);
+
+        items.Clear();
+        var result = await coordinator.ExecuteBatchAsync(request, null, TestContext.Current.CancellationToken);
+        Assert.Equal(new ContentDownloadBatchResult(1, 0), result);
+        Assert.Equal(1, session.PrepareCount);
+    }
+
+    [Fact]
     public async Task EpisodeIdentityReachesPreparationInSelectionOrder()
     {
         var session = new RecordingSession(@"D:\Downloads");
@@ -380,6 +410,49 @@ public sealed class ContentDownloadCoordinatorTests
         Assert.Single(dialogService.Prompts);
     }
 
+    [Theory]
+    [InlineData((int)DownloadAddStopReason.NoAvailableContent, true)]
+    [InlineData((int)DownloadAddStopReason.SkippedByUser, false)]
+    public async Task RejectedAdmissionPreservesReasonAndAttentionAfterUnavailableItemsAreSkipped(
+        int reason,
+        bool needsAttention)
+    {
+        var rejection = DownloadAddResult.Stopped(DownloadAddOutcome.Rejected, (DownloadAddStopReason)reason);
+        var session = new RecordingSession(@"D:\Downloads", batchResult: _ => rejection);
+        var coordinator = CreateCoordinator(
+            new RecordingFactory(session),
+            new RecordingInfoServiceFactory(item => SourceOf(item) == "BV1xx411c7mD"
+                ? new BilibiliApiResponseException(nameof(VideoInfo.VideoViewInfoAsync), "Nothing here.", code: -404)
+                : null),
+            new RecordingUnavailableDialogService(DownloadUnavailableBatchAction.SkipUnavailable));
+
+        var result = await coordinator.AddAsync(
+            [Item("BV17x411w7KC"), Item("BV1xx411c7mD")],
+            onlySelected: true,
+            TestContext.Current.CancellationToken);
+
+        var batch = Assert.IsType<ContentDownloadBatchResult>(result);
+        Assert.Equal(1, batch.SkippedCount);
+        Assert.Equal(needsAttention, batch.NeedsAttention);
+        Assert.Contains(DownloadAddNotificationFormatter.Create(rejection).Message, ContentDownloadNotificationFormatter.Format(batch), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailedAdmissionWithoutCountPreservesFailureMessageAndAttention()
+    {
+        var failure = DownloadAddResult.Stopped(
+            DownloadAddOutcome.Failed, DownloadAddStopReason.RuntimeUnavailable);
+        var session = new RecordingSession(@"D:\Downloads", batchResult: _ => failure);
+        var coordinator = CreateCoordinator(new RecordingFactory(session), new RecordingInfoServiceFactory());
+
+        var result = await coordinator.AddAsync(
+            [Item("BV17x411w7KC")], onlySelected: true, TestContext.Current.CancellationToken);
+
+        var batch = Assert.IsType<ContentDownloadBatchResult>(result);
+        Assert.True(batch.NeedsAttention);
+        Assert.Equal(DownloadAddNotificationFormatter.Create(failure).Message, ContentDownloadNotificationFormatter.Format(batch));
+    }
+
     [Fact]
     public async Task ProgrammerFailureIsNotHiddenBehindUnavailableDialog()
     {
@@ -478,6 +551,7 @@ public sealed class ContentDownloadCoordinatorTests
         public int AddCount { get; private set; }
 
         public int BatchAddCount { get; private set; }
+        public List<FinalizedDownload> FinalizedDownloads { get; } = [];
 
         public int? PrepareCountWhenFirstAdded { get; private set; }
 
@@ -536,6 +610,7 @@ public sealed class ContentDownloadCoordinatorTests
             cancellationToken.ThrowIfCancellationRequested();
             Assert.Equal(directory, selection.Directory);
             BatchAddCount++;
+            FinalizedDownloads.AddRange(finalizedDownloads);
             if (batchResult?.Invoke(BatchAddCount) is { } configuredResult)
             {
                 return Task.FromResult(configuredResult);

@@ -66,10 +66,26 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.FailIfRunnableAsync(taskId, failure, cancellationToken));
 
-    public Task<DownloadTask> ConfirmPausedIfPausingAsync(
+    public async Task ConfirmPausedIfPausingAsync(
         DownloadTaskId taskId,
-        CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.ConfirmPausedIfPausingAsync(taskId, cancellationToken));
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _tasks.ConfirmPausedIfPausingAsync(taskId, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            return;
+        }
+
+        // A completed or deleted task has already left the active store.
+        if (result.Error?.Kind == OperationErrorKind.NotFound)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            result.Error?.Message ?? "Download pause acknowledgement failed.");
+    }
 
     public Task<DownloadTask> FailRuntimeUnavailableAsync(
         DownloadTaskId taskId,

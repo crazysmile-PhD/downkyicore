@@ -103,6 +103,20 @@
     <system:String x:Key="DownloadSelectedPublication">選択した動画をダウンロード</system:String>
     <system:String x:Key="DownloadAllPublication">すべてダウンロード</system:String>
     <system:String x:Key="PreparingDownloads">ダウンロードを準備中</system:String>
+    <system:String x:Key="DownloadPreparationBulkHint">現在確認待ちのタスクのみ処理します。指定した画質を利用できない場合は別の画質を使用します（例：1080P → 720P）。音声や映像を利用できない場合は、利用可能な部分のみダウンロードすることがあります。詳細は「確認する」からご覧ください。</system:String>
+    <system:String x:Key="DownloadPreparationUseAvailableAll">画質や内容の変更をすべて承認</system:String>
+    <system:String x:Key="DownloadPreparationSkipDuplicatesAll">重複をすべてスキップ</system:String>
+    <system:String x:Key="DownloadPreparationSkipUnavailableAll">利用不可項目をすべてスキップ</system:String>
+    <system:String x:Key="DownloadPreparationClearFailures">失敗履歴を消去</system:String>
+    <system:String x:Key="DownloadPreparationEmpty">準備中のタスクはありません</system:String>
+    <system:String x:Key="DownloadPreparationTasks">ダウンロード準備</system:String>
+    <system:String x:Key="DownloadPreparationQueued">待機中</system:String>
+    <system:String x:Key="DownloadPreparationWaiting">確認待ち</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">ダウンロード管理で確認が必要です。</system:String>
+    <system:String x:Key="DownloadPreparationSubmitted">ダウンロードの準備を受け付けました</system:String>
+    <system:String x:Key="DownloadPreparationProgress">準備中 {0} / {1}</system:String>
+    <system:String x:Key="DownloadPreparationResolve">確認する</system:String>
+    <system:String x:Key="DownloadPreparationDismiss">履歴を消去</system:String>
     <system:String x:Key="CancelDownloadPreparation">準備をキャンセル</system:String>
     <system:String x:Key="TipDownloadPreparationAlreadyRunning">ダウンロードの準備中です。追加方法を選び直すには、先に準備をキャンセルしてください。</system:String>
     <system:String x:Key="PublicationWait">しばらくお待ちください…</system:String>
@@ -300,6 +314,7 @@
     <system:String x:Key="OptionalFields">任意の項目：</system:String>
     <system:String x:Key="DisplayOrder">番号</system:String>
     <system:String x:Key="DisplaySection">動画のチャプター</system:String>
+    <system:String x:Key="DisplayCollectionOrMainTitle">コレクション名（ない場合は動画タイトル）</system:String>
     <system:String x:Key="DisplayMainTitle">動画のタイトル</system:String>
     <system:String x:Key="DisplayPageTitle">パートのタイトル</system:String>
     <system:String x:Key="DisplayVideoZone">動画のカテゴリ</system:String>
@@ -492,6 +507,7 @@
     <system:String x:Key="DownloadUnavailableReasonAccessRestrictedOrUnavailable">このアカウントに権限がないか、動画が非公開になっている可能性があります。</system:String>
     <system:String x:Key="DownloadUnavailableReasonVideoUnavailable">動画が無効、非公開、または投稿情報を取得できませんでした。</system:String>
     <system:String x:Key="DownloadUnavailableReasonNoPlaybackResource">ダウンロード可能な動画または音声リソースが見つかりませんでした。</system:String>
+    <system:String x:Key="DownloadUnavailableReasonIoFailure">読み書き中に I/O エラーが発生しました。ネットワークとストレージを確認してください。</system:String>
     <system:String x:Key="DownloadUnavailableReasonNetworkFailure">動画情報の取得中にネットワークエラーが発生しました。</system:String>
     <system:String x:Key="DownloadUnavailableReasonRequestTimedOut">動画情報または再生リソースの取得がタイムアウトしました。</system:String>
     <system:String x:Key="DownloadUnavailableReasonInvalidResponse">Bilibili から不完全または認識できない動画情報が返されました。</system:String>

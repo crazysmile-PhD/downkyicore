@@ -377,6 +377,7 @@ internal class VideoInfoService : IInfoService
         var videoInfoView = new VideoInfoView
         {
             Bvid = videoView.Bvid,
+            CollectionTitle = videoView.UgcSeason?.Title ?? string.Empty,
             CoverUrl = coverUrl ?? string.Empty,
             Title = videoView.Title,
             TypeId = videoView.Tid,

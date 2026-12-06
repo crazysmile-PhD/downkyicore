@@ -460,6 +460,34 @@ public sealed class VideoTagLoadingTests : IDisposable
     }
 
     [Fact]
+    public async Task ActiveDuplicateRemovedDuringConfirmationIsAdmitted()
+    {
+        using var context = CreateContext(generateMetadata: false);
+        var content = DownloadContentSelection.None with { Video = true };
+        var completed = CreatePage(_ => Task.FromResult<IReadOnlyList<string>>([]));
+        completed.Cid = 1;
+        var active = CreatePage(_ => Task.FromResult<IReadOnlyList<string>>([]));
+        active.Cid = 2;
+        active.Order = 2;
+        var selection = CreateSelection(_directory, content);
+        var initial = await context.PrepareAsync(content, active);
+        Assert.Equal(1, await context.AddToDownloadAsync(selection, initial, cancellationToken: TestContext.Current.CancellationToken));
+        var activeTask = Assert.Single(await context.Store.GetUnfinishedByCidAsync(2, TestContext.Current.CancellationToken));
+        await context.Store.AddHistoryAsync(CreateHistory(completed, content), TestContext.Current.CancellationToken);
+        context.Dialogs.Result = new AppDialogResult(AppDialogOutcome.Accepted,
+            DownloadDuplicateBatchDialogContract.Encode(DownloadDuplicateBatchAction.SkipCompleted));
+        context.Dialogs.BeforeResult = () => context.Store.DeleteAsync(activeTask.Id, TestContext.Current.CancellationToken);
+        var prepared = await context.PrepareAsync(content, completed, active);
+
+        var result = await context.AddToDownloadResultAsync(selection, prepared, isAll: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.AddedCount);
+        Assert.Equal(1, result.DuplicateCount);
+        Assert.Single(await context.Store.GetUnfinishedByCidAsync(2, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task CompletedDuplicatesAreConfirmedOnceBeforeMetadataIsLoaded()
     {
         using var context = CreateContext(generateMetadata: true);
@@ -1286,11 +1314,13 @@ public sealed class VideoTagLoadingTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task UgcDownloadsKeepEachVideosMetadataAndSelectedPages(bool selectEntry, bool hasPlayback)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public async Task UgcDownloadsKeepEachVideosMetadataAndSelectedPages(bool selectEntry, bool hasPlayback, bool useCollectionTemplate)
     {
         var entry = CreateUgcDownloadVideo("BV17x411w7KC", 42, 1_700_000_000, 84);
         var multipart = CreateUgcDownloadVideo("BV1xx411c7mD", 43, 1_710_000_000, 85, 86, 87);
@@ -1338,13 +1368,14 @@ public sealed class VideoTagLoadingTests : IDisposable
         };
         using var context = CreateContext(generateMetadata: true, client: client);
         context.SetFileNameTemplate(
-            FileNamePart.Section, FileNamePart.Slash,
-            FileNamePart.MainTitle, FileNamePart.Slash,
-            FileNamePart.PageTitle, FileNamePart.Slash,
-            FileNamePart.VideoPublishTime);
+            useCollectionTemplate ? FileNamePart.CollectionOrMainTitle : FileNamePart.Section,
+            FileNamePart.Slash,
+            useCollectionTemplate ? FileNamePart.Section : FileNamePart.MainTitle,
+            FileNamePart.Slash, FileNamePart.PageTitle, FileNamePart.Slash, FileNamePart.VideoPublishTime);
         using var settings = new TestSettingsStore();
         entry.UgcSeason = new UgcSeason
         {
+            Title = "collection-title",
             Sections =
             [
                 new UgcSection
@@ -1415,7 +1446,8 @@ public sealed class VideoTagLoadingTests : IDisposable
             Assert.Equal(expected.Desc, item.Metadata!.Plot);
             Assert.Equal(published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.Metadata.Premiered);
             Assert.Equal(
-                Path.Combine(_directory, section.Title, expected.Title, expectedName, page.PublishTime),
+                Path.Combine(_directory, useCollectionTemplate ? "collection-title" : section.Title,
+                    useCollectionTemplate ? section.Title : expected.Title, expectedName, page.PublishTime),
                 item.DownloadBase.FilePath);
         }
     }
@@ -1830,17 +1862,20 @@ public sealed class VideoTagLoadingTests : IDisposable
     {
         public List<AppDialogRequest> Requests { get; } = [];
 
+        public Func<Task>? BeforeResult { get; set; }
+
         public AppDialogResult Result { get; set; } = new(
             AppDialogOutcome.Canceled,
             new Dictionary<string, object?>());
 
-        public Task<AppDialogResult> ShowAsync(
+        public async Task<AppDialogResult> ShowAsync(
             AppDialogRequest request,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult(Result);
+            if (BeforeResult != null) await BeforeResult().ConfigureAwait(false);
+            return Result;
         }
     }
 

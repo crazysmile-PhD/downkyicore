@@ -10,6 +10,7 @@ using DownKyi.Application.Desktop;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Platform;
 using DownKyi.Services.Download;
+using DownKyi.Services.Media;
 using DownKyi.ViewModels;
 using DownKyi.ViewModels.DownloadManager;
 using DownKyi.Views;
@@ -88,6 +89,34 @@ public sealed class DownloadNavigationVisibilityTests
             Settle(window);
             AssertCounts(view, "0", "3");
             Assert.False(loadMore.IsVisible);
+
+            using var preparationGate = new SemaphoreSlim(1, 1);
+            var batches = Enumerable.Range(1, 60).Select(i => new ContentDownloadBatch(
+                $"Preparation {i}", new AvaloniaUiDispatcher(), new Notifications(), _ => { },
+                new CancellationTokenSource(), preparationGate)).ToArray();
+            try
+            {
+                foreach (var batch in batches) viewModel.PreparationBatches.Add(batch);
+                viewModel.ShowPreparationCommand.Execute(null);
+                Settle(window);
+                var preparation = view.FindControl<Grid>("PreparationPanel")!;
+                var list = view.FindControl<ListBox>("PreparationList")!;
+                Assert.True(preparation.IsEffectivelyVisible);
+                Assert.False(view.FindControl<ContentControl>("DownloadRegion")!.IsEffectivelyVisible);
+                Assert.Equal(60, list.ItemCount);
+                Assert.True(list.Bounds.Height > 240);
+                list.ScrollIntoView(batches[^1]);
+                Settle(window);
+                Assert.NotNull(list.ContainerFromItem(batches[^1]));
+                tabs.SelectedIndex = 0;
+                Settle(window);
+                Assert.False(preparation.IsEffectivelyVisible);
+                Assert.True(view.FindControl<ContentControl>("DownloadRegion")!.IsEffectivelyVisible);
+            }
+            finally
+            {
+                foreach (var batch in batches) batch.Release();
+            }
         }
         finally
         {

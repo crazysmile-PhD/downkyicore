@@ -28,6 +28,31 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoDetailCommandStateTests
 {
     [AvaloniaFact]
+    public async Task SubmittedDownloadReleasesVideoPageForAnotherTask()
+    {
+        EnsureProductLanguageResources();
+        using var settings = new SettingsStore(Path.Combine(
+            Path.GetTempPath(), $"downkyi-video-submit-{Guid.NewGuid():N}.json"));
+        using var workflow = new VideoDetailWorkflowCoordinatorStub();
+        var coordinator = new VideoDetailDownloadCoordinatorStub { Result = DownloadAddResult.Submitted };
+        using var viewModel = new VideoDetailViewModel(
+            new DesktopInteractionContextStub(), new ClipboardServiceStub(), settings, workflow,
+            coordinator, NullLogger<VideoDetailViewModel>.Instance);
+        viewModel.UiState.VideoInfoView = new VideoInfoView { Title = "first" };
+        viewModel.VideoSections.Add(new VideoSection { VideoPages = [new VideoPage { IsSelected = true }] });
+
+        var first = WaitUntilExecutableAfterDisabled(viewModel.AddToDownloadCommand);
+        viewModel.AddToDownloadCommand.Execute(null);
+        await first.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.True(viewModel.InputCommand.CanExecute(null));
+
+        var second = WaitUntilExecutableAfterDisabled(viewModel.AddToDownloadCommand);
+        viewModel.AddToDownloadCommand.Execute(null);
+        await second.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(2, coordinator.AddRequestCount);
+    }
+
+    [AvaloniaFact]
     public void SelectionCommandsOnlyAddOrRemoveRowsWhoseSelectionChanged()
     {
         AssertIncrementalSelectionCommands(64);

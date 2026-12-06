@@ -50,7 +50,17 @@ public sealed class ContentDownloadPreparationFailureClassifierTests
         },
         {
             new IOException("Response stream failed."),
+            (int)DownloadUnavailableReason.IoFailure,
+            null
+        },
+        {
+            new HttpIOException(HttpRequestError.ResponseEnded, "Connection closed."),
             (int)DownloadUnavailableReason.NetworkFailure,
+            null
+        },
+        {
+            new TimeoutException("Request timed out."),
+            (int)DownloadUnavailableReason.RequestTimedOut,
             null
         },
         {

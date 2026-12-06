@@ -139,38 +139,37 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         var pending = CreatePendingDownloads(selection.Directory, finalizedDownloads, settings);
         try
         {
-            var review = await _admission
-                .ReviewDuplicatesAsync(
-                    pending.Select(download => download.Item).ToArray(),
-                    cancellationToken)
-                .ConfigureAwait(true);
-            duplicateCount += review.ActiveDuplicateIds.Count;
-            var redownloadCompleted = false;
-            if (review.CompletedDuplicateIds.Count > 0)
+            var decisions = new Dictionary<string, bool>(StringComparer.Ordinal);
+            DownloadDuplicateReview review;
+            while (true)
             {
+                review = await _admission.ReviewDuplicatesAsync(
+                    pending.Select(download => download.Item).ToArray(), cancellationToken).ConfigureAwait(true);
+                var undecided = review.CompletedDuplicateIds.Where(id => !decisions.ContainsKey(id)).ToHashSet();
+                if (undecided.Count == 0) break;
                 var completedNames = pending
-                    .Where(download => review.CompletedDuplicateIds.Contains(download.Item.DownloadBase.Id))
+                    .Where(download => undecided.Contains(download.Item.DownloadBase.Id))
                     .Select(download => GetDisplayName(download.Item))
                     .ToArray();
-                redownloadCompleted = await DownloadDuplicateBatchDialogContract.ShowAsync(
+                var redownloadCompleted = await DownloadDuplicateBatchDialogContract.ShowAsync(
                     _dialogService,
                     new DownloadDuplicateBatchPrompt(
                         completedNames,
                         review.ActiveDuplicateIds.Count),
                     cancellationToken).ConfigureAwait(true) ==
                     DownloadDuplicateBatchAction.RedownloadCompleted;
-                if (!redownloadCompleted)
+                foreach (var id in undecided)
                 {
-                    duplicateCount += review.CompletedDuplicateIds.Count;
+                    decisions[id] = redownloadCompleted;
                 }
             }
 
             foreach (var download in pending)
             {
-                if (review.ActiveDuplicateIds.Contains(download.Item.DownloadBase.Id)
-                    || review.CompletedDuplicateIds.Contains(download.Item.DownloadBase.Id)
-                    && !redownloadCompleted)
+                var id = download.Item.DownloadBase.Id;
+                if (review.CompletedDuplicateIds.Contains(id) && !decisions.GetValueOrDefault(id))
                 {
+                    duplicateCount++;
                     continue;
                 }
 
@@ -187,8 +186,7 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                         .AdmitAsync(
                             download.Item,
                             cancellationToken,
-                            redownloadCompleted
-                            && review.CompletedDuplicateIds.Contains(download.Item.DownloadBase.Id))
+                            review.CompletedDuplicateIds.Contains(id) && decisions.GetValueOrDefault(id))
                         .ConfigureAwait(true);
                     if (!admitted)
                     {
@@ -274,7 +272,8 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                         finalizedPage.AudioQualityFormat,
                         finalizedPage.AvailableMedia,
                         settings,
-                        finalizedPage.FinalizedContent);
+                        finalizedPage.FinalizedContent,
+                        finalizedDownload.CollectionTitle);
                     if (item.Downloading.PlayStreamType == PlayStreamType.Bangumi)
                     {
                         var ownsMainCover = finalizedPage.FinalizedContent.Cover

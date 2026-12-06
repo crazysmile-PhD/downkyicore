@@ -61,7 +61,7 @@ internal sealed class DownloadDiagnosticLogger
         return settings.HighSpeedDownloadMode == AllowStatus.Yes;
     }
 
-    private static string ShortId(string? value)
+    internal static string ShortId(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

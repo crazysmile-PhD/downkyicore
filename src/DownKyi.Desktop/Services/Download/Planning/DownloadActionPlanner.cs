@@ -207,7 +207,8 @@ internal sealed class DownloadActionPlanner
             sections,
             stopReason,
             candidateCount,
-            skippedCount + unavailableCount);
+            skippedCount + unavailableCount,
+            preparedDownload.CollectionTitle);
     }
 
     private static List<DownloadContentConflictPromptItem> CollectQualitySubstitutionItems(

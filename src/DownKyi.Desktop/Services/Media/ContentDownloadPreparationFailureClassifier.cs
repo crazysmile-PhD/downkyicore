@@ -49,9 +49,13 @@ internal static class ContentDownloadPreparationFailureClassifier
             PlaybackUnavailableException =>
                 new ContentDownloadPreparationFailure(
                     DownloadUnavailableReason.NoPlaybackResource),
-            HttpRequestException or IOException =>
+            HttpRequestException or HttpIOException =>
                 new ContentDownloadPreparationFailure(
                     DownloadUnavailableReason.NetworkFailure),
+            IOException =>
+                new ContentDownloadPreparationFailure(DownloadUnavailableReason.IoFailure),
+            TimeoutException =>
+                new ContentDownloadPreparationFailure(DownloadUnavailableReason.RequestTimedOut),
             OperationCanceledException when !callerCancellationToken.IsCancellationRequested =>
                 new ContentDownloadPreparationFailure(
                     DownloadUnavailableReason.RequestTimedOut),

@@ -14,6 +14,19 @@ namespace DownKyi.Desktop.Tests;
 public sealed class AvaloniaDialogServiceTests
 {
     [AvaloniaFact]
+    public async Task DeferredBatchDecisionReturnsWithoutOpeningDialog()
+    {
+        var provider = new ServiceCollection().BuildServiceProvider();
+        await using var providerScope = provider.ConfigureAwait(true);
+        var expected = new AppDialogResult(AppDialogOutcome.Accepted, new Dictionary<string, object?>());
+        var service = new AvaloniaDialogService(new DialogContentFactory(provider), new AvaloniaDesktopContext(),
+            new CompletedDeferral(expected));
+        var result = await service.ShowAsync(new AppDialogRequest(AppDialog.DownloadContentConflict),
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Same(expected, result);
+    }
+
+    [AvaloniaFact]
     public async Task SynchronousCloseDuringOpenReturnsWithoutShowingAClosedWindow()
     {
         DesktopTestResources.EnsureDownloadProjectionResources();
@@ -32,9 +45,11 @@ public sealed class AvaloniaDialogServiceTests
         var context = new AvaloniaDesktopContext();
         var owner = new Window();
         context.AttachMainWindow(owner);
+        var deferral = new ForwardingDeferral();
         var dialogService = new AvaloniaDialogService(
             new DialogContentFactory(provider),
-            context);
+            context,
+            deferral);
 
         try
         {
@@ -45,6 +60,7 @@ public sealed class AvaloniaDialogServiceTests
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             Assert.Equal(AppDialogOutcome.Rejected, result.Outcome);
+            Assert.True(deferral.Called);
             var failureResult = Assert.IsType<LegacyUpgradeResult>(
                 result.Parameters[UpgradingDialogViewModel.FailureResultParameter]);
             Assert.Same(failure, failureResult.Failure);
@@ -69,6 +85,25 @@ public sealed class AvaloniaDialogServiceTests
                 LegacyUpgradeOutcome.Failed,
                 "migration failed",
                 failure));
+        }
+    }
+
+    private sealed class CompletedDeferral(AppDialogResult result) : IBackgroundDialogDeferral
+    {
+        public Task<AppDialogResult> ShowAsync(AppDialogRequest request,
+            Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private sealed class ForwardingDeferral : IBackgroundDialogDeferral
+    {
+        public bool Called { get; private set; }
+
+        public Task<AppDialogResult> ShowAsync(AppDialogRequest request,
+            Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken)
+        {
+            Called = true;
+            return showDialog(cancellationToken);
         }
     }
 

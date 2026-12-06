@@ -23,7 +23,7 @@ internal static class DownloadAddNotificationFormatter
         return new DownloadAddNotification(
             result.Outcome switch
             {
-                DownloadAddOutcome.Completed => DownloadAddNotificationKind.Success,
+                DownloadAddOutcome.Submitted or DownloadAddOutcome.Completed => DownloadAddNotificationKind.Success,
                 DownloadAddOutcome.Partial or DownloadAddOutcome.Rejected =>
                     DownloadAddNotificationKind.Warning,
                 DownloadAddOutcome.Canceled => DownloadAddNotificationKind.Canceled,
@@ -35,6 +35,11 @@ internal static class DownloadAddNotificationFormatter
 
     private static string FormatMessage(DownloadAddResult result)
     {
+        if (result.Outcome == DownloadAddOutcome.Submitted)
+        {
+            return DictionaryResource.GetString("DownloadPreparationSubmitted", "Download preparation queued");
+        }
+
         if (result.Outcome == DownloadAddOutcome.Canceled && result.HasRecordedWork)
         {
             return FormatText(
