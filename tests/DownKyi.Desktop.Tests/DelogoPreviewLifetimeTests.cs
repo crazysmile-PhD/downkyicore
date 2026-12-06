@@ -559,6 +559,55 @@ public sealed class DelogoPreviewLifetimeTests
     }
 
     [AvaloniaFact]
+    public async Task FinishedExportRestoresThePausedPlaybackFrame()
+    {
+        var fixture = new Fixture();
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        var path = fixture.PathFor("playback-export.mp4");
+        await fixture.LoadPreviewAsync(path).ConfigureAwait(true);
+        var model = fixture.Child;
+        model.SetPreviewPosition(TimeSpan.FromSeconds(1), isPlayback: true);
+        model.UpdatePlaybackFrame(path, [20, 30, 40, 255], 1, 1, 4);
+        Assert.False(model.CanEditWatermark);
+
+        var export = fixture.StartDelogo();
+        var call = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        await call.SucceedAsync().ConfigureAwait(true);
+        await export.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var restored = await fixture.Runner.NextFrameAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(TimeSpan.FromSeconds(1), restored.Timestamp);
+        await restored.SucceedAsync().ConfigureAwait(true);
+        await DrainAsync().ConfigureAwait(true);
+        Assert.True(model.CanEditWatermark);
+    }
+
+    [AvaloniaFact]
+    public async Task CanceledExportRestoresAnInterruptedSeek()
+    {
+        var fixture = new Fixture();
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        await fixture.LoadPreviewAsync(fixture.PathFor("seek-export.mp4")).ConfigureAwait(true);
+        var model = fixture.Child;
+        var seek = model.SeekPreviewAsync(TimeSpan.FromSeconds(2));
+        var interrupted = await fixture.Runner.NextFrameAsync().ConfigureAwait(true);
+        var export = fixture.StartDelogo();
+        var call = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        Assert.True(interrupted.Token.IsCancellationRequested);
+        model.CancelDelogoCommand.Execute(null);
+        call.Response.SetCanceled(call.Token);
+        await export.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var restored = await fixture.Runner.NextFrameAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(TimeSpan.FromSeconds(2), restored.Timestamp);
+        await interrupted.SucceedAsync().ConfigureAwait(true);
+        Assert.Null(await seek.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true));
+        await restored.SucceedAsync().ConfigureAwait(true);
+        await DrainAsync().ConfigureAwait(true);
+        Assert.True(model.CanEditWatermark);
+    }
+
+    [AvaloniaFact]
     public async Task PlaybackFramesReuseTheImageAndKeepSourceCoordinates()
     {
         var fixture = new Fixture();

@@ -705,6 +705,7 @@ internal class DelogoViewModel : ViewModelBase
             _delogoCancellation.Dispose();
             _delogoCancellation = null;
             IsDelogoRunning = false;
+            RestoreUnavailablePreview();
         }
     }
 
