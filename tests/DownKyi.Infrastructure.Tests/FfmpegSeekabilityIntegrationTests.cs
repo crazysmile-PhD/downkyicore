@@ -490,7 +490,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
         var clean = Path.Combine(_testDirectory, "clean.ts");
         var corrupt = Path.Combine(_testDirectory, "corrupt.ts");
         await CreateTransportStreamSegmentAsync(processRunner, clean, cancellationToken).ConfigureAwait(true);
-        await CreateCorruptSegmentAsync(processRunner, clean, corrupt, cancellationToken).ConfigureAwait(true);
+        await CreateCorruptSegmentAsync(clean, corrupt, cancellationToken).ConfigureAwait(true);
 
         var recordingRunner = new RecordingMediaRunner(processRunner);
         var runtime = new FfmpegConcatRuntime(
@@ -870,6 +870,7 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
                     "-c:v", "libx264",
                     "-g", "60",
                     "-pix_fmt", "yuv420p",
+                    "-mpegts_start_pid", "256",
                     "-f", "mpegts",
                     output
                 ],
@@ -881,30 +882,20 @@ public sealed class FfmpegSeekabilityIntegrationTests : IDisposable
     }
 
     private static async Task CreateCorruptSegmentAsync(
-        FfmpegProcessRunner processRunner,
         string input,
         string output,
         CancellationToken cancellationToken)
     {
-        var result = await processRunner.RunAsync(
-            new FfmpegCommand(
-                FfmpegExecutableLocator.Ffmpeg,
-                [
-                    "-hide_banner",
-                    "-nostdin",
-                    "-y",
-                    "-i", input,
-                    "-map", "0:v:0",
-                    "-c:v", "copy",
-                    "-bsf:v", "noise=amount='if(eq(n,30),10,0)'",
-                    "-f", "mpegts",
-                    output
-                ],
-                "create-corrupt-test-segment"),
-            ProcessTimeout,
-            cancellationToken).ConfigureAwait(false);
-
-        Assert.True(result.Succeeded, result.StandardError);
+        var data = await File.ReadAllBytesAsync(input, cancellationToken).ConfigureAwait(false);
+        const int packetSize = 188;
+        var packets = Enumerable.Range(0, data.Length / packetSize)
+            .Select(index => index * packetSize)
+            .Where(offset => data[offset] == 0x47 && ((data[offset + 1] & 0x1f) << 8 | data[offset + 2]) == 256)
+            .ToArray();
+        Assert.True(packets.Length >= 20, "The fixture must contain enough video transport packets.");
+        foreach (var offset in packets.Skip(packets.Length / 2).Take(10))
+            data[offset + 1] |= 0x80;
+        await File.WriteAllBytesAsync(output, data, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateEmptyVideoStreamSegmentAsync(
