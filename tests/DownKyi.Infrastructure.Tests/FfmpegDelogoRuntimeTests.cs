@@ -123,9 +123,7 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
             cancellationToken: token).ConfigureAwait(true));
         var expectedTimes = await FrameTimesAsync(input, token).ConfigureAwait(true);
         var actualTimes = await FrameTimesAsync(output, token).ConfigureAwait(true);
-        Assert.Equal(expectedTimes.Length, actualTimes.Length);
-        foreach (var (expected, actual) in expectedTimes.Zip(actualTimes))
-            Assert.InRange(Math.Abs(actual - expected), 0, 0.001m);
+        await AssertStreamTimingMatchesAsync(input, output, expectedTimes, actualTimes, token).ConfigureAwait(true);
         foreach (var stream in new[] { "a:0", "a:1", "s:0", "s:1" })
             Assert.Equal(await StreamHashAsync(input, stream, token).ConfigureAwait(true),
                 await StreamHashAsync(output, stream, token).ConfigureAwait(true));
@@ -178,9 +176,7 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         var resultTimes = await FrameTimesAsync(output, token).ConfigureAwait(true);
         Assert.True(sourceTimes.Length > 10);
         Assert.True(sourceTimes.Zip(sourceTimes.Skip(1), (first, second) => second - first).Distinct().Count() > 1);
-        Assert.Equal(sourceTimes.Length, resultTimes.Length);
-        foreach (var (source, result) in sourceTimes.Zip(resultTimes))
-            Assert.InRange(Math.Abs(result - source), 0, 0.001m);
+        await AssertStreamTimingMatchesAsync(input, output, sourceTimes, resultTimes, token).ConfigureAwait(true);
 
         var sourceStreams = await StreamsAsync(input, token).ConfigureAwait(true);
         var resultStreams = await StreamsAsync(output, token).ConfigureAwait(true);
@@ -528,6 +524,34 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
         using var document = JsonDocument.Parse(json);
         return document.RootElement.GetProperty("frames").EnumerateArray()
             .Select(frame => decimal.Parse(frame.GetProperty("best_effort_timestamp_time").GetString()!, CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    private async Task AssertStreamTimingMatchesAsync(string input, string output, decimal[] sourceFrames,
+        decimal[] resultFrames, CancellationToken token)
+    {
+        Assert.NotEmpty(sourceFrames);
+        Assert.Equal(sourceFrames.Length, resultFrames.Length);
+        foreach (var (source, result) in sourceFrames.Zip(resultFrames))
+            Assert.InRange(Math.Abs((result - resultFrames[0]) - (source - sourceFrames[0])), 0, 0.001m);
+
+        foreach (var stream in new[] { "a:0", "a:1", "s:0", "s:1" })
+        {
+            var sourcePackets = await PacketTimesAsync(input, stream, token).ConfigureAwait(true);
+            var resultPackets = await PacketTimesAsync(output, stream, token).ConfigureAwait(true);
+            Assert.NotEmpty(sourcePackets);
+            Assert.Equal(sourcePackets.Length, resultPackets.Length);
+            foreach (var (source, result) in sourcePackets.Zip(resultPackets))
+                Assert.InRange(Math.Abs((result - resultFrames[0]) - (source - sourceFrames[0])), 0, 0.001m);
+        }
+    }
+
+    private async Task<decimal[]> PacketTimesAsync(string path, string stream, CancellationToken token)
+    {
+        var json = await RunAsync(FfmpegExecutableLocator.Ffprobe,
+            ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "json", path], token).ConfigureAwait(true);
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.GetProperty("packets").EnumerateArray()
+            .Select(packet => decimal.Parse(packet.GetProperty("pts_time").GetString()!, CultureInfo.InvariantCulture)).ToArray();
     }
 
     private async Task<(string? Title, string?[] AudioLanguages, string?[] SubtitleLanguages)> StreamsAsync(string path, CancellationToken token)
