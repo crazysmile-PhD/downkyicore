@@ -360,6 +360,7 @@ public sealed class FfmpegDelogoRuntimeTests : IDisposable
 
     private async Task RequireToolsAsync(CancellationToken token)
     {
+        FfmpegTestTools.RequireProjectTools();
         foreach (var executable in new[] { FfmpegExecutableLocator.Ffmpeg, FfmpegExecutableLocator.Ffprobe })
         {
             var version = await _runner.RunAsync(new FfmpegCommand(executable, ["-version"], "probe"),

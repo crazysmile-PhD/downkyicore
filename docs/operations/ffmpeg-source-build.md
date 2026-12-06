@@ -6,7 +6,9 @@
 
 The release jobs build for Windows x86/x64, Linux x64/ARM64 and macOS x64/ARM64. Linux ARM64 uses a native Ubuntu 22.04 ARM64 runner so its binaries retain the same minimum glibc generation as the x64 build. The final DownKyi packages include FFmpeg, ffprobe and their dependency license texts. No separate FFmpeg binary release or versioned binary manifest is published.
 
-The build host's glibc baseline does not establish compatibility with every system library. Each Build run tests the published Windows and macOS tools on their release runners, and tests the same Linux canonical publish on Ubuntu 26.04 x64 and ARM64. Other distributions and library versions require separate validation. The selective watermark PR workflow uses package-manager FFmpeg on Linux and macOS ARM64, and a signed third-party Intel build matching the selected FFmpeg source version on macOS Intel. These are environment test tools, not candidate release binaries; their versions and required filters are checked before the tests.
+The build host's glibc baseline does not establish compatibility with every system library. Each Build run tests the published Windows and macOS tools on their release runners, and tests the same Linux canonical publish on Ubuntu 26.04 x64 and ARM64. Other distributions and library versions require separate validation. The selective watermark PR workflow builds its test tools with the same project source and build script; it does not use the runner's FFmpeg. Its Linux binaries are built on Ubuntu 26.04 and are not identical to the release binaries built on Ubuntu 22.04. The Build workflow separately validates the actual release binaries.
+
+Run FFmpeg integration tests through `script/test-ffmpeg-watermark.ps1 -ToolDirectory <project-built-ffmpeg-directory>`. The script derives the expected version from the stored source archive and rejects other versions; no test maintains a separate version number. Without an explicitly selected project tool directory, FFmpeg process integration tests skip instead of silently using a system installation. Mock-based unit tests continue to run normally.
 
 ## Updates
 

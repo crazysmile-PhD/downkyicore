@@ -89,6 +89,7 @@ public sealed class FfmpegFrameTimestampTests
 
     private static async Task RequireEncoderAsync(FfmpegProcessRunner runner, CancellationToken token)
     {
+        FfmpegTestTools.RequireProjectTools();
         var result = await runner.RunAsync(new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg,
             ["-hide_banner", "-encoders"], "encoders"), TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
         if (!result.Succeeded || !result.StandardOutput.Contains("libx264rgb", StringComparison.Ordinal))

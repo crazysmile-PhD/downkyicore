@@ -435,6 +435,28 @@ public sealed class ReleaseWorkflowArchitectureTests
     }
 
     [Fact]
+    public void WatermarkNativeTestsBuildAndSelectTheProjectFfmpeg()
+    {
+        var workflow = ReadWorkflow("watermark-native.yml");
+        var build = FindWorkflowStep(GetWorkflowSteps(workflow, "  source:"), "Build the project FFmpeg");
+        var steps = GetWorkflowSteps(workflow, "  native:");
+        var download = FindWorkflowStep(steps, "Download project FFmpeg");
+        var test = FindWorkflowStep(steps, "Test project FFmpeg watermark paths");
+        var testScript = File.ReadAllText(Path.Combine(RepositoryRoot, "script", "test-ffmpeg-watermark.ps1"));
+
+        Assert.Contains("script/ffmpeg-source/**", workflow, StringComparison.Ordinal);
+        Assert.Contains("needs: source", workflow, StringComparison.Ordinal);
+        Assert.Contains(build, line => line.Contains("./script/ffmpeg.sh", StringComparison.Ordinal));
+        Assert.Contains(build, line => line.Contains("src/DownKyi.Core/Binary/$RID/ffmpeg", StringComparison.Ordinal));
+        Assert.Contains(download, line => line.Contains("watermark-ffmpeg-${{ matrix.rid }}", StringComparison.Ordinal));
+        Assert.DoesNotContain("apt-get install -y --no-install-recommends ffmpeg", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("evermeet.cx", workflow, StringComparison.Ordinal);
+        Assert.Contains(test, line => line.Contains("script/test-ffmpeg-watermark.ps1", StringComparison.Ordinal));
+        Assert.Contains("ffmpeg-source/build.py\" --source-version", testScript, StringComparison.Ordinal);
+        Assert.Contains("DOWNKYI_PROJECT_FFMPEG_VERSION", testScript, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReleaseTagMustMatchTheSingleVersionSource()
     {
         var validator = File.ReadAllText(

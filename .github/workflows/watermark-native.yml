@@ -6,6 +6,10 @@ on:
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - 'global.json'
+      - '.python-version'
+      - 'script/ffmpeg-source/**'
+      - 'script/ffmpeg.sh'
+      - 'script/test-ffmpeg-watermark.ps1'
       - 'src/DownKyi/DownKyi.csproj'
       - 'src/DownKyi.Desktop/DownKyi.Desktop.csproj'
       - 'src/DownKyi.Desktop/CustomControl/VideoFramePreview.cs'
@@ -18,9 +22,16 @@ on:
       - 'src/DownKyi.Desktop/Views/Toolbox/DelogoPlaybackSession.cs'
       - 'src/DownKyi.Infrastructure/DownKyi.Infrastructure.csproj'
       - 'src/DownKyi.Infrastructure/FFmpeg/**'
+      - 'src/DownKyi.Application/Media/IFfmpegMediaMuxer.cs'
+      - 'src/DownKyi.Application/Media/FfmpegOperationResult.cs'
       - 'tests/DownKyi.Infrastructure.Tests/FfmpegDelogoRuntimeTests.cs'
       - 'tests/DownKyi.Infrastructure.Tests/FfmpegFrameTimestampTests.cs'
       - 'tests/DownKyi.Infrastructure.Tests/FfmpegRuntimeCompatibilityTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegSeekabilityIntegrationTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegProgressTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegHardwareEncoderDetectorTests.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegTestTools.cs'
+      - 'tests/DownKyi.Infrastructure.Tests/FfmpegRawFixtures.cs'
       - 'tests/DownKyi.Desktop.Tests/DelogoLibVlcPlaybackSmokeTests.cs'
       - 'tests/DownKyi.Desktop.Tests/Delogo*.cs'
       - 'script/macos/verify-runtime-architecture.sh'
@@ -43,9 +54,64 @@ env:
   DOWNKYI_REQUIRE_LIBVLC_SMOKE: '1'
 
 jobs:
+  source:
+    name: Build project FFmpeg (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            rid: linux-x64
+            arch: x86_64
+          - runner: ubuntu-26.04-arm
+            rid: linux-arm64
+            arch: aarch64
+          - runner: macos-15-intel
+            rid: osx-x64
+            arch: x86_64
+          - runner: macos-15
+            rid: osx-arm64
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: $/.github/actions/checkout
+      - name: Install Python for FFmpeg source build
+        uses: $/.github/actions/setup-python
+        with:
+          python-version-file: .python-version
+      - name: Build the project FFmpeg
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nasm libdrm-dev libva2 libva-drm2 libdrm2
+            platform=linux
+          else
+            export HOMEBREW_NO_AUTO_UPDATE=true
+            brew list --versions nasm >/dev/null || brew install nasm
+            platform=mac
+          fi
+          bash ./script/ffmpeg.sh "$platform" "${RID#*-}"
+          tools="$GITHUB_WORKSPACE/src/DownKyi.Core/Binary/$RID/ffmpeg"
+          test -x "$tools/ffmpeg" && test -x "$tools/ffprobe"
+      - name: Upload project FFmpeg
+        uses: $/.github/actions/upload-artifact
+        with:
+          name: watermark-ffmpeg-${{ matrix.rid }}
+          path: src/DownKyi.Core/Binary/${{ matrix.rid }}/ffmpeg
+          if-no-files-found: error
+          retention-days: 1
   native:
     name: Watermark native (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
+    needs: source
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -70,83 +136,31 @@ jobs:
         uses: $/.github/actions/setup-dotnet
         with:
           global-json-file: global.json
-      - name: Install and verify environment FFmpeg
+      - name: Install Python
+        uses: $/.github/actions/setup-python
+        with:
+          python-version-file: .python-version
+      - name: Install Linux runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
+      - name: Download project FFmpeg
+        uses: $/.github/actions/download-artifact
+        with:
+          name: watermark-ffmpeg-${{ matrix.rid }}
+          path: ${{ runner.temp }}/watermark-tools
+      - name: Select project FFmpeg
         shell: bash
-        env:
-          EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = "$EXPECTED_ARCH"
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends ffmpeg libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
-            tools="$RUNNER_TEMP/watermark-tools"
-            mkdir -p "$tools"
-            ln -s /usr/bin/ffmpeg "$tools/ffmpeg"
-            ln -s /usr/bin/ffprobe "$tools/ffprobe"
-          elif [ "$EXPECTED_ARCH" = x86_64 ]; then
-            command -v gpg >/dev/null || { echo '::error::GnuPG is required to verify the Intel FFmpeg test tools.'; exit 1; }
-            source_version="$(python3 -c 'import tarfile; a = tarfile.open("script/ffmpeg-source/ffmpeg-source.tar.gz"); print(next(iter(a)).name.split("/")[0].removeprefix("FFmpeg-n"))')"
-            [[ "$source_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]
-            signing_fingerprint=20F6EA3E0CFD6B4C53447A73476C4B611A660874
-            export GNUPGHOME="$RUNNER_TEMP/watermark-gnupg"
-            mkdir -p "$GNUPGHOME"
-            chmod 700 "$GNUPGHOME"
-            curl --fail --location --retry 3 -o "$RUNNER_TEMP/watermark-key.asc" https://evermeet.cx/ffmpeg/0x1A660874.asc
-            gpg --batch --quiet --import "$RUNNER_TEMP/watermark-key.asc"
-            gpg --batch --with-colons --list-keys | awk -F: -v expected="$signing_fingerprint" '
-              $1 == "pub" { count++; primary = 1; next }
-              $1 == "fpr" && primary { if ($10 != expected) exit 1; primary = 0 }
-              END { if (count != 1 || primary) exit 1 }
-            '
-            tools="$RUNNER_TEMP/watermark-tools"
-            mkdir -p "$tools"
-            for binary in ffmpeg ffprobe; do
-              archive="$RUNNER_TEMP/$binary.zip"
-              url="https://evermeet.cx/ffmpeg/$binary-$source_version.zip"
-              curl --fail --location --retry 3 -o "$archive" "$url"
-              curl --fail --location --retry 3 -o "$archive.sig" "$url.sig"
-              gpg --batch --status-fd 1 --verify "$archive.sig" "$archive" > "$RUNNER_TEMP/$binary-signature.status"
-              awk -v expected="$signing_fingerprint" '
-                $1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 }
-                END { if (!valid) exit 1 }
-              ' "$RUNNER_TEMP/$binary-signature.status"
-              unzip -p "$archive" "$binary" > "$tools/$binary"
-              chmod +x "$tools/$binary"
-            done
-          else
-            export HOMEBREW_NO_AUTO_UPDATE=true
-            if ! brew list --versions ffmpeg >/dev/null; then
-              brew install ffmpeg
-            elif [ -n "$(brew outdated --quiet ffmpeg)" ]; then
-              brew upgrade ffmpeg
-            fi
-            tools="$(brew --prefix ffmpeg)/bin"
-          fi
-          "$tools/ffmpeg" -version
-          "$tools/ffprobe" -version
-          ffmpeg_version="$("$tools/ffmpeg" -version | sed -n '1s/^ffmpeg version \([^ ]*\).*/\1/p')"
-          ffprobe_version="$("$tools/ffprobe" -version | sed -n '1s/^ffprobe version \([^ ]*\).*/\1/p')"
-          test -n "$ffmpeg_version" && test "$ffmpeg_version" = "$ffprobe_version"
-          if [ "$RUNNER_OS" = macOS ] && [ "$EXPECTED_ARCH" = x86_64 ]; then
-            case "$ffmpeg_version" in
-              "$source_version"|"$source_version"-*|"$source_version"+*) ;;
-              *) echo '::error::Intel FFmpeg does not match the selected source version.'; exit 1 ;;
-            esac
-          fi
-          "$tools/ffmpeg" -hide_banner -filters > "$RUNNER_TEMP/ffmpeg-filters.txt"
-          grep -Eq '(^|[[:space:]])delogo([[:space:]]|$)' "$RUNNER_TEMP/ffmpeg-filters.txt"
-          grep -Eq '(^|[[:space:]])removelogo([[:space:]]|$)' "$RUNNER_TEMP/ffmpeg-filters.txt"
+          tools="$RUNNER_TEMP/watermark-tools"
+          chmod +x "$tools/ffmpeg" "$tools/ffprobe"
           echo "$tools" >> "$GITHUB_PATH"
           echo "DOWNKYI_EXPECT_FFMPEG_DIRECTORY=$tools" >> "$GITHUB_ENV"
-      - name: Restore and build native tests
-        run: |
-          dotnet restore ./tools/DownKyi.CentralTestRunner/DownKyi.CentralTestRunner.csproj
-          dotnet build ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
-      - name: Test FFmpeg watermark paths
+      - name: Test project FFmpeg watermark paths
         shell: pwsh
-        run: |
-          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName @('DownKyi.Infrastructure.Tests.FfmpegDelogoRuntimeTests', 'DownKyi.Infrastructure.Tests.FfmpegFrameTimestampTests', 'DownKyi.Infrastructure.Tests.FfmpegRuntimeCompatibilityTests')
+        run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory $env:DOWNKYI_EXPECT_FFMPEG_DIRECTORY
       - name: Build real VLC preview test
         run: dotnet build ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
       - name: Test real VLC preview

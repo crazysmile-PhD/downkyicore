@@ -135,20 +135,7 @@ public sealed class FfmpegRuntimeCompatibilityTests
     [Fact]
     public void UsesExpectedFfmpegToolsWhenProvided()
     {
-        var expected = Environment.GetEnvironmentVariable("DOWNKYI_EXPECT_FFMPEG_DIRECTORY");
-        if (string.IsNullOrWhiteSpace(expected)) Assert.Skip("No FFmpeg test directory was supplied.");
-        foreach (var tool in new[] { FfmpegExecutableLocator.Ffmpeg, FfmpegExecutableLocator.Ffprobe })
-        {
-            var executable = OperatingSystem.IsWindows() && !Path.HasExtension(tool) ? $"{tool}.exe" : tool;
-            var resolved = Path.IsPathFullyQualified(tool) ? tool :
-                (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
-                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-                .Select(directory => Path.Combine(directory.Trim('"'), executable))
-                .FirstOrDefault(File.Exists);
-            Assert.NotNull(resolved);
-            Assert.Equal(Path.GetFullPath(Path.Combine(expected, Path.GetFileName(executable))), Path.GetFullPath(resolved),
-                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        }
+        FfmpegTestTools.RequireProjectTools();
     }
 
     private sealed class FailedRunner(string diagnostic) : IFfmpegProcessRunner

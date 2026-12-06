@@ -104,6 +104,7 @@ public sealed class FfmpegHardwareEncoderDetectorTests
     [Trait("Category", "FfmpegIntegration")]
     public async Task OneFrameProbeRunsWithoutCreatingAnOutputFile()
     {
+        FfmpegTestTools.RequireProjectTools();
         var encoder = new FfmpegHardwareEncoderProfile(FfmpegHardwareAcceleration.Disabled, "Test CPU", "libx264",
             ["-c:v", "libx264", "-pix_fmt:v:0", "yuv420p"]);
         var result = await new FfmpegProcessRunner().RunAsync(
