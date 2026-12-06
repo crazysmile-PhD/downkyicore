@@ -648,7 +648,6 @@ internal class DelogoViewModel : ViewModelBase
         appendOutput(ProgressText);
         var progressFormat = DictionaryResource.GetString("DelogoProgress", "Processed {0}, speed {1}");
         string? diagnostic = null;
-        FfmpegRuntimeCompatibilityException? compatibilityError = null;
         void OnOutput(string output)
         {
             if (output.StartsWith("frame=", StringComparison.Ordinal))
@@ -668,7 +667,6 @@ internal class DelogoViewModel : ViewModelBase
             else
             {
                 diagnostic = output;
-                compatibilityError ??= FfmpegRuntimeCompatibilityException.FromDiagnostic(output);
             }
         }
 
@@ -686,13 +684,16 @@ internal class DelogoViewModel : ViewModelBase
             }
             else
             {
-                ProgressText = compatibilityError == null
-                    ? DictionaryResource.GetString("DelogoFailed", "Processing failed.")
-                    : CompatibilityMessage(compatibilityError.Kind);
+                ProgressText = DictionaryResource.GetString("DelogoFailed", "Processing failed.");
                 appendOutput(ProgressText);
-                if (compatibilityError != null) Notifications.Show(ProgressText);
-                else if (!string.IsNullOrWhiteSpace(diagnostic)) appendOutput(diagnostic);
+                if (!string.IsNullOrWhiteSpace(diagnostic)) appendOutput(diagnostic);
             }
+        }
+        catch (FfmpegRuntimeCompatibilityException e)
+        {
+            ProgressText = CompatibilityMessage(e.Kind);
+            appendOutput(ProgressText);
+            Notifications.Show(ProgressText);
         }
         catch (OperationCanceledException) when (_delogoCancellation.IsCancellationRequested)
         {

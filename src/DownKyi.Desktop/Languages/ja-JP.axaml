@@ -620,6 +620,7 @@
     <system:String x:Key="DelogoToolAssistHint">明るい透かしの周囲をドラッグして自動選択します。選択漏れや余分な部分をブラシや消しゴムで調整してください。</system:String>
     <system:String x:Key="DelogoAssistWorking">透かしを選択中…</system:String>
     <system:String x:Key="DelogoAssistNotFound">透かしを検出できませんでした。枠を狭めるかブラシで描いてください。</system:String>
+    <system:String x:Key="DelogoAssistRegionTooLarge">選択範囲が大きすぎます。透かしの周囲をより小さく囲んでください。</system:String>
     <system:String x:Key="DelogoAssistReady">自動選択しました。ブラシや消しゴムで調整できます。</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">選択範囲は動画全体で固定され、移動する透かしには追従しません。</system:String>
     <system:String x:Key="DelogoToolRectangle">枠を選択</system:String>

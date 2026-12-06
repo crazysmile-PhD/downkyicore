@@ -174,7 +174,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         Action<string>? action = null,
         CancellationToken cancellationToken = default)
     {
-        return RunToFileSucceededAsync(
+        return RunDelogoToFileAsync(
             temporaryOutput => FfmpegCommandFactory.BuildDelogo(
                 video,
                 temporaryOutput,
@@ -192,7 +192,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         string video, string destination, int width, int height, byte[] pixels,
         Action<string>? action = null, CancellationToken cancellationToken = default) =>
         WithMaskAsync(width, height, pixels, async directory =>
-            await RunToFileSucceededAsync(
+            await RunDelogoToFileAsync(
                 temporaryOutput => FfmpegCommandFactory.BuildMaskedDelogo(video, temporaryOutput, directory),
                 destination, overwriteDestination: false, action, cancellationToken).ConfigureAwait(false),
             cancellationToken);
@@ -203,26 +203,9 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         WithMaskAsync(width, height, pixels, async directory =>
         {
             var preview = Path.Combine(directory, "preview.jpg");
-            try
-            {
-                using var slot = await _operationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
-                var result = await _processRunner.RunAsync(
-                    FfmpegCommandFactory.BuildExtractMaskedFrame(video, preview, timestamp, directory),
-                    OperationTimeout, cancellationToken).ConfigureAwait(false);
-                LogResult(result, "extract-masked-frame", action: null);
-                if (!result.Succeeded || !File.Exists(preview))
-                {
-                    if (!result.Succeeded && FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError) is { } compatibilityError)
-                        throw compatibilityError;
-                    throw new InvalidOperationException("FFmpeg could not extract the masked preview frame.");
-                }
-                var bytes = await File.ReadAllBytesAsync(preview, cancellationToken).ConfigureAwait(false);
-                return new MemoryStream(bytes, writable: false);
-            }
-            finally
-            {
-                DeleteFile(preview);
-            }
+            return await ExtractFrameAsync(
+                FfmpegCommandFactory.BuildExtractMaskedFrame(video, preview, timestamp, directory), preview,
+                "FFmpeg could not extract the masked preview frame.", cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
 
     private async Task<T> WithMaskAsync<T>(int width, int height, byte[] pixels,
@@ -304,19 +287,25 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         var temporaryFile = Path.Combine(Path.GetTempPath(), $"downkyi-frame-{Guid.NewGuid():N}.jpg");
+        return await ExtractFrameAsync(
+            FfmpegCommandFactory.BuildExtractFrame(inputPath, temporaryFile, timestamp), temporaryFile,
+            "FFmpeg could not extract the requested frame.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<MemoryStream> ExtractFrameAsync(
+        FfmpegCommand command, string temporaryFile, string failureMessage, CancellationToken cancellationToken)
+    {
         try
         {
             using var slot = await _operationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
             var result = await _processRunner.RunAsync(
-                FfmpegCommandFactory.BuildExtractFrame(inputPath, temporaryFile, timestamp),
-                OperationTimeout,
-                cancellationToken).ConfigureAwait(false);
-            LogResult(result, "extract-frame", action: null);
+                command, OperationTimeout, cancellationToken).ConfigureAwait(false);
+            LogResult(result, command.Operation, action: null);
             if (!result.Succeeded || !File.Exists(temporaryFile))
             {
                 if (!result.Succeeded && FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError) is { } compatibilityError)
                     throw compatibilityError;
-                throw new InvalidOperationException("FFmpeg could not extract the requested frame.");
+                throw new InvalidOperationException(failureMessage);
             }
 
             var bytes = await File.ReadAllBytesAsync(temporaryFile, cancellationToken).ConfigureAwait(false);
@@ -344,6 +333,19 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         return result.Succeeded;
     }
 
+    private async Task<bool> RunDelogoToFileAsync(
+        Func<string, FfmpegCommand> commandFactory,
+        string destination,
+        bool overwriteDestination,
+        Action<string>? action,
+        CancellationToken cancellationToken)
+    {
+        var result = await RunToFileAsync(
+            commandFactory, destination, overwriteDestination, action, cancellationToken).ConfigureAwait(false);
+        if (result.CompatibilityError is { } compatibilityError) throw compatibilityError;
+        return result.Succeeded;
+    }
+
     private async Task<FfmpegOutputResult> RunToFileAsync(
         Func<string, FfmpegCommand> commandFactory,
         string destination,
@@ -368,7 +370,8 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             LogResult(result, command.Operation, action);
             if (!result.Succeeded)
             {
-                return FfmpegOutputResult.Failure(result.ToOperationFailureKind());
+                return FfmpegOutputResult.Failure(result.ToOperationFailureKind(),
+                    FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError));
             }
 
             if (!File.Exists(temporaryOutput) || new FileInfo(temporaryOutput).Length == 0)
@@ -446,12 +449,14 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
 
     private sealed record FfmpegOutputResult(
         bool Succeeded,
-        FfmpegOperationFailureKind FailureKind)
+        FfmpegOperationFailureKind FailureKind,
+        FfmpegRuntimeCompatibilityException? CompatibilityError)
     {
         public static FfmpegOutputResult Success() =>
-            new(true, FfmpegOperationFailureKind.None);
+            new(true, FfmpegOperationFailureKind.None, null);
 
-        public static FfmpegOutputResult Failure(FfmpegOperationFailureKind failureKind) =>
-            new(false, failureKind);
+        public static FfmpegOutputResult Failure(FfmpegOperationFailureKind failureKind,
+            FfmpegRuntimeCompatibilityException? compatibilityError = null) =>
+            new(false, failureKind, compatibilityError);
     }
 }

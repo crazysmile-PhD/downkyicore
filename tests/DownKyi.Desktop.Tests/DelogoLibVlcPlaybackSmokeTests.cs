@@ -22,7 +22,7 @@ public sealed class DelogoLibVlcPlaybackSmokeTests
         {
             const int width = 128;
             const int height = 72;
-            const int frameCount = 30;
+            const int frameCount = 75;
             var rgb = new byte[width * height * 3 * frameCount];
             for (var index = 0; index < rgb.Length; index += 3)
             {
@@ -38,9 +38,14 @@ public sealed class DelogoLibVlcPlaybackSmokeTests
 
             var published = new TaskCompletionSource<(int Width, int Height, int Stride, bool HasColor)>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
+            var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var frameCountPublished = 0;
+            var waitingForResume = false;
             var session = await DelogoPlaybackSession.CreateAsync(video, width, height,
                 (pixels, frameWidth, frameHeight, stride) =>
                 {
+                    frameCountPublished++;
+                    if (waitingForResume) resumed.TrySetResult();
                     var hasColor = false;
                     for (var y = 0; y < frameHeight && !hasColor; y += 8)
                     {
@@ -58,14 +63,23 @@ public sealed class DelogoLibVlcPlaybackSmokeTests
                 }, token).ConfigureAwait(true);
             await using var lease = session.ConfigureAwait(true);
             Assert.True(session.Duration > 0);
-            session.SetRendering(true);
             Assert.True(session.Play());
+            await Task.Delay(250, token).ConfigureAwait(true);
+            Assert.Equal(0, frameCountPublished);
+            session.SetRendering(true);
 
             var frame = await published.Task.WaitAsync(TimeSpan.FromSeconds(20), token).ConfigureAwait(true);
             Assert.Equal(width, frame.Width);
             Assert.Equal(height, frame.Height);
             Assert.True(frame.Stride >= width * 4);
             Assert.True(frame.HasColor, "The published frame did not contain the encoded color.");
+            session.SetRendering(false);
+            var beforePause = frameCountPublished;
+            await Task.Delay(250, token).ConfigureAwait(true);
+            Assert.Equal(beforePause, frameCountPublished);
+            waitingForResume = true;
+            session.SetRendering(true);
+            await resumed.Task.WaitAsync(TimeSpan.FromSeconds(20), token).ConfigureAwait(true);
         }
         finally
         {
@@ -87,7 +101,7 @@ public sealed class DelogoLibVlcPlaybackSmokeTests
         foreach (var argument in new[]
                  {
                      "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
-                     "-video_size", "128x72", "-framerate", "15", "-i", raw, "-frames:v", "30",
+                     "-video_size", "128x72", "-framerate", "15", "-i", raw, "-frames:v", "75",
                      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video
                  })
             startInfo.ArgumentList.Add(argument);

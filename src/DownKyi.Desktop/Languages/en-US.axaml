@@ -620,6 +620,7 @@
     <system:String x:Key="DelogoToolAssistHint">Drag a box around a light watermark to select it. Check missed or extra areas and refine with the brush or eraser.</system:String>
     <system:String x:Key="DelogoAssistWorking">Selecting watermark…</system:String>
     <system:String x:Key="DelogoAssistNotFound">No watermark detected. Draw a tighter box or use the brush.</system:String>
+    <system:String x:Key="DelogoAssistRegionTooLarge">The selection is too large. Draw a smaller box around the watermark.</system:String>
     <system:String x:Key="DelogoAssistReady">Selection added. Refine it with the brush or eraser.</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">The rectangle stays fixed for the entire video; it will not follow a moving watermark.</system:String>
     <system:String x:Key="DelogoToolRectangle">Select box</system:String>

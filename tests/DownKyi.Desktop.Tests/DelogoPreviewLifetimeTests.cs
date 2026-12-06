@@ -246,7 +246,7 @@ public sealed class DelogoPreviewLifetimeTests
         var call = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
         call.Append!("ffmpeg: symbol lookup error: /private/path/libavutil.so: undefined symbol: vaMapBuffer2");
         call.Append!("FFmpeg exited with an error.");
-        call.Response.SetResult(false);
+        call.Response.SetException(new FfmpegRuntimeCompatibilityException(FfmpegRuntimeCompatibilityKind.Libva));
         await export.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         await DrainAsync().ConfigureAwait(true);
         Assert.Contains("libva", fixture.Child.ProgressText, StringComparison.OrdinalIgnoreCase);

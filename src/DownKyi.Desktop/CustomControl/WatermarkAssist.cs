@@ -2,9 +2,15 @@ namespace DownKyi.CustomControl;
 
 internal static class WatermarkAssist
 {
+    internal const int MaxRegionPixels = 4_000_000;
+
+    internal static bool IsSupportedRegion(int width, int height) =>
+        width >= 3 && height >= 3 && (long)width * height <= MaxRegionPixels;
+
     public static byte[]? Detect(byte[] bgra, int width, int height, int stride,
-        int x, int y, int regionWidth, int regionHeight)
+        int x, int y, int regionWidth, int regionHeight, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (bgra == null || width <= 0 || height <= 0 || stride < (long)width * 4 ||
             (long)stride * height > bgra.Length || (long)width * height > int.MaxValue ||
             regionWidth <= 0 || regionHeight <= 0) return null;
@@ -13,20 +19,20 @@ internal static class WatermarkAssist
         var top = Math.Clamp((long)y, 0, height);
         var right = Math.Clamp((long)x + regionWidth, 0, width);
         var bottom = Math.Clamp((long)y + regionHeight, 0, height);
-        if (right - left < 3 || bottom - top < 3) return null;
         var rw = (int)(right - left);
         var rh = (int)(bottom - top);
-        var count = (long)rw * rh;
-        if (count > 4_000_000) return null;
-        var pixels = new byte[(int)count];
+        if (!IsSupportedRegion(rw, rh)) return null;
+        var pixels = new byte[rw * rh];
         var saturation = new byte[pixels.Length];
         var histogram = new int[256];
         var integral = new long[(rw + 1) * (rh + 1)];
         for (var row = 0; row < rh; row++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             long rowSum = 0;
             for (var col = 0; col < rw; col++)
             {
+                if ((col & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var p = (int)((top + row) * stride + (left + col) * 4);
                 var b = bgra[p]; var g = bgra[p + 1]; var r = bgra[p + 2];
                 var gray = (byte)((29 * b + 150 * g + 77 * r) >> 8);
@@ -49,9 +55,11 @@ internal static class WatermarkAssist
         var candidates = new byte[pixels.Length];
         for (var row = 0; row < rh; row++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var y0 = Math.Max(0, row - 8); var y1 = Math.Min(rh, row + 9);
             for (var col = 0; col < rw; col++)
             {
+                if ((col & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var index = row * rw + col;
                 if (pixels[index] < brightness || saturation[index] >= 50) continue;
                 var x0 = Math.Max(0, col - 8); var x1 = Math.Min(rw, col + 9);
@@ -62,22 +70,25 @@ internal static class WatermarkAssist
             }
         }
 
-        return FilterComponents(candidates, rw, rh, width, height, (int)left, (int)top);
+        return FilterComponents(candidates, rw, rh, width, height, (int)left, (int)top, cancellationToken);
     }
 
-    private static byte[]? FilterComponents(byte[] candidates, int rw, int rh, int width, int height, int left, int top)
+    private static byte[]? FilterComponents(byte[] candidates, int rw, int rh, int width, int height, int left, int top,
+        CancellationToken cancellationToken)
     {
         var queue = new int[candidates.Length];
         var result = new byte[width * height];
         var kept = 0;
         for (var index = 0; index < candidates.Length; index++)
         {
+            if ((index & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
             if (candidates[index] != 1) continue;
             var head = 0; var tail = 0;
             queue[tail++] = index;
             candidates[index] = 2;
             while (head < tail)
             {
+                if ((head & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var current = queue[head++];
                 var cy = current / rw; var cx = current % rw;
                 for (var dy = -1; dy <= 1; dy++)
@@ -94,6 +105,7 @@ internal static class WatermarkAssist
             if (tail < 3) continue;
             for (var i = 0; i < tail; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var cy = queue[i] / rw; var cx = queue[i] % rw;
                 result[(top + cy) * width + left + cx] = 255;
             }

@@ -78,10 +78,10 @@ GitHub branch protection 的設定在 repository 外，修改設定後須重新�
 | PR 修改類型／代表路徑 | 除所有 PR 基線外，應執行的驗證 | 預期跳過與理由 |
 | --- | --- | --- |
 | 文件、一般 `.cs`／XAML、一般測試、`version.txt` | 無額外 workflow | 不產生九種發布包；tag Build 完成全套驗收後才發布。`docs/testing/test-runner-policy.json` 依 infrastructure filter 處理。 |
-| 去水印 FFmpeg／VLC、相應測試與發布接線 | Watermark native 四個 Linux／macOS x64、ARM64 job，實際執行 FFmpeg 遮罩測試並檢查 publish 和 VLC 資產；另驗證舊版 Linux 的相容性提示 | 僅相關路徑或手動觸發；各 job 下載約 60–82 MB 的固定版本官方發布件作測試工具，不重建 FFmpeg 或取代候選發布包驗收。Linux 完整驗證使用 Ubuntu 26.04；實際可用性以 FFmpeg 和系統庫為準。執行時間以 CI 實測為準。 |
+| 去水印 FFmpeg／VLC、相應測試與發布接線 | Watermark native 四個 Linux／macOS x64、ARM64 job，以環境套件管理器提供的 FFmpeg（macOS Intel 使用與來源版本一致、經簽章驗證的第三方工具）執行遮罩與時間戳測試並檢查 VLC 資產 | 僅相關路徑或手動觸發；驗證工具版本與所需濾鏡，不重建 FFmpeg，亦不代表已測試候選發布二進位。實際來源與發布產物由下列 Build 工作驗證。執行時間以 CI 實測為準。 |
 | runner／測試基礎設施 owner、`quality.yml`、`ci-infrastructure.yml`、相關測試與共用 build inputs | CI infrastructure 三平台 slices 與 action round trip | 發布包不屬於 runner 驗證；基線仍執行其餘測試。觸發路徑只維護在 infrastructure 的 PR filter。 |
 | `.github/actions/**` | CI infrastructure（含單一 Ubuntu action round trip） | wrapper 修改的動態契約在此驗證；不因此啟動所有發布包。 |
-| `script/assets/external-assets.json`、`script/ffmpeg-source/**`、`script/ffmpeg.ps1`、`script/ffmpeg.sh` | Build preflight、三平台 release gate、六 RID 原始碼編譯、encoder 與 package／ARM64 validation | 外部來源更新會進入自動合併流程，保留實際編譯驗證。PR 的下載後發布驗收與 Publish release 仍跳過。 |
+| `script/assets/external-assets.json`、`script/ffmpeg-source/**`、`script/ffmpeg.ps1`、`script/ffmpeg.sh` | Build preflight、三平台 release gate、六 RID 原始碼編譯、encoder 與 package／ARM64 validation；水印測試使用同次 Build 的 Windows／macOS 發布工具及 Ubuntu 26.04 x64／ARM64 的 Linux canonical publish | 外部來源更新會進入自動合併流程，保留實際編譯驗證；Linux 執行測試增加兩個原生 job，不重複編譯 FFmpeg。PR 的下載後發布驗收與 Publish release 仍跳過。 |
 | `script/macos/**`、`script/pupnet/**`、`validate-publish-output.ps1` 等 packaging inputs | 基線中的 package／architecture fixtures 與原生平台測試；需要真實包時在該 head 手動 Build | 完整打包集中到 tag，手動候選預演可選；打包缺陷可能延後到手動 Build 才被發現，不能將 PR 基線視為成品驗收。 |
 | `validate-build-run-artifacts.ps1` 等發布驗證腳本、`build.yml` | 基線的 ReleaseSafetyRegressionTests、ReleaseWorkflowArchitectureTests 與 actionlint；tag Build 驗證真實下載包，需要提前驗收時手動 Build | 不為 workflow 配線或 validator 修改自動啟動九種發布包。 |
 | 其他 GitHub Actions 配置 | 基線測試與 actionlint；若命中 infrastructure 或 Build 的 PR filter，執行對應層 | 不因所有 Actions 修改而啟動發布鏈。 |

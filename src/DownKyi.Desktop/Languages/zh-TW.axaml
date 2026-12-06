@@ -620,6 +620,7 @@
     <system:String x:Key="DelogoToolAssistHint">在水印周圍拖框自動描繪（適合淺色水印）；請檢查漏選與誤選，再用畫筆或橡皮擦微調。</system:String>
     <system:String x:Key="DelogoAssistWorking">正在辨識水印…</system:String>
     <system:String x:Key="DelogoAssistNotFound">未能辨識水印，請框得更貼近，或使用畫筆手動描繪。</system:String>
+    <system:String x:Key="DelogoAssistRegionTooLarge">選取範圍過大，請在水印周圍框選較小的範圍。</system:String>
     <system:String x:Key="DelogoAssistReady">已自動描繪，可用畫筆或橡皮擦微調。</system:String>
     <system:String x:Key="DelogoRectangleFixedHint">選框會固定套用於整段影片，不會跟隨移動的水印。</system:String>
     <system:String x:Key="DelogoToolRectangle">框選</system:String>

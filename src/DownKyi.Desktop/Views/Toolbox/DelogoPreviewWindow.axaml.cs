@@ -26,6 +26,7 @@ internal partial class DelogoPreviewWindow : Window
     private DelogoViewModel? _model;
     private DelogoPlaybackSession? _session;
     private CancellationTokenSource? _loadCancellation;
+    private CancellationTokenSource? _assistCancellation;
     private bool _restoringPaintedMask;
     private long _duration;
     private long _position;
@@ -49,6 +50,7 @@ internal partial class DelogoPreviewWindow : Window
         _seekTimer.Tick += SeekTimerTick;
         Preview.AddHandler(InputElement.PointerPressedEvent, PreviewPointerPressed, RoutingStrategies.Tunnel);
         Preview.PaintedMaskChanged += PaintedMaskChanged;
+        Preview.AssistSelectionStarted += AssistSelectionStarted;
         Preview.AssistSelectionCompleted += AssistSelectionCompleted;
         Preview.PointerEntered += (_, _) => _pointerOverPreview = true;
         Preview.PointerExited += (_, _) => { _pointerOverPreview = false; Preview.StopKeyboardPan(); };
@@ -85,9 +87,10 @@ internal partial class DelogoPreviewWindow : Window
         _loadCancellation?.Cancel();
         if (_model != null) _model.PropertyChanged -= ModelPropertyChanged;
         Preview.PaintedMaskChanged -= PaintedMaskChanged;
+        Preview.AssistSelectionStarted -= AssistSelectionStarted;
         Preview.AssistSelectionCompleted -= AssistSelectionCompleted;
         Preview.Dispose();
-        _assistGeneration++;
+        CancelAssistSelection();
         RetireSession();
         _model?.RestoreUnavailablePreview();
         base.OnClosed(e);
@@ -95,6 +98,10 @@ internal partial class DelogoPreviewWindow : Window
 
     private void ModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_assistCancellation != null && (e.PropertyName == nameof(DelogoViewModel.FrameRevision) ||
+            e.PropertyName == nameof(DelogoViewModel.VideoPath) ||
+            (e.PropertyName == nameof(DelogoViewModel.CanEditWatermark) && _model?.CanEditWatermark != true)))
+            CancelAssistSelection();
         if (e.PropertyName == nameof(DelogoViewModel.CanEditWatermark)) UpdateMaskInteraction();
         if (e.PropertyName == nameof(DelogoViewModel.IsMaskPreviewBusy)) UpdatePlaybackAvailability();
         if (e.PropertyName == nameof(DelogoViewModel.VideoPath)) LoadVideo();
@@ -419,7 +426,7 @@ internal partial class DelogoPreviewWindow : Window
     private void ToolSelectionChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != ToggleButton.IsCheckedProperty || _model == null) return;
-        _assistGeneration++;
+        CancelAssistSelection();
         UpdateMaskInteraction();
     }
 
@@ -498,7 +505,7 @@ internal partial class DelogoPreviewWindow : Window
 
     private void PaintedMaskChanged(object? sender, EventArgs e)
     {
-        _assistGeneration++;
+        CancelAssistSelection();
         if (_restoringPaintedMask || _model == null) return;
         var mask = Preview.GetPaintedMask();
         if (mask == null)
@@ -524,16 +531,29 @@ internal partial class DelogoPreviewWindow : Window
         MaskStatus.Text = string.Empty;
     }
 
+    private void AssistSelectionStarted(object? sender, EventArgs e) => CancelAssistSelection();
+
     private void AssistSelectionCompleted(object? sender, Rect selection)
     {
         _model?.ObservePreviewTask(ApplyAssistSelectionAsync(selection), "AssistSelection");
+    }
+
+    private void CancelAssistSelection()
+    {
+        _assistGeneration++;
+        var cancellation = _assistCancellation;
+        _assistCancellation = null;
+        if (cancellation == null) return;
+        cancellation.Cancel();
+        if (!_closed) MaskStatus.Text = string.Empty;
     }
 
     private async Task ApplyAssistSelectionAsync(Rect selection)
     {
         var model = _model;
         if (model?.CanEditWatermark != true || model.Source is not Bitmap source || AssistMode.IsChecked != true) return;
-        var generation = ++_assistGeneration;
+        CancelAssistSelection();
+        var generation = _assistGeneration;
         var revision = model.FrameRevision;
         var sourceKey = model.MaskSourceKey;
         try
@@ -544,10 +564,27 @@ internal partial class DelogoPreviewWindow : Window
             var right = Math.Clamp((int)Math.Ceiling(selection.Right), x + 1, size.Width);
             var bottom = Math.Clamp((int)Math.Ceiling(selection.Bottom), y0 + 1, size.Height);
             var region = new PixelRect(x, y0, right - x, bottom - y0);
+            if (!WatermarkAssist.IsSupportedRegion(region.Width, region.Height))
+            {
+                MaskStatus.Text = (long)region.Width * region.Height > WatermarkAssist.MaxRegionPixels
+                    ? DictionaryResource.GetString("DelogoAssistRegionTooLarge", "The selection is too large. Draw a smaller box around the watermark.")
+                    : DictionaryResource.GetString("DelogoAssistNotFound", "Could not identify the watermark. Draw a tighter box or use the brush.");
+                return;
+            }
             var pixels = FrameRegionSnapshot.CopyBgra(source, region);
             MaskStatus.Text = DictionaryResource.GetString("DelogoAssistWorking", "Selecting watermark…");
-            var result = await Task.Run(() => WatermarkAssist.Detect(pixels, region.Width, region.Height,
-                checked(region.Width * 4), 0, 0, region.Width, region.Height)).ConfigureAwait(true);
+            using var cancellation = new CancellationTokenSource();
+            _assistCancellation = cancellation;
+            byte[]? result;
+            try
+            {
+                result = await Task.Run(() => WatermarkAssist.Detect(pixels, region.Width, region.Height,
+                    checked(region.Width * 4), 0, 0, region.Width, region.Height, cancellation.Token), cancellation.Token).ConfigureAwait(true);
+            }
+            finally
+            {
+                if (ReferenceEquals(_assistCancellation, cancellation)) _assistCancellation = null;
+            }
             if (_closed || generation != _assistGeneration) return;
             if (model != _model || !model.CanEditWatermark || model.FrameRevision != revision ||
                 model.MaskSourceKey != sourceKey || AssistMode.IsChecked != true)
@@ -568,6 +605,10 @@ internal partial class DelogoPreviewWindow : Window
             Preview.SetPaintedMask(size.Width, size.Height, combined);
             MaskPaintMode.IsChecked = true;
             MaskStatus.Text = DictionaryResource.GetString("DelogoAssistReady", "Selection added. Refine it with the brush or eraser.");
+        }
+        catch (OperationCanceledException) when (generation != _assistGeneration || _closed)
+        {
+            return;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or OverflowException or OutOfMemoryException)
         {

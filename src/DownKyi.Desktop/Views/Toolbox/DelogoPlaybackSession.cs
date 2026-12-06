@@ -126,15 +126,7 @@ internal sealed class DelogoPlaybackSession : IAsyncDisposable
 
     private void UnlockFrame(IntPtr opaque, IntPtr picture, IntPtr planes)
     {
-        try
-        {
-            if (Volatile.Read(ref _closed) == 0)
-                Marshal.Copy(_alignedPixels, _pixels, 0, _pixels.Length);
-        }
-        finally
-        {
-            Monitor.Exit(_frameLock);
-        }
+        Monitor.Exit(_frameLock);
     }
 
     private void DisplayFrame(IntPtr opaque, IntPtr picture)
@@ -143,6 +135,15 @@ internal sealed class DelogoPlaybackSession : IAsyncDisposable
             Interlocked.Exchange(ref _framePending, 1) != 0) return;
         try
         {
+            lock (_frameLock)
+            {
+                if (Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _renderEnabled) == 0)
+                {
+                    Interlocked.Exchange(ref _framePending, 0);
+                    return;
+                }
+                Marshal.Copy(_alignedPixels, _pixels, 0, _pixels.Length);
+            }
             Dispatcher.UIThread.Post(PublishFrame, DispatcherPriority.Render);
         }
         catch (InvalidOperationException e)
@@ -157,10 +158,7 @@ internal sealed class DelogoPlaybackSession : IAsyncDisposable
         try
         {
             if (Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _renderEnabled) == 0) return;
-            lock (_frameLock)
-            {
-                _publishFrame(_pixels, _width, _height, _stride);
-            }
+            _publishFrame(_pixels, _width, _height, _stride);
         }
         finally
         {

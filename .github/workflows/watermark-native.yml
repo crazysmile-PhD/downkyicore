@@ -9,6 +9,7 @@ on:
       - 'src/DownKyi/DownKyi.csproj'
       - 'src/DownKyi.Desktop/DownKyi.Desktop.csproj'
       - 'src/DownKyi.Desktop/CustomControl/VideoFramePreview.cs'
+      - 'src/DownKyi.Desktop/CustomControl/FrameRegionSnapshot.cs'
       - 'src/DownKyi.Desktop/CustomControl/WatermarkAssist.cs'
       - 'src/DownKyi.Desktop/ViewModels/Toolbox/DelogoViewModel.cs'
       - 'src/DownKyi.Desktop/Views/Toolbox/Delogo*'
@@ -53,23 +54,15 @@ jobs:
           - runner: ubuntu-26.04
             rid: linux-x64
             arch: x86_64
-            asset: downkyi_1.11.0_linux_self-contained_amd64.deb
-            sha256: 36f8905b9e382fa7d1246a7dc2caadf9ecbae687bbf705dc6dedf270c952aef9
           - runner: ubuntu-26.04-arm
             rid: linux-arm64
             arch: aarch64
-            asset: downkyi_1.11.0_linux_self-contained_arm64.deb
-            sha256: ce36b711bd4b0c65313386f672901f301e6878ab1ef01cb2c268fc771b660f25
           - runner: macos-15-intel
             rid: osx-x64
             arch: x86_64
-            asset: DownKyi-1.11.0-osx-x64.dmg
-            sha256: 05e537d7803b097231c553afbf8587ba5919124b42d8b9104cfe7f6f81c5feb2
           - runner: macos-15
             rid: osx-arm64
             arch: arm64
-            asset: DownKyi-1.11.0-osx-arm64.dmg
-            sha256: 6b67eb5411e000f58b4014be6c537b76bac8632a474a7e61c5d4127eac5501db
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -77,37 +70,75 @@ jobs:
         uses: $/.github/actions/setup-dotnet
         with:
           global-json-file: global.json
-      - name: Prepare verified release FFmpeg
+      - name: Install and verify environment FFmpeg
         shell: bash
         env:
-          ASSET: ${{ matrix.asset }}
-          EXPECTED_SHA256: ${{ matrix.sha256 }}
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$EXPECTED_ARCH"
-          archive="$RUNNER_TEMP/$ASSET"
-          curl --fail --location --retry 3 -o "$archive" "https://github.com/crazysmile-PhD/downkyicore/releases/download/v1.11.0/$ASSET"
           if [ "$RUNNER_OS" = Linux ]; then
-            echo "$EXPECTED_SHA256  $archive" | sha256sum --check
             sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
-            dpkg-deb -x "$archive" "$RUNNER_TEMP/watermark-release"
-            tools="$RUNNER_TEMP/watermark-release/opt/cn.bzdrs.downkyi/ffmpeg"
-          else
-            echo "$EXPECTED_SHA256  $archive" | shasum -a 256 --check
-            mount="$RUNNER_TEMP/watermark-mount"
-            mkdir -p "$mount" "$RUNNER_TEMP/watermark-tools"
-            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$archive" >/dev/null
-            trap 'hdiutil detach "$mount" -quiet || true' EXIT
-            app="$(find "$mount" -maxdepth 1 -type d -name '*.app' -print -quit)"
-            test -n "$app"
-            cp "$app/Contents/MacOS/ffmpeg/ffmpeg" "$app/Contents/MacOS/ffmpeg/ffprobe" "$RUNNER_TEMP/watermark-tools/"
+            sudo apt-get install -y --no-install-recommends ffmpeg libva2 libva-drm2 libdrm2 libvlc-dev vlc-plugin-base
             tools="$RUNNER_TEMP/watermark-tools"
+            mkdir -p "$tools"
+            ln -s /usr/bin/ffmpeg "$tools/ffmpeg"
+            ln -s /usr/bin/ffprobe "$tools/ffprobe"
+          elif [ "$EXPECTED_ARCH" = x86_64 ]; then
+            command -v gpg >/dev/null || { echo '::error::GnuPG is required to verify the Intel FFmpeg test tools.'; exit 1; }
+            source_version="$(python3 -c 'import tarfile; a = tarfile.open("script/ffmpeg-source/ffmpeg-source.tar.gz"); print(next(iter(a)).name.split("/")[0].removeprefix("FFmpeg-n"))')"
+            [[ "$source_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]
+            signing_fingerprint=20F6EA3E0CFD6B4C53447A73476C4B611A660874
+            export GNUPGHOME="$RUNNER_TEMP/watermark-gnupg"
+            mkdir -p "$GNUPGHOME"
+            chmod 700 "$GNUPGHOME"
+            curl --fail --location --retry 3 -o "$RUNNER_TEMP/watermark-key.asc" https://evermeet.cx/ffmpeg/0x1A660874.asc
+            gpg --batch --quiet --import "$RUNNER_TEMP/watermark-key.asc"
+            gpg --batch --with-colons --list-keys | awk -F: -v expected="$signing_fingerprint" '
+              $1 == "pub" { count++; primary = 1; next }
+              $1 == "fpr" && primary { if ($10 != expected) exit 1; primary = 0 }
+              END { if (count != 1 || primary) exit 1 }
+            '
+            tools="$RUNNER_TEMP/watermark-tools"
+            mkdir -p "$tools"
+            for binary in ffmpeg ffprobe; do
+              archive="$RUNNER_TEMP/$binary.zip"
+              url="https://evermeet.cx/ffmpeg/$binary-$source_version.zip"
+              curl --fail --location --retry 3 -o "$archive" "$url"
+              curl --fail --location --retry 3 -o "$archive.sig" "$url.sig"
+              gpg --batch --status-fd 1 --verify "$archive.sig" "$archive" > "$RUNNER_TEMP/$binary-signature.status"
+              awk -v expected="$signing_fingerprint" '
+                $1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == expected || $NF == expected) { valid = 1 }
+                END { if (!valid) exit 1 }
+              ' "$RUNNER_TEMP/$binary-signature.status"
+              unzip -p "$archive" "$binary" > "$tools/$binary"
+              chmod +x "$tools/$binary"
+            done
+          else
+            export HOMEBREW_NO_AUTO_UPDATE=true
+            if ! brew list --versions ffmpeg >/dev/null; then
+              brew install ffmpeg
+            elif [ -n "$(brew outdated --quiet ffmpeg)" ]; then
+              brew upgrade ffmpeg
+            fi
+            tools="$(brew --prefix ffmpeg)/bin"
           fi
           "$tools/ffmpeg" -version
           "$tools/ffprobe" -version
+          ffmpeg_version="$("$tools/ffmpeg" -version | sed -n '1s/^ffmpeg version \([^ ]*\).*/\1/p')"
+          ffprobe_version="$("$tools/ffprobe" -version | sed -n '1s/^ffprobe version \([^ ]*\).*/\1/p')"
+          test -n "$ffmpeg_version" && test "$ffmpeg_version" = "$ffprobe_version"
+          if [ "$RUNNER_OS" = macOS ] && [ "$EXPECTED_ARCH" = x86_64 ]; then
+            case "$ffmpeg_version" in
+              "$source_version"|"$source_version"-*|"$source_version"+*) ;;
+              *) echo '::error::Intel FFmpeg does not match the selected source version.'; exit 1 ;;
+            esac
+          fi
+          "$tools/ffmpeg" -hide_banner -filters > "$RUNNER_TEMP/ffmpeg-filters.txt"
+          grep -Eq '(^|[[:space:]])delogo([[:space:]]|$)' "$RUNNER_TEMP/ffmpeg-filters.txt"
+          grep -Eq '(^|[[:space:]])removelogo([[:space:]]|$)' "$RUNNER_TEMP/ffmpeg-filters.txt"
           echo "$tools" >> "$GITHUB_PATH"
+          echo "DOWNKYI_EXPECT_FFMPEG_DIRECTORY=$tools" >> "$GITHUB_ENV"
       - name: Restore and build native tests
         run: |
           dotnet restore ./tools/DownKyi.CentralTestRunner/DownKyi.CentralTestRunner.csproj
@@ -115,7 +146,7 @@ jobs:
       - name: Test FFmpeg watermark paths
         shell: pwsh
         run: |
-          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName @('DownKyi.Infrastructure.Tests.FfmpegDelogoRuntimeTests', 'DownKyi.Infrastructure.Tests.FfmpegFrameTimestampTests')
+          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -NoRestore -NoBuild -ClassName @('DownKyi.Infrastructure.Tests.FfmpegDelogoRuntimeTests', 'DownKyi.Infrastructure.Tests.FfmpegFrameTimestampTests', 'DownKyi.Infrastructure.Tests.FfmpegRuntimeCompatibilityTests')
       - name: Build real VLC preview test
         run: dotnet build ./tests/DownKyi.Desktop.Tests/DownKyi.Desktop.Tests.csproj -c Release -p:TreatWarningsAsErrors=true -p:CodeAnalysisTreatWarningsAsErrors=true
       - name: Test real VLC preview
@@ -151,52 +182,3 @@ jobs:
           cp -R "$RUNNER_TEMP/watermark-publish/." "$app/Contents/MacOS/"
           cp "$(command -v ffmpeg)" "$(command -v ffprobe)" "$app/Contents/MacOS/ffmpeg/"
           bash ./script/macos/verify-runtime-architecture.sh "$app" "$RID"
-
-  legacy-linux:
-    name: Linux compatibility warning (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-22.04
-            arch: x64
-            asset: downkyi_1.11.0_linux_self-contained_amd64.deb
-            sha256: 36f8905b9e382fa7d1246a7dc2caadf9ecbae687bbf705dc6dedf270c952aef9
-          - runner: ubuntu-22.04-arm
-            arch: arm64
-            asset: downkyi_1.11.0_linux_self-contained_arm64.deb
-            sha256: ce36b711bd4b0c65313386f672901f301e6878ab1ef01cb2c268fc771b660f25
-    steps:
-      - name: Checkout
-        uses: $/.github/actions/checkout
-      - name: Install .NET
-        uses: $/.github/actions/setup-dotnet
-        with:
-          global-json-file: global.json
-      - name: Verify published FFmpeg incompatibility on older Linux
-        shell: bash
-        env:
-          ASSET: ${{ matrix.asset }}
-          EXPECTED_SHA256: ${{ matrix.sha256 }}
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/$ASSET"
-          curl --fail --location --retry 3 -o "$archive" "https://github.com/crazysmile-PhD/downkyicore/releases/download/v1.11.0/$ASSET"
-          echo "$EXPECTED_SHA256  $archive" | sha256sum --check
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2
-          dpkg-deb -x "$archive" "$RUNNER_TEMP/legacy-release"
-          if "$RUNNER_TEMP/legacy-release/opt/cn.bzdrs.downkyi/ffmpeg/ffmpeg" -version >"$RUNNER_TEMP/ffmpeg-legacy.log" 2>&1; then
-            echo '::error::The release FFmpeg unexpectedly started; review the legacy compatibility fixture.'
-            exit 1
-          fi
-          cat "$RUNNER_TEMP/ffmpeg-legacy.log"
-          grep -F 'vaMapBuffer2' "$RUNNER_TEMP/ffmpeg-legacy.log"
-      - name: Test compatibility error classification
-        shell: pwsh
-        env:
-          DOWNKYI_FFMPEG_COMPAT_LOG: ${{ runner.temp }}/ffmpeg-legacy.log
-        run: |
-          ./script/test-project.ps1 -ProjectPath ./tests/DownKyi.Infrastructure.Tests/DownKyi.Infrastructure.Tests.csproj -Configuration Release -ClassName 'DownKyi.Infrastructure.Tests.FfmpegRuntimeCompatibilityTests'

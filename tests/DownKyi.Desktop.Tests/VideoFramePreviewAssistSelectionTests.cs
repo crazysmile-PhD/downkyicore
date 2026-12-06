@@ -32,6 +32,8 @@ public sealed class VideoFramePreviewAssistSelectionTests
             Show(window);
             Rect? result = null;
             var calls = 0;
+            var starts = 0;
+            preview.AssistSelectionStarted += (_, _) => starts++;
             preview.AssistSelectionCompleted += (_, rect) => { result = rect; calls++; };
             var scale = Math.Min(preview.Bounds.Width / 200, preview.Bounds.Height / 100);
             var origin = preview.TranslatePoint(default, window)!.Value;
@@ -40,6 +42,7 @@ public sealed class VideoFramePreviewAssistSelectionTests
             var start = origin + new Vector(left + 130 * scale, top + 70 * scale);
             var end = origin + new Vector(left + 30 * scale, top + 20 * scale);
             window.MouseDown(start, MouseButton.Left);
+            Assert.Equal(1, starts);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             Assert.Equal(0, calls);
             window.MouseUp(end, MouseButton.Left);
@@ -65,6 +68,8 @@ public sealed class VideoFramePreviewAssistSelectionTests
         {
             Show(window);
             var count = 0;
+            var starts = 0;
+            preview.AssistSelectionStarted += (_, _) => starts++;
             preview.AssistSelectionCompleted += (_, _) => count++;
             var start = preview.TranslatePoint(new Point(preview.Bounds.Width / 2, preview.Bounds.Height / 2), window)!.Value;
             window.MouseDown(start, MouseButton.Left);
@@ -73,6 +78,7 @@ public sealed class VideoFramePreviewAssistSelectionTests
             window.MouseMove(start + new Vector(30, 30), RawInputModifiers.LeftMouseButton);
             preview.AssistSelectionEnabled = false;
             window.MouseUp(start + new Vector(30, 30), MouseButton.Left);
+            Assert.Equal(2, starts);
             Assert.Equal(0, count);
             Assert.Null(preview.GetPaintedMask());
         }
@@ -91,6 +97,8 @@ public sealed class VideoFramePreviewAssistSelectionTests
             preview.ChangeZoom(2);
             Render();
             var count = 0;
+            var starts = 0;
+            preview.AssistSelectionStarted += (_, _) => starts++;
             preview.AssistSelectionCompleted += (_, _) => count++;
             var start = preview.TranslatePoint(new Point(preview.Bounds.Width / 2, preview.Bounds.Height / 2), window)!.Value;
             foreach (var (button, modifier) in new[]
@@ -108,6 +116,7 @@ public sealed class VideoFramePreviewAssistSelectionTests
             window.MouseMove(start + new Vector(20, 20), RawInputModifiers.LeftMouseButton);
             window.MouseUp(start + new Vector(20, 20), MouseButton.Left);
             preview.SetTemporaryPan(false);
+            Assert.Equal(0, starts);
             Assert.Equal(0, count);
             Assert.Null(preview.GetPaintedMask());
         }

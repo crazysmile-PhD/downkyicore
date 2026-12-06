@@ -89,6 +89,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         set => SetValue(AssistSelectionEnabledProperty, value);
     }
 
+    public event EventHandler? AssistSelectionStarted;
     public event EventHandler<Rect>? AssistSelectionCompleted;
     private Point? _assistStart;
     private Point? _assistEnd;
@@ -514,6 +515,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && Source is not null &&
             _imageDestRect.Contains(point) && GetCurrentScale() > 0)
         {
+            AssistSelectionStarted?.Invoke(this, EventArgs.Empty);
             _assistStart = point;
             _assistEnd = point;
             e.Pointer.Capture(this);

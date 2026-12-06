@@ -6,7 +6,7 @@
 
 The release jobs build for Windows x86/x64, Linux x64/ARM64 and macOS x64/ARM64. Linux ARM64 uses a native Ubuntu 22.04 ARM64 runner so its binaries retain the same minimum glibc generation as the x64 build. The final DownKyi packages include FFmpeg, ffprobe and their dependency license texts. No separate FFmpeg binary release or versioned binary manifest is published.
 
-The build host's glibc baseline does not establish compatibility with every system library. For example, the v1.11.0 Linux FFmpeg requires a libva symbol absent from Ubuntu 22.04's default libraries and may also fail with Ubuntu 24.04's default libva. Test the final packaged executables on the intended runtime systems; the watermark compatibility checks exercise Ubuntu 26.04 and verify that the older-system failure is reported clearly.
+The build host's glibc baseline does not establish compatibility with every system library. Each Build run tests the published Windows and macOS tools on their release runners, and tests the same Linux canonical publish on Ubuntu 26.04 x64 and ARM64. Other distributions and library versions require separate validation. The selective watermark PR workflow uses package-manager FFmpeg on Linux and macOS ARM64, and a signed third-party Intel build matching the selected FFmpeg source version on macOS Intel. These are environment test tools, not candidate release binaries; their versions and required filters are checked before the tests.
 
 ## Updates
 

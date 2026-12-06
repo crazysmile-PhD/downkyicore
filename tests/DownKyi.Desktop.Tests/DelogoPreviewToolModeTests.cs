@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -16,6 +17,34 @@ public sealed class DelogoPreviewToolModeTests
 {
     private static readonly byte[] Frame = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCeoAAAAASUVORK5CYII=");
+
+    [AvaloniaFact]
+    public async Task StartingAnotherAssistDragCancelsThePendingSelectionBeforeRelease()
+    {
+        DesktopTestResources.EnsureProductThemeResources();
+        using var model = CreateModel();
+        await model.LoadDroppedVideoAsync("preview-assist.mp4").ConfigureAwait(true);
+        var window = new DelogoPreviewWindow { DataContext = model, Width = 1000, Height = 720 };
+        using var pending = new CancellationTokenSource();
+        try
+        {
+            window.Show();
+            model.SetPreviewSeeking(false);
+            Settle(window);
+            var view = window.FindControl<VideoFramePreview>("Preview")!;
+            var assist = window.FindControl<RadioButton>("AssistMode")!;
+            Assert.True(view.AssistSelectionEnabled);
+            typeof(DelogoPreviewWindow).GetField("_assistCancellation", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(window, pending);
+
+            var center = view.TranslatePoint(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            Assert.True(pending.IsCancellationRequested);
+            Assert.True(assist.IsChecked);
+            window.MouseUp(center, MouseButton.Left);
+        }
+        finally { window.Close(); }
+    }
 
     [AvaloniaFact]
     public async Task SelectingDrawingToolsKeepsAssistBrushEraserAndRectangleMutuallyExclusive()
