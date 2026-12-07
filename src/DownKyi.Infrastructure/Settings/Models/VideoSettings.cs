@@ -8,6 +8,7 @@ public class VideoSettings
     public int VideoCodecs { get; set; } = -1;
     public int Quality { get; set; } = -1;
     public int AudioQuality { get; set; } = -1;
+    public bool AutoAcceptLowerQuality { get; set; }
     public AllowStatus IsTranscodingFlvToMp4 { get; set; } = AllowStatus.None;
     public bool EmbedCover { get; set; } = true;
     public FfmpegHardwareAcceleration FfmpegHardwareAcceleration { get; set; } = FfmpegHardwareAcceleration.NotSet;

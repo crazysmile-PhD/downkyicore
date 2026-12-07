@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
 
 namespace DownKyi.Services.Download;
@@ -18,11 +19,13 @@ internal enum DownloadPlanningStopReason
 internal sealed class DownloadActionPlanner
 {
     private readonly DownloadContentConflictResolver _conflictResolver;
+    private readonly ISettingsStore _settingsStore;
 
-    public DownloadActionPlanner(DownloadContentConflictResolver conflictResolver)
+    public DownloadActionPlanner(DownloadContentConflictResolver conflictResolver, ISettingsStore settingsStore)
     {
         _conflictResolver = conflictResolver
             ?? throw new ArgumentNullException(nameof(conflictResolver));
+        _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
     }
 
     public async Task<FinalizedDownload> PlanAsync(
@@ -81,9 +84,11 @@ internal sealed class DownloadActionPlanner
         DownloadContentConflictAction? qualityAction = null;
         if (qualityItems.Count > 0)
         {
-            qualityAction = await _conflictResolver
-                .ResolveQualitySubstitutionBatchAsync(qualityItems, cancellationToken)
-                .ConfigureAwait(true);
+            qualityAction = _settingsStore.Current.Video.AutoAcceptLowerQuality
+                ? DownloadContentConflictAction.UseAvailableContent
+                : await _conflictResolver
+                    .ResolveQualitySubstitutionBatchAsync(qualityItems, cancellationToken)
+                    .ConfigureAwait(true);
         }
 
         var results = new List<FinalizedDownload>(preparedDownloadSnapshot.Length);

@@ -487,10 +487,13 @@ public sealed class VideoTagLoadingTests : IDisposable
         Assert.Single(await context.Store.GetUnfinishedByCidAsync(2, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task CompletedDuplicatesAreConfirmedOnceBeforeMetadataIsLoaded()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletedDuplicatesAreConfirmedOnceBeforeMetadataIsLoaded(bool autoAcceptLowerQuality)
     {
         using var context = CreateContext(generateMetadata: true);
+        context.SetAutoAcceptLowerQuality(autoAcceptLowerQuality);
         var requestedContent = DownloadContentSelection.None with { Video = true };
         var firstLoadCount = 0;
         var first = CreatePage(_ =>
@@ -1724,6 +1727,14 @@ public sealed class VideoTagLoadingTests : IDisposable
             });
         }
 
+        public void SetAutoAcceptLowerQuality(bool enabled)
+        {
+            _settings.Update(settings => settings with
+            {
+                Video = settings.Video with { AutoAcceptLowerQuality = enabled }
+            });
+        }
+
         public void UseContentIndependentFileName()
         {
             _settings.Update(settings => settings with
@@ -1784,7 +1795,7 @@ public sealed class VideoTagLoadingTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             var finalizedDownload = await new DownloadActionPlanner(
-                    new DownloadContentConflictResolver(Dialogs))
+                    new DownloadContentConflictResolver(Dialogs), _settings)
                 .PlanAsync(
                     selection.RequestedContent,
                     preparedDownload,

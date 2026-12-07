@@ -298,6 +298,7 @@
     <system:String x:Key="FirstVideoCodecs">优先下载的视频编码：</system:String>
     <system:String x:Key="FirstVideoQuality">优先下载的视频画质：</system:String>
     <system:String x:Key="FirstAudioQuality">优先下载的视频音质：</system:String>
+    <system:String x:Key="AutoAcceptLowerQuality">可用画质或音质低于首选时，自动使用可用的最高品质</system:String>
     <system:String x:Key="IsTranscodingFlvToMp4">下载FLV视频后转码为mp4</system:String>
     <system:String x:Key="EmbedCover">视频内嵌封面</system:String>
     <system:String x:Key="EmbedCoverTip">下载内容同时勾选“视频”和“封面”时，将封面写入 MP4。关闭后仍会保存封面图片。</system:String>

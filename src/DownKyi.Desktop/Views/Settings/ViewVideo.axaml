@@ -108,6 +108,16 @@
                     </Interaction.Behaviors>
                 </ComboBox>
             </Grid>
+            <CheckBox
+                Name="NameAutoAcceptLowerQuality"
+                Margin="0,4,0,0"
+                HorizontalAlignment="Left"
+                Command="{Binding AutoAcceptLowerQualityCommand}"
+                FontSize="{DynamicResource DownKyiFontSizeBody}"
+                Foreground="{DynamicResource SpaceInk}"
+                IsChecked="{Binding AutoAcceptLowerQuality, Mode=TwoWay}">
+                <TextBlock Text="{DynamicResource AutoAcceptLowerQuality}" TextWrapping="Wrap" />
+            </CheckBox>
             <TextBlock
                 Name="NameVideoPostProcessingTitle"
                 Margin="0,28,0,0"

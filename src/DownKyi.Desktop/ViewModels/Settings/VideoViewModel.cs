@@ -114,6 +114,7 @@ internal partial class VideoViewModel : ViewModelBase
 
         var audioQuality = videoSettings.AudioQuality;
         SelectedAudioQuality = AudioQualityList.FirstOrDefault(t => t.Id == audioQuality) ?? AudioQualityList[0];
+        AutoAcceptLowerQuality = videoSettings.AutoAcceptLowerQuality;
 
         var isTranscodingFlvToMp4 = videoSettings.IsTranscodingFlvToMp4;
         IsTranscodingFlvToMp4 = isTranscodingFlvToMp4 == AllowStatus.Yes;
@@ -215,6 +216,20 @@ internal partial class VideoViewModel : ViewModelBase
         }
 
         var isSucceed = UpdateVideo(settings => settings with { AudioQuality = quality.Id }).AudioQuality == quality.Id;
+        PublishTip(isSucceed);
+    }
+
+    private RelayCommand? _autoAcceptLowerQualityCommand;
+
+    public RelayCommand AutoAcceptLowerQualityCommand =>
+        _autoAcceptLowerQualityCommand ??= new RelayCommand(ExecuteAutoAcceptLowerQualityCommand);
+
+    private void ExecuteAutoAcceptLowerQualityCommand()
+    {
+        var isSucceed = UpdateVideo(settings => settings with
+        {
+            AutoAcceptLowerQuality = AutoAcceptLowerQuality
+        }).AutoAcceptLowerQuality == AutoAcceptLowerQuality;
         PublishTip(isSucceed);
     }
 

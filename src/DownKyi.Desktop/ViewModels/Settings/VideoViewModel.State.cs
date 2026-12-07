@@ -58,6 +58,14 @@ internal partial class VideoViewModel
         set => SetProperty(ref _selectedAudioQuality, value);
     }
 
+    private bool _autoAcceptLowerQuality;
+
+    public bool AutoAcceptLowerQuality
+    {
+        get => _autoAcceptLowerQuality;
+        set => SetProperty(ref _autoAcceptLowerQuality, value);
+    }
+
     private bool _isTranscodingFlvToMp4;
 
     public bool IsTranscodingFlvToMp4

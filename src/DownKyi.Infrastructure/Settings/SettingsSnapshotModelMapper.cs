@@ -59,7 +59,8 @@ internal static class SettingsSnapshotModelMapper
                 settings.Video.FileNamePartTimeFormat ?? string.Empty,
                 settings.Video.OrderFormat)
             {
-                EmbedCover = settings.Video.EmbedCover
+                EmbedCover = settings.Video.EmbedCover,
+                AutoAcceptLowerQuality = settings.Video.AutoAcceptLowerQuality
             },
             new DanmakuApplicationSettings(
                 settings.Danmaku.OutputFormat,
@@ -128,6 +129,7 @@ internal static class SettingsSnapshotModelMapper
                 VideoCodecs = settings.Video.VideoCodecs,
                 Quality = settings.Video.Quality,
                 AudioQuality = settings.Video.AudioQuality,
+                AutoAcceptLowerQuality = settings.Video.AutoAcceptLowerQuality,
                 IsTranscodingFlvToMp4 = settings.Video.IsTranscodingFlvToMp4,
                 EmbedCover = settings.Video.EmbedCover,
                 FfmpegHardwareAcceleration = settings.Video.FfmpegHardwareAcceleration,

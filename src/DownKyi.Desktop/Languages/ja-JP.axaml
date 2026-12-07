@@ -298,6 +298,7 @@
     <system:String x:Key="FirstVideoCodecs">優先する動画コーデック：</system:String>
     <system:String x:Key="FirstVideoQuality">優先する画質：</system:String>
     <system:String x:Key="FirstAudioQuality">優先する音質：</system:String>
+    <system:String x:Key="AutoAcceptLowerQuality">利用可能な画質・音質が優先設定より低い場合、利用可能な最高品質を自動で使用する</system:String>
     <system:String x:Key="IsTranscodingFlvToMp4">ダウンロードした FLV 動画を MP4 に変換</system:String>
     <system:String x:Key="EmbedCover">動画にカバー画像を埋め込む</system:String>
     <system:String x:Key="EmbedCoverTip">ダウンロード内容で「動画」と「カバー画像」の両方を選択すると、MP4 にカバー画像を埋め込みます。オフにしても画像は別ファイルとして保存されます。</system:String>
