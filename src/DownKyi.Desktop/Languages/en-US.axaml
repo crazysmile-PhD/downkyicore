@@ -112,7 +112,7 @@
     <system:String x:Key="DownloadPreparationTasks">Preparing downloads</system:String>
     <system:String x:Key="DownloadPreparationQueued">Queued</system:String>
     <system:String x:Key="DownloadPreparationWaiting">Needs attention</system:String>
-    <system:String x:Key="DownloadPreparationNeedsAttention">A download batch needs attention in Download Manager.</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">A download needs your choice. Open “Needs confirmation” at the top right.</system:String>
     <system:String x:Key="DownloadPreparationSubmitted">Download preparation queued</system:String>
     <system:String x:Key="DownloadPreparationProgress">Preparing {0} / {1}</system:String>
     <system:String x:Key="DownloadPreparationResolve">Review</system:String>
@@ -652,4 +652,19 @@
     <system:String x:Key="DelogoToolEraseHint">Erase extra paint. Wheel to zoom at the pointer; right-drag or hold Space and left-drag to pan.</system:String>
     <system:String x:Key="DelogoToolPanHint">Drag with the left mouse button to move; use the wheel to zoom.</system:String>
     <system:String x:Key="DelogoMaskShortWarning">Repair can erase covered text. Preview first.</system:String>
+    <system:String x:Key="DownloadConfirmationTitle">Needs confirmation</system:String>
+    <system:String x:Key="DownloadConfirmationBatchSelect">Select batches</system:String>
+    <system:String x:Key="DownloadConfirmationCancelSelection">Cancel</system:String>
+    <system:String x:Key="DownloadConfirmationMoreOptions">More options</system:String>
+    <system:String x:Key="DownloadConfirmationDetails">Details</system:String>
+    <system:String x:Key="DownloadConfirmationContentChange">Content: {0} → {1}</system:String>
+    <system:String x:Key="DownloadConfirmationDuplicates">{0} videos already downloaded. Redownloading saves new copies.</system:String>
+    <system:String x:Key="DownloadConfirmationUnavailable">{0} videos unavailable. Skip them to continue with the rest.</system:String>
+    <system:String x:Key="DownloadConfirmationCount">Downloads awaiting confirmation: {0} batches</system:String>
+    <system:String x:Key="DownloadConfirmationAcceptSelected">Accept plans ({0})</system:String>
+    <system:String x:Key="DownloadConfirmationSelectPlan">Select the media plans currently listed for this batch</system:String>
+    <system:String x:Key="DownloadConfirmationSelectCurrent">Select current</system:String>
+    <system:String x:Key="DownloadConfirmationSelectionHint">Selects only the plans currently listed. Later arrivals remain unselected.</system:String>
+    <system:String x:Key="DownloadConfirmationClose">Close panel</system:String>
+    <system:String x:Key="DownloadConfirmationEmpty">No downloads need confirmation</system:String>
 </ResourceDictionary>

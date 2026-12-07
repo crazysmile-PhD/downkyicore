@@ -112,7 +112,7 @@
     <system:String x:Key="DownloadPreparationTasks">準備任務</system:String>
     <system:String x:Key="DownloadPreparationQueued">排隊中</system:String>
     <system:String x:Key="DownloadPreparationWaiting">等待處理</system:String>
-    <system:String x:Key="DownloadPreparationNeedsAttention">下載準備工作需要處理，請前往下載管理。</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">有下載等待確認，請點擊右上角「待確認」。</system:String>
     <system:String x:Key="DownloadPreparationSubmitted">下載準備工作已送出</system:String>
     <system:String x:Key="DownloadPreparationProgress">正在準備 {0} / {1}</system:String>
     <system:String x:Key="DownloadPreparationResolve">處理問題</system:String>
@@ -652,4 +652,19 @@
     <system:String x:Key="DelogoToolEraseHint">擦除多畫的部分。滾輪對準游標縮放；按住右鍵拖動畫面，或按住空白鍵再用左鍵拖曳。</system:String>
     <system:String x:Key="DelogoToolPanHint">按住滑鼠左鍵拖動畫面，滾輪縮放。</system:String>
     <system:String x:Key="DelogoMaskShortWarning">修補可能抹除水印下的文字，請先預覽。</system:String>
+    <system:String x:Key="DownloadConfirmationTitle">待確認</system:String>
+    <system:String x:Key="DownloadConfirmationBatchSelect">批次選擇</system:String>
+    <system:String x:Key="DownloadConfirmationCancelSelection">取消</system:String>
+    <system:String x:Key="DownloadConfirmationMoreOptions">更多選項</system:String>
+    <system:String x:Key="DownloadConfirmationDetails">詳情</system:String>
+    <system:String x:Key="DownloadConfirmationContentChange">內容：{0} → {1}</system:String>
+    <system:String x:Key="DownloadConfirmationDuplicates">{0} 部已下載過；重新下載會另存副本。</system:String>
+    <system:String x:Key="DownloadConfirmationUnavailable">{0} 部無法下載；跳過後繼續其餘項目。</system:String>
+    <system:String x:Key="DownloadConfirmationCount">等待確認的下載：{0} 批</system:String>
+    <system:String x:Key="DownloadConfirmationAcceptSelected">接受所選（{0} 批）</system:String>
+    <system:String x:Key="DownloadConfirmationSelectPlan">選擇此批次目前列出的影音方案</system:String>
+    <system:String x:Key="DownloadConfirmationSelectCurrent">全選目前</system:String>
+    <system:String x:Key="DownloadConfirmationSelectionHint">只選擇目前列出的方案；稍後到達的項目仍需重新選擇。</system:String>
+    <system:String x:Key="DownloadConfirmationClose">收起</system:String>
+    <system:String x:Key="DownloadConfirmationEmpty">目前沒有待確認的下載</system:String>
 </ResourceDictionary>

@@ -1,0 +1,150 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="ConfirmationButtonFill">#D6D7D1</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonHover">#C7CAC2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonPressed">#B9BFB5</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="ConfirmationButtonFill">#3B403B</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonHover">#4A514A</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonPressed">#566056</SolidColorBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <ControlTheme x:Key="ConfirmationActionButton" TargetType="Button">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="MinHeight" Value="40" />
+                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
+                <Setter Property="Background" Value="{DynamicResource ConfirmationButtonFill}" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="2" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <Border Name="ActionSurface" Background="{TemplateBinding Background}"
+                                    CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <Path Name="ActionGlyph" Width="16" Height="16" VerticalAlignment="Center"
+                                          Stroke="{TemplateBinding Foreground}" StrokeThickness="2" Stretch="Uniform" />
+                                    <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </Border>
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^ /template/ Border#ActionSurface">
+                    <Setter Property="BoxShadow" Value="0 2 3 0 #22000000" />
+                </Style>
+                <Style Selector="^ /template/ Path#ActionGlyph">
+                    <Setter Property="Data" Value="M 8,1 L 8,10 M 4,6 L 8,10 L 12,6 M 2,12 L 2,15 L 14,15 L 14,12" />
+                </Style>
+                <Style Selector="^:pointerover">
+                    <Setter Property="Background" Value="{DynamicResource ConfirmationButtonHover}" />
+                </Style>
+                <Style Selector="^:pressed">
+                    <Setter Property="Background" Value="{DynamicResource ConfirmationButtonPressed}" />
+                </Style>
+                <Style Selector="^:pressed /template/ Border#ActionSurface">
+                    <Setter Property="BoxShadow" Value="none" />
+                    <Setter Property="RenderTransform"><TranslateTransform Y="1" /></Setter>
+                </Style>
+                <Style Selector="^:focus-visible">
+                    <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
+                </Style>
+                <Style Selector="^.accept-plans /template/ Path#ActionGlyph">
+                    <Setter Property="Data" Value="M 2,8 L 6,12 L 14,3" />
+                </Style>
+                <Style Selector="^:disabled">
+                    <Setter Property="Cursor" Value="Arrow" />
+                    <Setter Property="Opacity" Value="0.45" />
+                </Style>
+                <Style Selector="^:disabled /template/ Border#ActionSurface">
+                    <Setter Property="BoxShadow" Value="none" />
+                </Style>
+            </ControlTheme>
+            <ControlTheme x:Key="ConfirmationTextButton" TargetType="Button" BasedOn="{StaticResource DownloadActionButton}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" />
+                <Setter Property="Padding" Value="8,6" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="FontSize" Value="13" />
+                <Style Selector="^:pointerover">
+                    <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
+                </Style>
+                <Style Selector="^:focus-visible">
+                    <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
+                </Style>
+            </ControlTheme>
+            <ControlTheme x:Key="ConfirmationDisclosureToggle" TargetType="ToggleButton">
+                <Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Padding" Value="0,6" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Name="Chevron" Data="M 1,1 L 5,5 L 1,9" Width="6" Height="10"
+                                          VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+                                <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^:checked /template/ PathIcon#Chevron">
+                    <Setter Property="RenderTransform"><RotateTransform Angle="90" /></Setter>
+                </Style>
+                <Style Selector="^:pointerover, ^:focus-visible">
+                    <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
+                    <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
+                </Style>
+            </ControlTheme>
+            <ControlTheme x:Key="ConfirmationDetails" TargetType="Expander">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <StackPanel>
+                            <ToggleButton Theme="{StaticResource ConfirmationDisclosureToggle}" HorizontalAlignment="Left"
+                                          Content="{TemplateBinding Header}"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              IsVisible="{TemplateBinding IsExpanded}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </ControlTemplate>
+                </Setter>
+            </ControlTheme>
+        </ResourceDictionary>
+    </Styles.Resources>
+    <Style Selector=".download-confirmation-content Button.confirmation-primary">
+        <Setter Property="Theme" Value="{DynamicResource ConfirmationActionButton}" />
+    </Style>
+    <Style Selector=".download-confirmation-content Button.confirmation-skip TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector=".batch-selecting Grid.confirmation-item-actions">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=".download-confirmation-content TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector=".download-confirmation-content TextBlock.detail">
+        <Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+</Styles>

@@ -6,7 +6,7 @@ using DownKyi.Platform;
 
 namespace DownKyi.Services.Media;
 
-internal sealed class ContentDownloadBatchDialogScope : IBackgroundDialogDeferral
+internal sealed class ContentDownloadBatchDialogScope(IInlineDialogContentFactory? contentFactory = null) : IBackgroundDialogDeferral
 {
     private readonly AsyncLocal<ContentDownloadBatch?> _current = new();
 
@@ -14,7 +14,7 @@ internal sealed class ContentDownloadBatchDialogScope : IBackgroundDialogDeferra
 
     public Task<AppDialogResult> ShowAsync(AppDialogRequest request,
         Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken) =>
-        Current?.WaitForUserAsync(request, showDialog, cancellationToken) ?? showDialog(cancellationToken);
+        Current?.WaitForUserAsync(request, showDialog, cancellationToken, contentFactory) ?? showDialog(cancellationToken);
 
     public IDisposable Enter(ContentDownloadBatch batch)
     {

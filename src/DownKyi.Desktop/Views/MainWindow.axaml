@@ -12,6 +12,40 @@
         Title="{DynamicResource AppName}"
         Icon="/Resources/favicon.ico">
 
+    <Window.Resources>
+        <ControlTheme x:Key="ConfirmationToggleTheme" TargetType="ToggleButton">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </Window.Resources>
+
+    <Window.Styles>
+        <Style Selector="ToggleButton.confirmation-toggle">
+            <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
+            <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SpaceRule}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="14,8" />
+        </Style>
+        <Style Selector="ToggleButton.confirmation-toggle:checked">
+            <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
+        </Style>
+        <Style Selector="ToggleButton.confirmation-toggle:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
+        </Style>
+        <Style Selector="ToggleButton.confirmation-toggle:focus-visible">
+            <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
+        </Style>
+    </Window.Styles>
+
     <Interaction.Behaviors>
         <EventTriggerBehavior EventName="Closing">
             <InvokeCommandAction Command="{Binding ClosingCommand}" />
@@ -21,18 +55,40 @@
                                  PassEventArgsToCommand="True" />
         </EventTriggerBehavior>
     </Interaction.Behaviors>
-    <Grid RowDefinitions="*">
+    <Grid RowDefinitions="Auto,*">
+        <Grid Name="ConfirmationToolbar" ColumnDefinitions="*,Auto" Margin="24,8,24,0"
+              IsVisible="{Binding HasDownloadConfirmations, FallbackValue=False}">
+            <ToggleButton Name="PendingConfirmationsButton" Grid.Column="1" Classes="confirmation-toggle"
+                          Theme="{StaticResource ConfirmationToggleTheme}"
+                          MinHeight="40" IsChecked="{Binding DownloadConfirmations.IsConfirmationPanelOpen, Mode=TwoWay}"
+                          Click="OnConfirmationToggleClick"
+                          AutomationProperties.Name="{Binding DownloadConfirmations.ConfirmationSummary}"
+                          AutomationProperties.LiveSetting="Polite"
+                          ToolTip.Tip="{DynamicResource DownloadConfirmationTitle}">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{DynamicResource DownloadConfirmationTitle}" FontWeight="SemiBold" />
+                    <Border Background="{DynamicResource SpaceAccent}" Padding="7,1"
+                            IsVisible="{Binding DownloadConfirmations.HasPendingConfirmations, FallbackValue=False}">
+                        <TextBlock Text="{Binding DownloadConfirmations.PendingBatches.Count, FallbackValue=0}"
+                                   Foreground="{DynamicResource SpaceCarbon}" FontWeight="Bold" />
+                    </Border>
+                </StackPanel>
+            </ToggleButton>
+        </Grid>
         <views:ViewIndex
             x:Name="StartupSurface"
+            Grid.Row="1"
             DataContext="{ReflectionBinding ElementName=Root, Path=StartupIndex}" />
 
         <ContentControl
             x:Name="MainContentHost"
+            Grid.Row="1"
             Content="{Binding MainContent}"
             IsVisible="False" />
 
         <Border
             x:Name="StartupReadinessIndicator"
+            Grid.Row="1"
             Width="40"
             Height="4"
             Margin="0,0,0,20"
@@ -43,6 +99,7 @@
 
         <Border
             Name="NotificationToast"
+            Grid.Row="1"
             MaxWidth="680"
             MinHeight="40"
             Margin="24,0,24,20"
@@ -63,5 +120,9 @@
                 TextWrapping="Wrap"
                 TextAlignment="Center" />
         </Border>
+        <views:PendingDownloadConfirmationsView Name="PendingConfirmationPanel" Grid.Row="1" Width="560" Margin="16"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                DataContext="{Binding DownloadConfirmations}"
+                CloseRequested="OnConfirmationCloseClick" />
     </Grid>
 </Window>

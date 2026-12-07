@@ -11,6 +11,7 @@ namespace DownKyi.ViewModels.Dialogs;
 internal sealed class DownloadDuplicateBatchDialogViewModel : BaseDialogViewModel
 {
     private string _message = string.Empty;
+    private string _summary = string.Empty;
     private string _activeDuplicateMessage = string.Empty;
     private string _affectedItemsHeader = string.Empty;
     private string _redownloadText = string.Empty;
@@ -29,6 +30,12 @@ internal sealed class DownloadDuplicateBatchDialogViewModel : BaseDialogViewMode
     {
         get => _message;
         private set => SetProperty(ref _message, value);
+    }
+
+    public string Summary
+    {
+        get => _summary;
+        private set => SetProperty(ref _summary, value);
     }
 
     public string ActiveDuplicateMessage
@@ -81,6 +88,7 @@ internal sealed class DownloadDuplicateBatchDialogViewModel : BaseDialogViewMode
         var count = prompt.CompletedItemNames.Count.ToString(CultureInfo.CurrentCulture);
         CompletedItemNames = prompt.CompletedItemNames;
         Message = Format("DownloadDuplicateBatchMessage", count);
+        Summary = Format("DownloadConfirmationDuplicates", count);
         AffectedItemsHeader = Format("DownloadDuplicateBatchAffectedItems", count);
         RedownloadText = Format("RedownloadDuplicateBatch", count);
         SkipText = Format("SkipDuplicateBatch", count);
