@@ -11,8 +11,12 @@ using DownKyi.Services.Video;
 
 namespace DownKyi.Tests;
 
-public sealed class VideoDetailDownloadCoordinatorTests
+public sealed class VideoDetailDownloadCoordinatorTests : IDisposable
 {
+    private readonly TestSettingsStore _settings = new();
+
+    public void Dispose() => _settings.Dispose();
+
     [Fact]
     public async Task PreCanceledAddDoesNotCreateDownloadService()
     {
@@ -197,12 +201,12 @@ public sealed class VideoDetailDownloadCoordinatorTests
         }
     }
 
-    private static VideoDetailDownloadCoordinator CreateCoordinator(
+    private VideoDetailDownloadCoordinator CreateCoordinator(
         IAddToDownloadServiceFactory factory,
         IDownloadBatchSubmitter? submitter = null)
     {
         var resolver = new DownloadContentConflictResolver(new UnexpectedDialogService());
-        return new VideoDetailDownloadCoordinator(factory, new DownloadActionPlanner(resolver),
+        return new VideoDetailDownloadCoordinator(factory, new DownloadActionPlanner(resolver, _settings.Store),
             submitter ?? new ImmediateBatchSubmitter());
     }
 

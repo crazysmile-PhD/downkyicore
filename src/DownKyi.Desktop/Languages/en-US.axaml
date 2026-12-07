@@ -298,6 +298,7 @@
     <system:String x:Key="FirstVideoCodecs">Preferred video codec:</system:String>
     <system:String x:Key="FirstVideoQuality">Preferred video quality:</system:String>
     <system:String x:Key="FirstAudioQuality">Preferred audio quality:</system:String>
+    <system:String x:Key="AutoAcceptLowerQuality">Automatically use the highest available video or audio quality when it is lower than the preferred quality</system:String>
     <system:String x:Key="IsTranscodingFlvToMp4">Convert downloaded FLV videos to MP4</system:String>
     <system:String x:Key="EmbedCover">Embed cover in video</system:String>
     <system:String x:Key="EmbedCoverTip">Embed the cover in MP4 when both Video and Cover image are selected for download. Turning this off still saves the cover image separately.</system:String>

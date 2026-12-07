@@ -13,6 +13,53 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoSettingsPersistenceTests
 {
     [AvaloniaFact]
+    public async Task AutomaticQualityFallbackSwitchDefaultsOffAndPersists()
+    {
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        DesktopTestResources.EnsureProductThemeResources();
+        var settingsPath = Path.Combine(
+            Path.GetTempPath(),
+            $"downkyi-quality-fallback-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var store = new SettingsStore(settingsPath);
+            using var navigation = new AvaloniaNavigationService(
+                _ => throw new InvalidOperationException("Navigation is not expected."),
+                action => action());
+            var interactions = new DesktopInteractionContext(
+                new RecordingNotificationService(), navigation, new DialogStub());
+            using var viewModel = new VideoViewModel(
+                interactions, new SelectedFolderFilePicker("D:/DownKyi"), store,
+                NullLogger<VideoViewModel>.Instance);
+            var navigationContext = new AppNavigationContext(
+                AppNavigationRegion.Settings, AppRoute.SettingsVideo, AppRoute.Settings,
+                null, new AppNavigationParameters());
+            viewModel.OnNavigatedTo(navigationContext);
+            var view = new ViewVideo { DataContext = viewModel };
+            var fallback = Assert.IsType<CheckBox>(view.FindControl<CheckBox>("NameAutoAcceptLowerQuality"));
+            Assert.False(fallback.IsChecked);
+            Assert.False(store.Current.Video.AutoAcceptLowerQuality);
+            Assert.Same(viewModel.AutoAcceptLowerQualityCommand, fallback.Command);
+
+            fallback.IsChecked = true;
+            fallback.Command!.Execute(null);
+            Assert.True(store.Current.Video.AutoAcceptLowerQuality);
+            await store.FlushAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+            using var reopened = new SettingsStore(settingsPath);
+            using var restoredViewModel = new VideoViewModel(
+                interactions, new SelectedFolderFilePicker("D:/DownKyi"), reopened,
+                NullLogger<VideoViewModel>.Instance);
+            restoredViewModel.OnNavigatedTo(navigationContext);
+            Assert.True(restoredViewModel.AutoAcceptLowerQuality);
+        }
+        finally
+        {
+            File.Delete(settingsPath);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task EmbeddedCoverSwitchPersistsWithoutChangingCoverDownloadSelection()
     {
         DesktopTestResources.EnsureDownloadProjectionResources();

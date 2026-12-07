@@ -15,8 +15,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
 
-public sealed class ContentDownloadCoordinatorTests
+public sealed class ContentDownloadCoordinatorTests : IDisposable
 {
+    private readonly TestSettingsStore _settings = new();
+
+    public void Dispose() => _settings.Dispose();
+
     [Fact]
     public async Task CollectionContextReachesFinalizedDownloads()
     {
@@ -239,9 +243,15 @@ public sealed class ContentDownloadCoordinatorTests
         Assert.Equal(0, session.AddCount);
     }
 
-    [Fact]
-    public async Task MultiplePreparationFailuresAreCollectedBeforeOneSkipDecision()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultiplePreparationFailuresAreCollectedBeforeOneSkipDecision(bool autoAcceptLowerQuality)
     {
+        _settings.Store.Update(settings => settings with
+        {
+            Video = settings.Video with { AutoAcceptLowerQuality = autoAcceptLowerQuality }
+        });
         const string accountSource = "BV1Q541167Qg";
         const string restrictedSource = "BV1xx411c7mD";
         const string unavailableSource = "BV1G1421D7mL";
@@ -632,7 +642,7 @@ public sealed class ContentDownloadCoordinatorTests
         }
     }
 
-    private static ContentDownloadCoordinator CreateCoordinator(
+    private ContentDownloadCoordinator CreateCoordinator(
         IAddToDownloadServiceFactory factory,
         IContentInfoServiceFactory infoServiceFactory,
         IAppDialogService? dialogService = null)
@@ -641,7 +651,7 @@ public sealed class ContentDownloadCoordinatorTests
         return new ContentDownloadCoordinator(
             factory,
             infoServiceFactory,
-            new DownloadActionPlanner(resolver),
+            new DownloadActionPlanner(resolver, _settings.Store),
             dialogService ?? new UnexpectedDialogService(),
             NullLogger<ContentDownloadCoordinator>.Instance);
     }

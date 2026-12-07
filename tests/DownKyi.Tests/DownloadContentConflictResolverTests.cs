@@ -7,8 +7,12 @@ using DownKyi.Services.Download;
 
 namespace DownKyi.Tests;
 
-public sealed class DownloadContentConflictResolverTests
+public sealed class DownloadContentConflictResolverTests : IDisposable
 {
+    private readonly TestSettingsStore _settings = new();
+
+    public void Dispose() => _settings.Dispose();
+
     [Fact]
     public async Task PlannerCoversEveryContentCombinationWithoutAPlaybackGate()
     {
@@ -343,7 +347,7 @@ public sealed class DownloadContentConflictResolverTests
             new DownloadContentConflictDecision(
                 DownloadContentConflictAction.UseAvailableContent,
                 ApplyToAll: true));
-        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs), _settings.Store);
         var choices = new DownloadContentConflictChoices();
 
         var first = await planner.PlanAsync(
@@ -423,7 +427,7 @@ public sealed class DownloadContentConflictResolverTests
             new DownloadContentConflictDecision(
                 DownloadContentConflictAction.UseAvailableContent,
                 ApplyToAll: true));
-        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs), _settings.Store);
         var requested = DownloadContentSelection.None with { Video = true };
         var first = CreatePreparedDownload(CreateLowerVideoQualityPage(64, "720P 高清"));
         Assert.Single(Assert.Single(first.Sections).Pages).Video.Title = "第一批";
@@ -455,7 +459,7 @@ public sealed class DownloadContentConflictResolverTests
             new DownloadContentConflictDecision(
                 DownloadContentConflictAction.SkipPage,
                 ApplyToAll: true));
-        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs), _settings.Store);
         var requested = DownloadContentSelection.None with { Video = true };
         var prepared = CreatePreparedDownload(
             CreateLowerVideoQualityPage(64, "720P 高清"),
@@ -548,6 +552,57 @@ public sealed class DownloadContentConflictResolverTests
     }
 
     [Fact]
+    public async Task AutomaticFallbackUsesEachAvailableVideoAndAudioQualityWithoutAQualityPrompt()
+    {
+        _settings.Store.Update(settings => settings with
+        {
+            Video = settings.Video with { AutoAcceptLowerQuality = true }
+        });
+        var dialogs = new RecordingDialogService();
+        var bothLower = CreateLowerAudioQualityPage();
+        bothLower.SetAutomaticVideoQuality(
+            bothLower.VideoQuality!,
+            new PlaybackQualityMatch(120, 80, PlaybackQualityMatchKind.Lower));
+        var prepared = CreatePreparedDownload(
+            CreateLowerVideoQualityPage(64, "720P 高清", includeAudio: true),
+            CreateLowerAudioQualityPage(),
+            bothLower);
+        var requested = DownloadContentSelection.None with { Audio = true, Video = true };
+
+        var finalized = await ResolveAsync(dialogs, requested, prepared);
+
+        var pages = Assert.Single(finalized.Sections).Pages;
+        Assert.Equal([64, 80, 80], pages.Select(page => page.VideoQuality!.Quality).ToArray());
+        Assert.Equal(["高质量", "中质量", "中质量"], pages.Select(page => page.AudioQualityFormat).ToArray());
+        Assert.All(pages, page => Assert.Equal(requested, page.FinalizedContent));
+        Assert.Empty(dialogs.Requests);
+    }
+
+    [Fact]
+    public async Task AutomaticFallbackStillPromptsWhenRequiredAudioIsMissing()
+    {
+        _settings.Store.Update(settings => settings with
+        {
+            Video = settings.Video with { AutoAcceptLowerQuality = true }
+        });
+        var dialogs = new RecordingDialogService(
+            new DownloadContentConflictDecision(DownloadContentConflictAction.SkipPage, ApplyToAll: false));
+        var requested = DownloadContentSelection.None with { Audio = true, Video = true };
+
+        var finalized = await ResolveAsync(
+            dialogs,
+            requested,
+            CreatePreparedDownload(CreateLowerVideoQualityPage(64, "720P 高清")));
+
+        Assert.Empty(Assert.Single(finalized.Sections).Pages);
+        var prompt = Assert.IsType<DownloadContentConflictPrompt>(
+            Assert.Single(dialogs.Requests).Parameters![DownloadContentConflictDialogContract.PromptParameter]);
+        Assert.False(prompt.Conflict.AvailableContent.Audio);
+        Assert.NotNull(prompt.Conflict.QualitySubstitutions.Video);
+        Assert.False(prompt.Conflict.IsQualitySubstitutionOnly);
+    }
+
+    [Fact]
     public async Task UnrequestedLowerVideoQualityDoesNotAddOrPromptForVideo()
     {
         var dialogs = new RecordingDialogService();
@@ -577,7 +632,7 @@ public sealed class DownloadContentConflictResolverTests
             new DownloadContentConflictDecision(
                 DownloadContentConflictAction.SkipPage,
                 ApplyToAll: false));
-        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs));
+        var planner = new DownloadActionPlanner(new DownloadContentConflictResolver(dialogs), _settings.Store);
         var choices = new DownloadContentConflictChoices();
 
         await planner.PlanAsync(
@@ -633,11 +688,11 @@ public sealed class DownloadContentConflictResolverTests
         Assert.Empty(dialogs.Requests);
     }
 
-    private static Task<FinalizedDownload> ResolveAsync(
+    private Task<FinalizedDownload> ResolveAsync(
         RecordingDialogService dialogs,
         DownloadContentSelection requested,
         PreparedDownload prepared) => new DownloadActionPlanner(
-            new DownloadContentConflictResolver(dialogs)).PlanAsync(
+            new DownloadContentConflictResolver(dialogs), _settings.Store).PlanAsync(
             requested,
             prepared,
             isAll: false,

@@ -73,6 +73,7 @@ public sealed record VideoApplicationSettings(
     OrderFormat OrderFormat)
 {
     public bool EmbedCover { get; init; } = true;
+    public bool AutoAcceptLowerQuality { get; init; }
 }
 
 public sealed record VideoContentApplicationSettings(
