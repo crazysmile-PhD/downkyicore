@@ -90,10 +90,8 @@ public sealed class DownloadContentConflictDialogPresentationTests
                 Assert.Equal(
                     ["第一批 · 第一集", "第二批 · 第一集", "第三批 · 第一集"],
                     viewModel.QualitySubstitutionItems.Select(item => item.PageName).ToArray());
-                var groups = Assert.IsType<ItemsControl>(
-                    view.FindControl<ItemsControl>("QualitySubstitutionGroupsList"));
-                var affectedItems = Assert.IsType<ItemsControl>(
-                    view.FindControl<ItemsControl>("AffectedQualityItemsList"));
+                var groups = Find<ItemsControl>(view, "QualitySubstitutionGroupsList");
+                var affectedItems = Find<ItemsControl>(view, "AffectedQualityItemsList");
                 Assert.Same(viewModel.QualitySubstitutionGroups, groups.ItemsSource);
                 Assert.Same(viewModel.QualitySubstitutionItems, affectedItems.ItemsSource);
                 Assert.NotNull(affectedItems.ItemTemplate);
@@ -123,29 +121,31 @@ public sealed class DownloadContentConflictDialogPresentationTests
                 DataContext = viewModel
             };
 
-            var groupsScroll = Assert.IsType<ScrollViewer>(
-                view.FindControl<ScrollViewer>("QualitySubstitutionGroupsScrollViewer"));
-            var groups = Assert.IsType<ItemsControl>(
-                view.FindControl<ItemsControl>("QualitySubstitutionGroupsList"));
-            var useAvailable = Assert.IsType<Button>(
-                view.FindControl<Button>("UseAvailableContentButton"));
-            var skip = Assert.IsType<Button>(
-                view.FindControl<Button>("SkipDownloadPageButton"));
+            var window = new DialogWindow { Width = 680, Height = 520, Content = view };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var groupsScroll = Find<ScrollViewer>(view, "QualitySubstitutionGroupsScrollViewer");
+                var groups = Find<ItemsControl>(view, "QualitySubstitutionGroupsList");
+                var useAvailable = Find<Button>(view, "UseAvailableContentButton");
+                var skip = Find<Button>(view, "SkipDownloadPageButton");
 
-            Assert.Equal(24, viewModel.QualitySubstitutionGroups.Count);
-            Assert.Same(viewModel.QualitySubstitutionGroups, groups.ItemsSource);
-            Assert.Equal(160, groupsScroll.MaxHeight);
-            Assert.Equal(
-                ScrollBarVisibility.Disabled,
-                groupsScroll.HorizontalScrollBarVisibility);
-            Assert.Equal(
-                ScrollBarVisibility.Auto,
-                groupsScroll.VerticalScrollBarVisibility);
-            Assert.Contains(groupsScroll, groups.GetLogicalAncestors());
-            Assert.DoesNotContain(groupsScroll, useAvailable.GetLogicalAncestors());
-            Assert.DoesNotContain(groupsScroll, skip.GetLogicalAncestors());
+                Assert.Equal(24, viewModel.QualitySubstitutionGroups.Count);
+                Assert.Same(viewModel.QualitySubstitutionGroups, groups.ItemsSource);
+                Assert.Equal(160, groupsScroll.MaxHeight);
+                Assert.Equal(ScrollBarVisibility.Disabled, groupsScroll.HorizontalScrollBarVisibility);
+                Assert.Equal(ScrollBarVisibility.Auto, groupsScroll.VerticalScrollBarVisibility);
+                Assert.Contains(groupsScroll, groups.GetLogicalAncestors());
+                Assert.DoesNotContain(groupsScroll, useAvailable.GetLogicalAncestors());
+                Assert.DoesNotContain(groupsScroll, skip.GetLogicalAncestors());
+            }
+            finally { window.Close(); }
         });
     }
+
+    private static T Find<T>(Control view, string name) where T : Control =>
+        Assert.Single(view.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
     private static DownloadContentConflictPrompt CreateQualityBatchPrompt()
     {

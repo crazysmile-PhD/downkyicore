@@ -1,0 +1,90 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vmd="using:DownKyi.ViewModels.Dialogs">
+    <DataTemplate x:Key="DownloadQualitySummary" x:DataType="vmd:DownloadContentConflictDialogViewModel">
+        <StackPanel Spacing="6">
+            <ItemsControl Name="QualitySubstitutionGroupsList" ItemsSource="{Binding QualitySubstitutionGroups}"
+                          IsVisible="{Binding IsQualitySubstitutionBatch}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding QualitySubstitution}" IsVisible="{Binding HasSingleQualitySubstitution}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ContentChange}" TextWrapping="Wrap"
+                       IsVisible="{Binding ContentChange, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadQualityItem" x:DataType="vmd:DownloadQualitySubstitutionItemViewModel">
+        <Border Classes="confirmation-detail-item">
+            <StackPanel Margin="0,0,0,8" Spacing="2">
+                <TextBlock Text="{Binding PageName}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Description}" Classes="detail" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadQualityDetails" x:DataType="vmd:DownloadContentConflictDialogViewModel">
+        <ItemsControl Name="AffectedQualityItemsList" ItemsSource="{Binding QualitySubstitutionItems}"
+                      ItemTemplate="{StaticResource DownloadQualityItem}" />
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadDuplicateItem">
+        <Border Classes="confirmation-detail-item">
+            <TextBlock Text="{Binding}" Margin="0,0,0,6" TextWrapping="Wrap" />
+        </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadDuplicateDetails" x:DataType="vmd:DownloadDuplicateBatchDialogViewModel">
+        <ItemsControl Name="CompletedDuplicateItemsList" ItemsSource="{Binding CompletedItemNames}"
+                      ItemTemplate="{StaticResource DownloadDuplicateItem}" />
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadUnavailableItem" x:DataType="vmd:DownloadUnavailableItemViewModel">
+        <Border Classes="confirmation-detail-item">
+            <StackPanel Margin="0,0,0,10" Spacing="2">
+                <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Reason}" Classes="detail" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Source}" Classes="detail" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TechnicalDetail}" Classes="detail" TextWrapping="Wrap"
+                           IsVisible="{Binding TechnicalDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadContentConflictOptions" x:DataType="vmd:DownloadContentConflictDialogViewModel">
+        <StackPanel Spacing="8">
+            <CheckBox Content="{Binding ApplyToAllText}"
+                      IsChecked="{Binding ApplyToAll, Mode=TwoWay}" />
+            <TextBlock Text="{DynamicResource ApplyToAllQualitySubstitutionExplanation}" Classes="detail"
+                       IsVisible="{Binding HasSingleQualitySubstitution}" TextWrapping="Wrap" />
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadContentConflictActions" x:DataType="vmd:DownloadContentConflictDialogViewModel">
+        <Grid Classes="confirmation-actions confirmation-item-actions" ColumnDefinitions="*,Auto">
+            <Button Name="UseAvailableContentButton" Command="{Binding UseAvailableContentCommand}"
+                    Classes="confirmation-primary">
+                <TextBlock Text="{Binding UseAvailableContent}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+            <Button Name="SkipDownloadPageButton" Grid.Column="1" Command="{Binding SkipPageCommand}" Classes="confirmation-skip" MaxWidth="150">
+                <TextBlock Text="{Binding SkipPageText}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+        </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadDuplicateActions" x:DataType="vmd:DownloadDuplicateBatchDialogViewModel">
+        <Grid Classes="confirmation-actions" ColumnDefinitions="*,Auto">
+            <Button Name="RedownloadDuplicateBatchButton" Command="{Binding RedownloadCommand}"
+                    Classes="confirmation-primary">
+                <TextBlock Text="{Binding RedownloadText}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+            <Button Name="SkipDuplicateBatchButton" Grid.Column="1" Command="{Binding SkipCommand}" Classes="confirmation-skip" MaxWidth="150">
+                <TextBlock Text="{Binding SkipText}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+        </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="DownloadUnavailableActions" x:DataType="vmd:DownloadUnavailableBatchDialogViewModel">
+        <Grid Classes="confirmation-actions" ColumnDefinitions="*,Auto">
+            <Button Name="SkipUnavailableBatchButton" Command="{Binding SkipCommand}"
+                    Classes="confirmation-primary">
+                <TextBlock Text="{Binding SkipText}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+            <Button Name="CancelUnavailableBatchButton" Grid.Column="1" Command="{Binding CancelCommand}" Classes="confirmation-skip" MaxWidth="150">
+                <TextBlock Text="{Binding CancelText}" TextAlignment="Center" TextWrapping="Wrap" />
+            </Button>
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>

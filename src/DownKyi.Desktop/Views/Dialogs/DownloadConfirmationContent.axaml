@@ -10,44 +10,24 @@
     <UserControl.DataTemplates>
         <DataTemplate DataType="vmd:DownloadContentConflictDialogViewModel" x:DataType="vmd:DownloadContentConflictDialogViewModel">
             <StackPanel Spacing="6">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding IsQualitySubstitutionBatch}">
-                    <ItemsControl ItemsSource="{Binding QualitySubstitutionGroups}" VerticalAlignment="Center">
-                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadQualitySummary}"
+                                    HorizontalContentAlignment="Stretch" VerticalAlignment="Center" />
                     <ToggleButton Name="QualityDetailsToggle" Grid.Column="1" Theme="{StaticResource ConfirmationDisclosureToggle}"
                                   Content="{DynamicResource DownloadConfirmationDetails}" IsVisible="{Binding HasMultipleQualityItems}"
                                   AutomationProperties.Name="{Binding AffectedItemsHeader}" MinHeight="24" Padding="0,2" />
                 </Grid>
-                <TextBlock Text="{Binding QualitySubstitution}" IsVisible="{Binding HasSingleQualitySubstitution}" />
-                <TextBlock Text="{Binding ContentChange}"
-                           IsVisible="{Binding ContentChange, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <Grid Classes="confirmation-item-actions" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Button Name="UseAvailableContentButton" Command="{Binding UseAvailableContentCommand}"
-                            Classes="confirmation-primary" HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding UseAvailableContent}" TextAlignment="Center" />
-                    </Button>
-                    <Button Name="SkipDownloadPageButton" Grid.Column="1" Command="{Binding SkipPageCommand}"
-                            Classes="confirmation-skip" Theme="{StaticResource ConfirmationTextButton}" MaxWidth="150">
-                        <TextBlock Text="{Binding SkipPageText}" TextAlignment="Center" />
-                    </Button>
-                </Grid>
-                    <ItemsControl ItemsSource="{Binding QualitySubstitutionItems}"
-                                  IsVisible="{Binding IsChecked, ElementName=QualityDetailsToggle, FallbackValue=False}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vmd:DownloadQualitySubstitutionItemViewModel">
-                                <StackPanel Margin="0,0,0,8" Spacing="2">
-                                    <TextBlock Text="{Binding PageName}" />
-                                    <TextBlock Text="{Binding Description}" Classes="detail" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadContentConflictActions}"
+                                HorizontalContentAlignment="Stretch" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadQualityDetails}"
+                                HorizontalContentAlignment="Stretch"
+                                IsVisible="{Binding IsChecked, ElementName=QualityDetailsToggle, FallbackValue=False}" />
                 <Expander Name="ContentConflictOptions" Theme="{StaticResource ConfirmationDetails}"
                           Header="{DynamicResource DownloadConfirmationMoreOptions}" IsVisible="{Binding ShowApplyToAll}">
                     <StackPanel Spacing="8">
                         <TextBlock Text="{Binding Message}" Classes="detail" />
-                        <CheckBox Content="{Binding ApplyToAllText}" Theme="{StaticResource PersonalCheckBox}"
-                                  IsChecked="{Binding ApplyToAll, Mode=TwoWay}" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadContentConflictOptions}"
+                                        HorizontalContentAlignment="Stretch" />
                     </StackPanel>
                 </Expander>
             </StackPanel>
@@ -55,23 +35,14 @@
         <DataTemplate DataType="vmd:DownloadDuplicateBatchDialogViewModel" x:DataType="vmd:DownloadDuplicateBatchDialogViewModel">
             <StackPanel Spacing="6">
                 <TextBlock Text="{Binding Summary}" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Button Name="RedownloadDuplicateBatchButton" Command="{Binding RedownloadCommand}"
-                            Classes="confirmation-primary" HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding RedownloadText}" TextAlignment="Center" />
-                    </Button>
-                    <Button Name="SkipDuplicateBatchButton" Grid.Column="1" Command="{Binding SkipCommand}"
-                            Classes="confirmation-skip" Theme="{StaticResource ConfirmationTextButton}" MaxWidth="150">
-                        <TextBlock Text="{Binding SkipText}" TextAlignment="Center" />
-                    </Button>
-                </Grid>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadDuplicateActions}"
+                                HorizontalContentAlignment="Stretch" />
                 <Expander Theme="{StaticResource ConfirmationDetails}" Header="{Binding AffectedItemsHeader}">
                     <StackPanel Spacing="8">
                         <TextBlock Text="{Binding Message}" Classes="detail" />
                         <TextBlock Text="{Binding ActiveDuplicateMessage}" IsVisible="{Binding HasActiveDuplicates}" Classes="detail" />
-                        <ItemsControl ItemsSource="{Binding CompletedItemNames}">
-                            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Margin="0,0,0,6" /></DataTemplate></ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadDuplicateDetails}"
+                                        HorizontalContentAlignment="Stretch" />
                     </StackPanel>
                 </Expander>
             </StackPanel>
@@ -79,32 +50,12 @@
         <DataTemplate DataType="vmd:DownloadUnavailableBatchDialogViewModel" x:DataType="vmd:DownloadUnavailableBatchDialogViewModel">
             <StackPanel Spacing="6">
                 <TextBlock Text="{Binding Summary}" />
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Button Name="SkipUnavailableBatchButton" Command="{Binding SkipCommand}"
-                            Classes="confirmation-primary" HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding SkipText}" TextAlignment="Center" />
-                    </Button>
-                    <Button Name="CancelUnavailableBatchButton" Grid.Column="1" Command="{Binding CancelCommand}"
-                            Classes="confirmation-skip" Theme="{StaticResource ConfirmationTextButton}" MaxWidth="150">
-                        <TextBlock Text="{Binding CancelText}" TextAlignment="Center" />
-                    </Button>
-                </Grid>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadUnavailableActions}"
+                                HorizontalContentAlignment="Stretch" />
                 <Expander Theme="{StaticResource ConfirmationDetails}" Header="{Binding AffectedItemsHeader}">
                     <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding Message}" Classes="detail" />
-                    <ItemsControl ItemsSource="{Binding Items}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vmd:DownloadUnavailableItemViewModel">
-                                <StackPanel Margin="0,0,0,10" Spacing="2">
-                                    <TextBlock Text="{Binding DisplayName}" />
-                                    <TextBlock Text="{Binding Reason}" Classes="detail" />
-                                    <TextBlock Text="{Binding Source}" Classes="detail" />
-                                    <TextBlock Text="{Binding TechnicalDetail}"
-                                               IsVisible="{Binding TechnicalDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Classes="detail" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        <TextBlock Text="{Binding Message}" Classes="detail" />
+                        <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource DownloadUnavailableItem}" />
                     </StackPanel>
                 </Expander>
             </StackPanel>

@@ -317,6 +317,91 @@ public sealed class PendingDownloadConfirmationTests
         });
     }
 
+    [AvaloniaFact]
+    public Task ModalAndInlineHostsShowTheSameDetailsAndDecisionResults()
+    {
+        return WithProductThemeAsync(async () =>
+        {
+            var provider = new ServiceCollection()
+                .AddTransient<DownloadConfirmationContent>()
+                .AddTransient<DownloadContentConflictDialog>()
+                .AddTransient<DownloadDuplicateBatchDialog>()
+                .AddTransient<DownloadUnavailableBatchDialog>()
+                .BuildServiceProvider();
+            await using var providerScope = provider.ConfigureAwait(true);
+            var factory = new DialogContentFactory(provider);
+            (AppDialogRequest Request, string Primary, string Secondary, string Parameter, object Accept, object Skip)[] cases =
+            [
+                (Request(3), "UseAvailableContentButton", "SkipDownloadPageButton", DownloadContentConflictDialogContract.DecisionParameter,
+                    new DownloadContentConflictDecision(DownloadContentConflictAction.UseAvailableContent, true),
+                    new DownloadContentConflictDecision(DownloadContentConflictAction.SkipPage, true)),
+                (MissingAudioRequest(), "UseAvailableContentButton", "SkipDownloadPageButton", DownloadContentConflictDialogContract.DecisionParameter,
+                    new DownloadContentConflictDecision(DownloadContentConflictAction.UseAvailableContent, false),
+                    new DownloadContentConflictDecision(DownloadContentConflictAction.SkipPage, false)),
+                (DownloadDuplicateBatchDialogContract.CreateRequest(new DownloadDuplicateBatchPrompt(["P1", "P2"], 1)),
+                    "RedownloadDuplicateBatchButton", "SkipDuplicateBatchButton", DownloadDuplicateBatchDialogContract.DecisionParameter,
+                    DownloadDuplicateBatchAction.RedownloadCompleted, DownloadDuplicateBatchAction.SkipCompleted),
+                (DownloadUnavailableBatchDialogContract.CreateRequest(new DownloadUnavailableBatchPrompt([
+                    new DownloadUnavailableBatchPromptItem("P1", "av1", DownloadUnavailableReason.NetworkFailure),
+                    new DownloadUnavailableBatchPromptItem("P2", "av2", DownloadUnavailableReason.AccountRequired, -101)])),
+                    "SkipUnavailableBatchButton", "CancelUnavailableBatchButton", DownloadUnavailableBatchDialogContract.DecisionParameter,
+                    DownloadUnavailableBatchAction.SkipUnavailable, DownloadUnavailableBatchAction.CancelBatch)
+            ];
+            foreach (var (request, primary, secondary, parameter, accept, skip) in cases)
+            {
+                var (modal, viewModel) = factory.Create(request.Dialog);
+                viewModel.OnDialogOpened(request);
+                modal.DataContext = viewModel;
+                var presentation = factory.CreateInline(request.Dialog);
+                await using var presentationScope = presentation.ConfigureAwait(true);
+                presentation.Open(request);
+                var inline = Assert.IsType<DownloadConfirmationContent>(presentation.Content);
+                try
+                {
+                    foreach (var (view, model) in new[] { (modal, viewModel), (inline, Assert.IsAssignableFrom<BaseDialogViewModel>(inline.DataContext)) })
+                    {
+                        AppDialogResult? result = null;
+                        void OnClose(object? sender, AppDialogResult value) => result = value;
+                        model.CloseRequested += OnClose;
+                        var window = new Window { Width = 680, Height = 520, Content = view };
+                        try
+                        {
+                            window.Show();
+                            Settle(window);
+                            foreach (var expander in view.GetVisualDescendants().OfType<Expander>().ToArray()) expander.IsExpanded = true;
+                            foreach (var toggle in view.GetVisualDescendants().OfType<ToggleButton>().Where(control => control.Name == "QualityDetailsToggle"))
+                                toggle.IsChecked = true;
+                            Settle(window);
+                            IEnumerable<string> expected = model switch
+                            {
+                                DownloadContentConflictDialogViewModel conflict => conflict.QualitySubstitutionGroups
+                                    .Concat(conflict.QualitySubstitutionItems.SelectMany(item => new[] { item.PageName, item.Description }))
+                                    .Append(conflict.ContentChange),
+                                DownloadDuplicateBatchDialogViewModel duplicate => duplicate.CompletedItemNames.Append(duplicate.ActiveDuplicateMessage),
+                                DownloadUnavailableBatchDialogViewModel unavailable => unavailable.Items.SelectMany(item =>
+                                    new[] { item.DisplayName, item.Reason, item.Source, item.TechnicalDetail }),
+                                _ => throw new InvalidOperationException("Unexpected confirmation type.")
+                            };
+                            var texts = view.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+                            Assert.All(expected.Where(text => !string.IsNullOrEmpty(text)), text => Assert.Contains(text, texts));
+                            Click(window, GetButton(view, primary));
+                            Assert.Equal(accept, Assert.IsType<AppDialogResult>(result).Parameters[parameter]);
+                            result = null;
+                            Click(window, GetButton(view, secondary));
+                            Assert.Equal(skip, Assert.IsType<AppDialogResult>(result).Parameters[parameter]);
+                        }
+                        finally
+                        {
+                            model.CloseRequested -= OnClose;
+                            window.Close();
+                        }
+                    }
+                }
+                finally { await AvaloniaDialogService.CompleteViewModelLifecycleAsync(viewModel).ConfigureAwait(true); }
+            }
+        });
+    }
+
     private static void AssertDecisionFits(Window window, PendingDownloadConfirmationsView view, ContentDownloadBatch batch)
     {
         var content = Assert.IsType<DownloadConfirmationContent>(batch.ConfirmationContent);
