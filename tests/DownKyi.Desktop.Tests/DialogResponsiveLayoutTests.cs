@@ -116,7 +116,7 @@ public sealed class DialogResponsiveLayoutTests
                     }
                     AppDialogResult? result = null;
                     item.ViewModel.CloseRequested += (_, value) => result = value;
-                    var confirm = item.View.FindControl<Button>(item.Confirm)!;
+                    var confirm = Assert.Single(item.View.GetVisualDescendants().OfType<Button>(), button => button.Name == item.Confirm);
                     var click = confirm.TranslatePoint(new Point(confirm.Bounds.Width / 2, confirm.Bounds.Height / 2), window)!.Value;
                     window.MouseDown(click, MouseButton.Left);
                     window.MouseUp(click, MouseButton.Left);

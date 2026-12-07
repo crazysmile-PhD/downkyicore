@@ -24,6 +24,7 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
     private string _affectedItemsHeader = string.Empty;
     private string _message = string.Empty;
     private string _qualitySubstitution = string.Empty;
+    private string _contentChange = string.Empty;
     private IReadOnlyList<string> _qualitySubstitutionGroups = [];
     private IReadOnlyList<DownloadQualitySubstitutionItemViewModel> _qualitySubstitutionItems = [];
     private string _settingsHint = string.Empty;
@@ -82,6 +83,14 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
         private set => SetProperty(ref _qualitySubstitution, value);
     }
 
+    public string ContentChange
+    {
+        get => _contentChange;
+        private set => SetProperty(ref _contentChange, value);
+    }
+
+    public bool HasMultipleQualityItems => QualitySubstitutionItems.Count > 1;
+
     public bool ApplyToAll
     {
         get => _applyToAll;
@@ -109,7 +118,10 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
     public IReadOnlyList<DownloadQualitySubstitutionItemViewModel> QualitySubstitutionItems
     {
         get => _qualitySubstitutionItems;
-        private set => SetProperty(ref _qualitySubstitutionItems, value);
+        private set
+        {
+            if (SetProperty(ref _qualitySubstitutionItems, value)) OnPropertyChanged(nameof(HasMultipleQualityItems));
+        }
     }
 
     public string SettingsHint
@@ -158,6 +170,10 @@ internal sealed class DownloadContentConflictDialogViewModel : BaseDialogViewMod
 
         var item = prompt.Items[0];
         var availableContent = DescribeContent(item.Conflict.AvailableContent);
+        ContentChange = item.Conflict.RequestedContent == item.Conflict.AvailableContent
+            ? string.Empty
+            : DictionaryResource.Format("DownloadConfirmationContentChange", "Content: {0} → {1}",
+                DescribeContent(item.Conflict.RequestedContent), availableContent);
         Message = DictionaryResource.GetString("DownloadContentConflictMessage")
             .Replace("{0}", item.PageName, StringComparison.Ordinal);
         ApplyToAllText = DictionaryResource.GetString(HasQualitySubstitution

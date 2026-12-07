@@ -18,6 +18,7 @@ internal sealed record DownloadUnavailableItemViewModel(
 internal sealed class DownloadUnavailableBatchDialogViewModel : BaseDialogViewModel
 {
     private string _message = string.Empty;
+    private string _summary = string.Empty;
     private string _affectedItemsHeader = string.Empty;
     private string _skipText = string.Empty;
     private string _cancelText = string.Empty;
@@ -34,6 +35,12 @@ internal sealed class DownloadUnavailableBatchDialogViewModel : BaseDialogViewMo
     {
         get => _message;
         private set => SetProperty(ref _message, value);
+    }
+
+    public string Summary
+    {
+        get => _summary;
+        private set => SetProperty(ref _summary, value);
     }
 
     public string AffectedItemsHeader
@@ -73,6 +80,7 @@ internal sealed class DownloadUnavailableBatchDialogViewModel : BaseDialogViewMo
             DownloadUnavailableBatchDialogContract.PromptParameter);
         var count = prompt.Items.Count.ToString(CultureInfo.CurrentCulture);
         Message = Format("DownloadUnavailableBatchMessage", count);
+        Summary = Format("DownloadConfirmationUnavailable", count);
         AffectedItemsHeader = Format("DownloadUnavailableBatchAffectedItems", count);
         SkipText = Format("SkipUnavailableBatch", count);
         CancelText = DictionaryResource.GetString("CancelUnavailableBatch");

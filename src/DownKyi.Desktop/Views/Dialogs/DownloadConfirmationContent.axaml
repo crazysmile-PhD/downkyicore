@@ -1,0 +1,65 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vmd="using:DownKyi.ViewModels.Dialogs"
+             x:Class="DownKyi.Views.Dialogs.DownloadConfirmationContent"
+             x:DataType="vmd:BaseDialogViewModel"
+             Classes="download-confirmation-content" Foreground="{DynamicResource SpaceInk}">
+    <UserControl.Styles>
+        <StyleInclude Source="/Themes/Styles/DownloadConfirmations.axaml" />
+    </UserControl.Styles>
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vmd:DownloadContentConflictDialogViewModel" x:DataType="vmd:DownloadContentConflictDialogViewModel">
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadQualitySummary}"
+                                    HorizontalContentAlignment="Stretch" VerticalAlignment="Center" />
+                    <ToggleButton Name="QualityDetailsToggle" Grid.Column="1" Theme="{StaticResource ConfirmationDisclosureToggle}"
+                                  Content="{DynamicResource DownloadConfirmationDetails}" IsVisible="{Binding HasMultipleQualityItems}"
+                                  AutomationProperties.Name="{Binding AffectedItemsHeader}" MinHeight="24" Padding="0,2" />
+                </Grid>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadContentConflictActions}"
+                                HorizontalContentAlignment="Stretch" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadQualityDetails}"
+                                HorizontalContentAlignment="Stretch"
+                                IsVisible="{Binding IsChecked, ElementName=QualityDetailsToggle, FallbackValue=False}" />
+                <Expander Name="ContentConflictOptions" Theme="{StaticResource ConfirmationDetails}"
+                          Header="{DynamicResource DownloadConfirmationMoreOptions}" IsVisible="{Binding ShowApplyToAll}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding Message}" Classes="detail" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadContentConflictOptions}"
+                                        HorizontalContentAlignment="Stretch" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="vmd:DownloadDuplicateBatchDialogViewModel" x:DataType="vmd:DownloadDuplicateBatchDialogViewModel">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Summary}" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadDuplicateActions}"
+                                HorizontalContentAlignment="Stretch" />
+                <Expander Theme="{StaticResource ConfirmationDetails}" Header="{Binding AffectedItemsHeader}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding Message}" Classes="detail" />
+                        <TextBlock Text="{Binding ActiveDuplicateMessage}" IsVisible="{Binding HasActiveDuplicates}" Classes="detail" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadDuplicateDetails}"
+                                        HorizontalContentAlignment="Stretch" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="vmd:DownloadUnavailableBatchDialogViewModel" x:DataType="vmd:DownloadUnavailableBatchDialogViewModel">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Summary}" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DownloadUnavailableActions}"
+                                HorizontalContentAlignment="Stretch" />
+                <Expander Theme="{StaticResource ConfirmationDetails}" Header="{Binding AffectedItemsHeader}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding Message}" Classes="detail" />
+                        <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource DownloadUnavailableItem}" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+    <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch" />
+</UserControl>

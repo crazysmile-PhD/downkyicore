@@ -15,6 +15,7 @@ using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.Services;
 using DownKyi.Services.Download;
+using DownKyi.Services.Media;
 using DownKyi.Services.Migration;
 using DownKyi.Services.Startup;
 using DownKyi.ViewModels.Dialogs;
@@ -47,6 +48,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private Task? _startupDialogsTask;
 
     private object? _mainContent;
+    public ContentDownloadBatchOwner? DownloadConfirmations { get; }
+    public bool HasDownloadConfirmations => DownloadConfirmations != null;
 
     public object? MainContent
     {
@@ -141,7 +144,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         ILegacyUpgradeCoordinator legacyUpgradeCoordinator,
         IDownloadRuntimeAvailability downloadRuntimeAvailability,
         ILogger<MainWindowViewModel> logger,
-        DownloadStoreRecoveryPresenter? downloadStoreRecoveryPresenter = null)
+        DownloadStoreRecoveryPresenter? downloadStoreRecoveryPresenter = null,
+        ContentDownloadBatchOwner? downloadConfirmations = null)
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
@@ -155,6 +159,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _downloadRuntimeAvailability = downloadRuntimeAvailability
             ?? throw new ArgumentNullException(nameof(downloadRuntimeAvailability));
         _downloadStoreRecoveryPresenter = downloadStoreRecoveryPresenter;
+        DownloadConfirmations = downloadConfirmations;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _lifetimeToken = _lifetimeCancellation.Token;
 

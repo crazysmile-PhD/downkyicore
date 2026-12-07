@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:media="using:DownKyi.Services.Media"
+             x:Class="DownKyi.Views.PendingDownloadConfirmationsView"
+             x:DataType="media:ContentDownloadBatchOwner"
+             Classes.batch-selecting="{Binding IsBatchSelectionMode}"
+             IsVisible="{Binding IsConfirmationPanelOpen, FallbackValue=False}">
+    <UserControl.Styles>
+        <StyleInclude Source="/Themes/Styles/DownloadConfirmations.axaml" />
+    </UserControl.Styles>
+    <Border Background="{DynamicResource SpacePaper}" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1">
+        <Grid RowDefinitions="Auto,*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,8,8,8" ColumnSpacing="8">
+                <TextBlock Text="{DynamicResource DownloadConfirmationTitle}" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{DynamicResource SpaceInk}" VerticalAlignment="Center" />
+                <Button Name="StartBatchSelectionButton" Grid.Column="1" Theme="{StaticResource ConfirmationTextButton}"
+                        IsVisible="{Binding ShowBatchSelectionEntry}" Content="{DynamicResource DownloadConfirmationBatchSelect}"
+                        Command="{Binding ToggleBatchSelectionCommand}" />
+                <Button Name="ClosePendingConfirmationsButton" Grid.Column="2" Content="×" FontSize="20" MinWidth="32"
+                        Theme="{StaticResource ConfirmationTextButton}"
+                        AutomationProperties.Name="{DynamicResource DownloadConfirmationClose}"
+                        Command="{Binding CloseConfirmationsCommand}" Click="OnCloseClick" />
+            </Grid>
+            <Grid Grid.Row="1" Margin="4,0,4,4">
+                <ScrollViewer Name="PendingConfirmationsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl Name="PendingConfirmationsList" ItemsSource="{Binding PendingBatches}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="media:ContentDownloadBatch">
+                                <Border Padding="12,8" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="0,0,0,1">
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <Border Margin="0,0,10,0" VerticalAlignment="Top"
+                                                IsVisible="{Binding $parent[UserControl].((media:ContentDownloadBatchOwner)DataContext).IsBatchSelectionMode}">
+                                            <CheckBox Name="SelectConfirmationPlan" Theme="{StaticResource PersonalCheckBox}"
+                                                      IsVisible="{Binding CanAcceptContentPlan}" Width="22" MinHeight="22"
+                                                      IsChecked="{Binding IsConfirmationSelected, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding Title}"
+                                                      AutomationProperties.HelpText="{DynamicResource DownloadConfirmationSelectPlan}" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="6">
+                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                       MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Title}" Foreground="{DynamicResource SpaceInk}" />
+                                            <ContentControl Content="{Binding ConfirmationContent}" HorizontalContentAlignment="Stretch" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Name="NoPendingConfirmations" Text="{DynamicResource DownloadConfirmationEmpty}"
+                           IsVisible="{Binding !HasPendingConfirmations, FallbackValue=False}" Margin="16,24"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" />
+            </Grid>
+            <Border Grid.Row="2" IsVisible="{Binding IsBatchSelectionMode}" BorderBrush="{DynamicResource SpaceRule}"
+                    BorderThickness="0,1,0,0" Padding="12,8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <CheckBox Name="SelectAllConfirmationPlans" Theme="{StaticResource PersonalCheckBox}"
+                              Content="{DynamicResource DownloadConfirmationSelectCurrent}"
+                              IsEnabled="{Binding CanSelectContentPlans, FallbackValue=False}"
+                              IsChecked="{Binding AllCurrentContentPlansSelected, Mode=TwoWay}"
+                              AutomationProperties.HelpText="{DynamicResource DownloadConfirmationSelectionHint}" />
+                    <Button Name="AcceptSelectedConfirmationsButton" Grid.Column="1" HorizontalAlignment="Right" MinHeight="40"
+                            Classes="accept-plans" Theme="{StaticResource ConfirmationActionButton}"
+                            Content="{Binding AcceptSelectedText}" Command="{Binding AcceptSelectedCommand}" />
+                    <Button Name="CancelBatchSelectionButton" Grid.Column="2" Theme="{StaticResource ConfirmationTextButton}"
+                            Content="{DynamicResource DownloadConfirmationCancelSelection}" Command="{Binding ToggleBatchSelectionCommand}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

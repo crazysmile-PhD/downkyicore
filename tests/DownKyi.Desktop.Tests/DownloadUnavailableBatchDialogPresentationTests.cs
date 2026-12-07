@@ -61,8 +61,8 @@ public sealed class DownloadUnavailableBatchDialogPresentationTests
                 Assert.Equal(300, items.MaxHeight);
                 Assert.Equal(ScrollBarVisibility.Auto, itemsScroll.VerticalScrollBarVisibility);
                 Assert.Single(items.GetVisualDescendants().OfType<VirtualizingStackPanel>());
-                Assert.True(view.FindControl<Button>("SkipUnavailableBatchButton")!.IsVisible);
-                Assert.True(view.FindControl<Button>("CancelUnavailableBatchButton")!.IsVisible);
+                Assert.True(Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Name == "SkipUnavailableBatchButton").IsVisible);
+                Assert.True(Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Name == "CancelUnavailableBatchButton").IsVisible);
                 Assert.All(
                     view.GetVisualDescendants().OfType<TextBlock>()
                         .Where(text => !string.IsNullOrEmpty(text.Text)),

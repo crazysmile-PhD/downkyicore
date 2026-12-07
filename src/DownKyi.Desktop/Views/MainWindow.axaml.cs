@@ -2,6 +2,8 @@ using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
@@ -50,6 +52,7 @@ internal partial class MainWindow : Window
             QueueStartupNavigation,
             QueueStartupSearch);
         InitializeComponent();
+        KeyDown += OnConfirmationKeyDown;
         _startupWindowCloaked = !Design.IsDesignMode
             && WindowsWindowCloak.TrySetCloaked(this, cloaked: true);
         var window = _settingsStore.Current.Window;
@@ -62,6 +65,26 @@ internal partial class MainWindow : Window
         };
         ApplyWindowSettings();
         StartStartupClipboardMonitoring();
+    }
+
+    private void OnConfirmationToggleClick(object? sender, RoutedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext is MainWindowViewModel { DownloadConfirmations.IsConfirmationPanelOpen: true })
+                PendingConfirmationPanel.FocusCloseButton();
+        });
+    }
+
+    private void OnConfirmationCloseClick(object? sender, EventArgs e) => PendingConfirmationsButton.Focus();
+
+    private void OnConfirmationKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape
+            || DataContext is not MainWindowViewModel { DownloadConfirmations.IsConfirmationPanelOpen: true } viewModel) return;
+        viewModel.DownloadConfirmations.CloseConfirmationsCommand.Execute(null);
+        PendingConfirmationsButton.Focus();
+        e.Handled = true;
     }
 
     private void ApplyWindowSettings()

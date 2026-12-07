@@ -112,7 +112,7 @@
     <system:String x:Key="DownloadPreparationTasks">ダウンロード準備</system:String>
     <system:String x:Key="DownloadPreparationQueued">待機中</system:String>
     <system:String x:Key="DownloadPreparationWaiting">確認待ち</system:String>
-    <system:String x:Key="DownloadPreparationNeedsAttention">ダウンロード管理で確認が必要です。</system:String>
+    <system:String x:Key="DownloadPreparationNeedsAttention">確認待ちのダウンロードがあります。右上の「確認待ち」を開いてください。</system:String>
     <system:String x:Key="DownloadPreparationSubmitted">ダウンロードの準備を受け付けました</system:String>
     <system:String x:Key="DownloadPreparationProgress">準備中 {0} / {1}</system:String>
     <system:String x:Key="DownloadPreparationResolve">確認する</system:String>
@@ -652,4 +652,19 @@
     <system:String x:Key="DelogoToolEraseHint">余分な描画を消します。ホイールでカーソル位置を拡大縮小し、右ドラッグまたはスペースキーを押しながら左ドラッグで移動します。</system:String>
     <system:String x:Key="DelogoToolPanHint">左ボタンで画像をドラッグし、ホイールで拡大縮小します。</system:String>
     <system:String x:Key="DelogoMaskShortWarning">修復により隠れた文字が消える場合があります。先にプレビューしてください。</system:String>
+    <system:String x:Key="DownloadConfirmationTitle">確認待ち</system:String>
+    <system:String x:Key="DownloadConfirmationBatchSelect">まとめて選択</system:String>
+    <system:String x:Key="DownloadConfirmationCancelSelection">キャンセル</system:String>
+    <system:String x:Key="DownloadConfirmationMoreOptions">その他のオプション</system:String>
+    <system:String x:Key="DownloadConfirmationDetails">詳細</system:String>
+    <system:String x:Key="DownloadConfirmationContentChange">内容：{0} → {1}</system:String>
+    <system:String x:Key="DownloadConfirmationDuplicates">{0} 件はダウンロード済みです。再ダウンロードは別に保存します。</system:String>
+    <system:String x:Key="DownloadConfirmationUnavailable">{0} 件を取得できません。スキップして残りを続行できます。</system:String>
+    <system:String x:Key="DownloadConfirmationCount">確認待ちのダウンロード：{0} バッチ</system:String>
+    <system:String x:Key="DownloadConfirmationAcceptSelected">選択を承認（{0}）</system:String>
+    <system:String x:Key="DownloadConfirmationSelectPlan">このバッチに現在表示されている映像・音声プランを選択</system:String>
+    <system:String x:Key="DownloadConfirmationSelectCurrent">現在の項目を選択</system:String>
+    <system:String x:Key="DownloadConfirmationSelectionHint">現在表示されているプランだけを選択します。後から届く項目は未選択のままです。</system:String>
+    <system:String x:Key="DownloadConfirmationClose">閉じる</system:String>
+    <system:String x:Key="DownloadConfirmationEmpty">確認待ちのダウンロードはありません</system:String>
 </ResourceDictionary>

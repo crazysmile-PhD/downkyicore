@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
@@ -19,7 +20,7 @@ using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Media;
 
-internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, IDownloadBatchSubmitter, IHostedService, IDisposable
+internal sealed class ContentDownloadBatchOwner : ObservableObject, IContentDownloadCoordinator, IDownloadBatchSubmitter, IHostedService, IDisposable
 {
     private readonly IContentDownloadBatchProcessor _coordinator;
     private readonly ApplicationCancellation _applicationCancellation;
@@ -37,6 +38,9 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     private int _started;
     private bool _disposed;
     private bool _stopping;
+    private bool _isConfirmationPanelOpen;
+    private bool _isBatchSelectionMode;
+    private readonly ObservableCollection<ContentDownloadBatch> _pendingBatches = [];
 
     public ContentDownloadBatchOwner(
         ContentDownloadCoordinator coordinator,
@@ -63,6 +67,11 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _dialogScope = dialogScope ?? throw new ArgumentNullException(nameof(dialogScope));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        PendingBatches = new ReadOnlyObservableCollection<ContentDownloadBatch>(_pendingBatches);
+        ToggleConfirmationsCommand = new RelayCommand(() => IsConfirmationPanelOpen = !IsConfirmationPanelOpen);
+        CloseConfirmationsCommand = new RelayCommand(() => IsConfirmationPanelOpen = false);
+        ToggleBatchSelectionCommand = new RelayCommand(() => IsBatchSelectionMode = !IsBatchSelectionMode);
+        AcceptSelectedCommand = new RelayCommand(AcceptSelected, () => SelectedConfirmationCount > 0);
         UseAvailableCommand = new RelayCommand(
             () => ApplyToWaiting(AppDialog.DownloadContentConflict),
             () => HasWaiting(AppDialog.DownloadContentConflict));
@@ -77,6 +86,52 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     }
 
     public ObservableCollection<ContentDownloadBatch> Batches { get; } = [];
+    public ReadOnlyObservableCollection<ContentDownloadBatch> PendingBatches { get; }
+    public bool HasPendingConfirmations => PendingBatches.Count > 0;
+    public string ConfirmationSummary => DictionaryResource.Format(
+        "DownloadConfirmationCount", "Downloads awaiting confirmation: {0} batches", PendingBatches.Count);
+    public int SelectedConfirmationCount => PendingBatches.Count(batch => batch.IsConfirmationSelected && batch.CanAcceptContentPlan);
+    public bool CanSelectContentPlans => PendingBatches.Any(batch => batch.CanAcceptContentPlan);
+    public bool CanStartBatchSelection => PendingBatches.Count(batch => batch.CanAcceptContentPlan) > 1;
+    public bool ShowBatchSelectionEntry => CanStartBatchSelection && !IsBatchSelectionMode;
+    public bool IsBatchSelectionMode
+    {
+        get => _isBatchSelectionMode;
+        set
+        {
+            if (!SetProperty(ref _isBatchSelectionMode, value)) return;
+            OnPropertyChanged(nameof(ShowBatchSelectionEntry));
+            if (value) return;
+            foreach (var batch in PendingBatches) batch.IsConfirmationSelected = false;
+        }
+    }
+    public bool? AllCurrentContentPlansSelected
+    {
+        get
+        {
+            var count = PendingBatches.Count(batch => batch.CanAcceptContentPlan);
+            var selected = SelectedConfirmationCount;
+            return count == 0 || selected == 0 ? false : selected == count ? true : null;
+        }
+        set
+        {
+            if (value is not { } selected) return;
+            foreach (var batch in PendingBatches.Where(batch => batch.CanAcceptContentPlan).ToArray())
+                batch.IsConfirmationSelected = selected;
+            RefreshCommands();
+        }
+    }
+    public string AcceptSelectedText => DictionaryResource.Format(
+        "DownloadConfirmationAcceptSelected", "Accept selected plans ({0} batches)", SelectedConfirmationCount);
+    public bool IsConfirmationPanelOpen
+    {
+        get => _isConfirmationPanelOpen;
+        set => SetProperty(ref _isConfirmationPanelOpen, value);
+    }
+    public IRelayCommand ToggleConfirmationsCommand { get; }
+    public IRelayCommand CloseConfirmationsCommand { get; }
+    public IRelayCommand ToggleBatchSelectionCommand { get; }
+    public IRelayCommand AcceptSelectedCommand { get; }
     public IRelayCommand UseAvailableCommand { get; }
     public IRelayCommand SkipDuplicatesCommand { get; }
     public IRelayCommand SkipUnavailableCommand { get; }
@@ -89,6 +144,16 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
         foreach (var batch in Batches.ToArray()) batch.ApplyToWaiting(dialog);
     }
 
+    private void AcceptSelected()
+    {
+        var selected = PendingBatches
+            .Where(batch => batch.IsConfirmationSelected && batch.CanAcceptContentPlan)
+            .Select(batch => (Batch: batch, Request: batch.WaitingRequest))
+            .ToArray();
+        foreach (var (batch, request) in selected)
+            batch.ApplyToWaiting(AppDialog.DownloadContentConflict, request);
+    }
+
     private void ClearFailures()
     {
         foreach (var batch in Batches.Where(batch => batch.IsFinished).ToArray()) Batches.Remove(batch);
@@ -97,24 +162,53 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     private void OnBatchesChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
         if (args.OldItems != null)
-            foreach (ContentDownloadBatch batch in args.OldItems) batch.PropertyChanged -= OnBatchChanged;
+            foreach (ContentDownloadBatch batch in args.OldItems)
+            {
+                batch.PropertyChanged -= OnBatchChanged;
+                _pendingBatches.Remove(batch);
+            }
         if (args.NewItems != null)
-            foreach (ContentDownloadBatch batch in args.NewItems) batch.PropertyChanged += OnBatchChanged;
+            foreach (ContentDownloadBatch batch in args.NewItems)
+            {
+                batch.PropertyChanged += OnBatchChanged;
+                UpdatePending(batch);
+            }
         RefreshCommands();
     }
 
     private void OnBatchChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (sender is ContentDownloadBatch batch && args.PropertyName == nameof(ContentDownloadBatch.IsWaiting))
+            UpdatePending(batch);
         if (args.PropertyName is nameof(ContentDownloadBatch.IsWaiting) or nameof(ContentDownloadBatch.WaitingDialog)
-            or nameof(ContentDownloadBatch.IsFinished)) RefreshCommands();
+            or nameof(ContentDownloadBatch.IsFinished) or nameof(ContentDownloadBatch.IsConfirmationSelected)) RefreshCommands();
+    }
+
+    private void UpdatePending(ContentDownloadBatch batch)
+    {
+        if (batch.IsWaiting)
+        {
+            if (!_pendingBatches.Contains(batch)) _pendingBatches.Add(batch);
+        }
+        else _pendingBatches.Remove(batch);
     }
 
     private void RefreshCommands()
     {
+        if (!HasPendingConfirmations) IsBatchSelectionMode = false;
         UseAvailableCommand.NotifyCanExecuteChanged();
         SkipDuplicatesCommand.NotifyCanExecuteChanged();
         SkipUnavailableCommand.NotifyCanExecuteChanged();
         ClearFailuresCommand.NotifyCanExecuteChanged();
+        AcceptSelectedCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(HasPendingConfirmations));
+        OnPropertyChanged(nameof(ConfirmationSummary));
+        OnPropertyChanged(nameof(SelectedConfirmationCount));
+        OnPropertyChanged(nameof(CanSelectContentPlans));
+        OnPropertyChanged(nameof(CanStartBatchSelection));
+        OnPropertyChanged(nameof(ShowBatchSelectionEntry));
+        OnPropertyChanged(nameof(AllCurrentContentPlansSelected));
+        OnPropertyChanged(nameof(AcceptSelectedText));
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -278,10 +372,11 @@ internal sealed class ContentDownloadBatchOwner : IContentDownloadCoordinator, I
     }
 
     private ContentDownloadBatch CreateBatch(string title) =>
-        new(title, _dispatcher, _notifications, batch => Batches.Remove(batch),
+        new(title, _dispatcher, batch => Batches.Remove(batch),
             _applicationCancellation.CreateOperationScope(),
             _preparationGate,
-            batch => _logger.LogInformationMessage($"event=download.prepare.cancel_requested; batch={batch.DiagnosticId}; reason=user"));
+            batch => _logger.LogInformationMessage($"event=download.prepare.cancel_requested; batch={batch.DiagnosticId}; reason=user"),
+            () => IsConfirmationPanelOpen = true);
 
     private async Task RunBatchAsync(BatchRequest request)
     {

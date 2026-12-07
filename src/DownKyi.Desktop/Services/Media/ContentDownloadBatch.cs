@@ -15,9 +15,9 @@ internal sealed class ContentDownloadBatch : ObservableObject
     private readonly CancellationTokenSource _cancellation;
     private readonly SemaphoreSlim _preparationGate;
     private readonly IUiDispatcher _dispatcher;
-    private readonly IUserNotificationService _notifications;
     private readonly Action<ContentDownloadBatch> _dismiss;
     private readonly Action<ContentDownloadBatch>? _onUserCancel;
+    private readonly Action? _openConfirmation;
     private readonly TaskCompletionSource _suspended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource<AppDialogResult?>? _resume;
     private AppDialog? _waitingDialog;
@@ -30,23 +30,25 @@ internal sealed class ContentDownloadBatch : ObservableObject
     private bool _hasProgress;
     private int _processedCount;
     private int _totalCount;
+    private object? _confirmationContent;
+    private bool _isConfirmationSelected;
 
     public ContentDownloadBatch(
         string title,
         IUiDispatcher dispatcher,
-        IUserNotificationService notifications,
         Action<ContentDownloadBatch> dismiss,
         CancellationTokenSource cancellation,
         SemaphoreSlim preparationGate,
-        Action<ContentDownloadBatch>? onUserCancel = null)
+        Action<ContentDownloadBatch>? onUserCancel = null,
+        Action? openConfirmation = null)
     {
         Title = title;
         _dispatcher = dispatcher;
-        _notifications = notifications;
         _dismiss = dismiss;
         _cancellation = cancellation;
         _preparationGate = preparationGate;
         _onUserCancel = onUserCancel;
+        _openConfirmation = openConfirmation;
         _status = DictionaryResource.GetString("DownloadPreparationQueued", "Queued");
         CancelCommand = new RelayCommand(Cancel, () => !IsFinished);
         ResolveCommand = new RelayCommand(Resume, () => IsWaiting);
@@ -61,7 +63,19 @@ internal sealed class ContentDownloadBatch : ObservableObject
     public IRelayCommand DismissCommand { get; }
     public CancellationToken CancellationToken => _cancellation.Token;
     public Task Suspended => _suspended.Task;
-    public AppDialog? WaitingDialog { get => _waitingDialog; private set => SetProperty(ref _waitingDialog, value); }
+    public AppDialog? WaitingDialog
+    {
+        get => _waitingDialog;
+        private set
+        {
+            if (SetProperty(ref _waitingDialog, value)) OnPropertyChanged(nameof(CanAcceptContentPlan));
+        }
+    }
+
+    public AppDialogRequest? WaitingRequest => _waitingRequest;
+    public bool CanAcceptContentPlan => WaitingDialog == AppDialog.DownloadContentConflict;
+    public object? ConfirmationContent { get => _confirmationContent; private set => SetProperty(ref _confirmationContent, value); }
+    public bool IsConfirmationSelected { get => _isConfirmationSelected; set => SetProperty(ref _isConfirmationSelected, value); }
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public bool HasProgress { get => _hasProgress; private set => SetProperty(ref _hasProgress, value); }
@@ -114,40 +128,67 @@ internal sealed class ContentDownloadBatch : ObservableObject
     {
         Status = status;
         HasProgress = false;
-        IsWaiting = false;
-        WaitingDialog = null;
-        _waitingRequest = null;
+        ClearWaiting();
         IsFinished = true;
         if (!keepForReview) _dismiss(this);
     });
 
     internal async Task<AppDialogResult> WaitForUserAsync(AppDialogRequest request,
-        Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken)
+        Func<CancellationToken, Task<AppDialogResult>> showDialog, CancellationToken cancellationToken,
+        IInlineDialogContentFactory? contentFactory = null)
     {
         var resume = new TaskCompletionSource<AppDialogResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _dispatcher.InvokeAsync(() =>
+        IInlineDialogContent? presentation = null;
+        void OnCloseRequested(object? sender, AppDialogResult result) => TryResolve(request, result);
+        try
         {
-            _resume = resume;
-            _waitingRequest = request;
-            WaitingDialog = request.Dialog;
-            HasProgress = false;
-            IsWaiting = true;
-            Status = request.Dialog switch
+            await _dispatcher.InvokeAsync(() =>
             {
-                AppDialog.DownloadDuplicateBatch => DictionaryResource.GetString("DownloadDuplicateBatchTitle", "Repeat downloads"),
-                AppDialog.DownloadUnavailableBatch => DictionaryResource.GetString("DownloadUnavailableBatchTitle", "Some videos could not be prepared"),
-                AppDialog.DownloadContentConflict => DictionaryResource.GetString("DownloadContentConflictTitle", "Download selection requires confirmation"),
-                _ => DictionaryResource.GetString("DownloadPreparationWaiting", "Needs attention")
-            };
-            _notifications.Show(DictionaryResource.GetString(
-                "DownloadPreparationNeedsAttention", "A download batch needs attention in Download Manager."));
-        }).ConfigureAwait(false);
-        ExitPreparation();
-        _suspended.TrySetResult();
-        var result = await resume.Task.WaitAsync(cancellationToken).ConfigureAwait(false)
-            ?? await showDialog(cancellationToken).ConfigureAwait(false);
-        await EnterPreparationAsync(cancellationToken).ConfigureAwait(false);
-        return result;
+                cancellationToken.ThrowIfCancellationRequested();
+                _resume = resume;
+                _waitingRequest = request;
+                IsConfirmationSelected = false;
+                WaitingDialog = request.Dialog;
+                if (contentFactory != null)
+                {
+                    presentation = contentFactory.CreateInline(request.Dialog);
+                    presentation.CloseRequested += OnCloseRequested;
+                    presentation.Open(request);
+                    ConfirmationContent = presentation.Content;
+                }
+
+                HasProgress = false;
+                IsWaiting = true;
+                Status = request.Dialog switch
+                {
+                    AppDialog.DownloadDuplicateBatch => DictionaryResource.GetString("DownloadDuplicateBatchTitle", "Repeat downloads"),
+                    AppDialog.DownloadUnavailableBatch => DictionaryResource.GetString("DownloadUnavailableBatchTitle", "Some videos could not be prepared"),
+                    AppDialog.DownloadContentConflict => DictionaryResource.GetString("DownloadContentConflictTitle", "Download selection requires confirmation"),
+                    _ => DictionaryResource.GetString("DownloadPreparationWaiting", "Needs attention")
+                };
+            }).ConfigureAwait(false);
+            ExitPreparation();
+            _suspended.TrySetResult();
+            var result = await resume.Task.WaitAsync(cancellationToken).ConfigureAwait(false)
+                ?? await showDialog(cancellationToken).ConfigureAwait(false);
+            await EnterPreparationAsync(cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+        finally
+        {
+            Task? closeTask = null;
+            await _dispatcher.InvokeAsync(() =>
+            {
+                if (presentation != null)
+                {
+                    presentation.CloseRequested -= OnCloseRequested;
+                    closeTask = presentation.DisposeAsync().AsTask();
+                }
+
+                if (ReferenceEquals(_waitingRequest, request)) ClearWaiting();
+            }).ConfigureAwait(false);
+            if (closeTask != null) await closeTask.ConfigureAwait(false);
+        }
     }
 
     internal async Task EnterPreparationAsync(CancellationToken cancellationToken)
@@ -165,12 +206,13 @@ internal sealed class ContentDownloadBatch : ObservableObject
 
     private void Resume()
     {
-        IsWaiting = false;
-        WaitingDialog = null;
-        _waitingRequest = null;
-        Status = DictionaryResource.GetString("PreparingDownloads", "Preparing downloads");
-        _resume?.TrySetResult(null);
-        _resume = null;
+        if (ConfirmationContent != null)
+        {
+            _openConfirmation?.Invoke();
+            return;
+        }
+
+        if (_waitingRequest is { } request) TryResolve(request, null);
     }
 
     private void Cancel()
@@ -186,9 +228,10 @@ internal sealed class ContentDownloadBatch : ObservableObject
         }
     }
 
-    internal void ApplyToWaiting(AppDialog dialog)
+    internal void ApplyToWaiting(AppDialog dialog, AppDialogRequest? expectedRequest = null)
     {
         if (!IsWaiting || WaitingDialog != dialog || _resume == null) return;
+        if (expectedRequest != null && !ReferenceEquals(_waitingRequest, expectedRequest)) return;
         var parameters = dialog switch
         {
             AppDialog.DownloadContentConflict => DownloadContentConflictDialogContract.Encode(
@@ -200,13 +243,28 @@ internal sealed class ContentDownloadBatch : ObservableObject
             _ => null
         };
         if (parameters == null) return;
+        if (_waitingRequest is { } request)
+            TryResolve(request, new AppDialogResult(AppDialogOutcome.Accepted, parameters));
+    }
+
+    private void TryResolve(AppDialogRequest request, AppDialogResult? result)
+    {
+        if (!IsWaiting || _resume == null || _cancellation.IsCancellationRequested
+            || !ReferenceEquals(_waitingRequest, request)) return;
         var resume = _resume;
+        ClearWaiting();
+        Status = DictionaryResource.GetString("PreparingDownloads", "Preparing downloads");
+        resume.TrySetResult(result);
+    }
+
+    private void ClearWaiting()
+    {
         _resume = null;
-        IsWaiting = false;
+        IsConfirmationSelected = false;
+        ConfirmationContent = null;
         WaitingDialog = null;
         _waitingRequest = null;
-        Status = DictionaryResource.GetString("PreparingDownloads", "Preparing downloads");
-        resume.TrySetResult(new AppDialogResult(AppDialogOutcome.Accepted, parameters));
+        IsWaiting = false;
     }
 
     internal void Release() => _cancellation.Dispose();

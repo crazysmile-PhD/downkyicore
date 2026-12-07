@@ -92,7 +92,7 @@ public sealed class DownloadNavigationVisibilityTests
 
             using var preparationGate = new SemaphoreSlim(1, 1);
             var batches = Enumerable.Range(1, 60).Select(i => new ContentDownloadBatch(
-                $"Preparation {i}", new AvaloniaUiDispatcher(), new Notifications(), _ => { },
+                $"Preparation {i}", new AvaloniaUiDispatcher(), _ => { },
                 new CancellationTokenSource(), preparationGate)).ToArray();
             try
             {

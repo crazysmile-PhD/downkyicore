@@ -586,6 +586,138 @@ public sealed class ContentDownloadBatchOwnerTests
         new(processor, lifetime, new InlineDispatcher(), new Notifications(), scope,
             NullLogger<ContentDownloadBatchOwner>.Instance);
 
+    [Fact]
+    public async Task SelectedPlansLeavePendingBeforePreparationResumesAndLaterArrivalsStayPending()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var scope = new ContentDownloadBatchDialogScope();
+        var waiting = new[] { Signal(), Signal(), Signal() };
+        var thirdStarted = Signal();
+        var releaseThird = Signal();
+        var answered = new[] { Signal(), Signal(), Signal() };
+        var processor = new Processor(async (request, token) =>
+        {
+            var index = (int)Id(request) - 1;
+            if (index == 2)
+            {
+                thirdStarted.TrySetResult();
+                await releaseThird.Task.WaitAsync(token).ConfigureAwait(false);
+            }
+
+            var pending = ShowAsync(scope, QualityRequest(), token);
+            waiting[index].TrySetResult();
+            await pending.ConfigureAwait(false);
+            answered[index].TrySetResult();
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, scope);
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                await owner.AddAsync([Item(i + 1)], true, TestContext.Current.CancellationToken);
+                await waiting[i].Task.WaitAsync(TestContext.Current.CancellationToken);
+            }
+
+            var first = owner.PendingBatches.Single(batch => batch.Title == "Item 1");
+            Assert.False(owner.IsConfirmationPanelOpen);
+            Assert.False(owner.AcceptSelectedCommand.CanExecute(null));
+            first.IsConfirmationSelected = true;
+            Assert.Null(owner.AllCurrentContentPlansSelected);
+            owner.ToggleConfirmationsCommand.Execute(null);
+            owner.CloseConfirmationsCommand.Execute(null);
+            Assert.True(first.IsConfirmationSelected);
+            Assert.Equal(2, owner.PendingBatches.Count);
+
+            await owner.AddAsync([Item(3)], true, TestContext.Current.CancellationToken);
+            await thirdStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(2, owner.PendingBatches.Count);
+            owner.AcceptSelectedCommand.Execute(null);
+            Assert.Equal("Item 2", Assert.Single(owner.PendingBatches).Title);
+            Assert.False(answered[0].Task.IsCompleted);
+            Assert.False(owner.AcceptSelectedCommand.CanExecute(null));
+
+            releaseThird.TrySetResult();
+            await waiting[2].Task.WaitAsync(TestContext.Current.CancellationToken);
+            await answered[0].Task.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(2, owner.PendingBatches.Count);
+            Assert.All(owner.PendingBatches, batch => Assert.False(batch.IsConfirmationSelected));
+            Assert.False(answered[1].Task.IsCompleted);
+            Assert.False(answered[2].Task.IsCompleted);
+
+            owner.AllCurrentContentPlansSelected = true;
+            Assert.True(owner.AllCurrentContentPlansSelected);
+            owner.AcceptSelectedCommand.Execute(null);
+            Assert.Empty(owner.PendingBatches);
+            Assert.False(owner.HasPendingConfirmations);
+            await Task.WhenAll(answered.Select(signal => signal.Task)).WaitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            releaseThird.TrySetResult();
+            await owner.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task AcceptingOneRequestDoesNotSelectOrAcceptTheNextRequestForTheSameBatch()
+    {
+        using var lifetime = new ApplicationCancellation();
+        var scope = new ContentDownloadBatchDialogScope();
+        var waiting = new[] { Signal(), Signal() };
+        var answered = new[] { Signal(), Signal() };
+        var requests = new[] { QualityRequest(), QualityRequest() };
+        var processor = new Processor(async (_, token) =>
+        {
+            for (var i = 0; i < requests.Length; i++)
+            {
+                var pending = ShowAsync(scope, requests[i], token);
+                waiting[i].TrySetResult();
+                await pending.ConfigureAwait(false);
+                answered[i].TrySetResult();
+            }
+
+            return new ContentDownloadBatchResult(1, 0);
+        });
+        using var owner = CreateOwner(processor, lifetime, scope);
+        await owner.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await owner.AddAsync([Item(1)], true, TestContext.Current.CancellationToken);
+            await waiting[0].Task.WaitAsync(TestContext.Current.CancellationToken);
+            var batch = Assert.Single(owner.PendingBatches);
+            batch.IsConfirmationSelected = true;
+            owner.AcceptSelectedCommand.Execute(null);
+            await waiting[1].Task.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Same(batch, Assert.Single(owner.PendingBatches));
+            Assert.False(batch.IsConfirmationSelected);
+            Assert.False(owner.AcceptSelectedCommand.CanExecute(null));
+            batch.ApplyToWaiting(AppDialog.DownloadContentConflict, requests[0]);
+            Assert.True(batch.IsWaiting);
+            Assert.False(answered[1].Task.IsCompleted);
+            batch.IsConfirmationSelected = true;
+            owner.AcceptSelectedCommand.Execute(null);
+            await answered[1].Task.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Empty(owner.PendingBatches);
+        }
+        finally
+        {
+            await owner.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static AppDialogRequest QualityRequest()
+    {
+        var content = DownloadContentSelection.None with { Video = true };
+        return DownloadContentConflictDialogContract.CreateRequest(
+            DownloadContentConflictPrompt.QualitySubstitutionBatch([
+                new DownloadContentConflictPromptItem("episode", new DownloadContentConflict(
+                    content, new DownloadMediaCapabilities(DownloadMediaOutputModes.VideoOnly), content,
+                    new DownloadQualitySubstitutions(new DownloadQualitySubstitution(80, "1080P", 64, "720P"), null)))
+            ]));
+    }
+
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static Task<AppDialogResult> ShowAsync(ContentDownloadBatchDialogScope scope,

@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using DownKyi.Platform;
+using DownKyi.ViewModels.Dialogs;
 using DownKyi.Views.Dialogs;
 
 namespace DownKyi.Desktop.Tests;
@@ -93,13 +94,14 @@ public sealed class DialogWindowChromeTests
     public void ConfirmationDialogsSeparatePrimaryAndSecondaryActionsAcrossThemes()
     {
         var application = DesktopTestResources.EnsureProductThemeResources();
+        DesktopTestResources.EnsureDownloadProjectionResources();
         var originalTheme = application.RequestedThemeVariant;
         var cases = new (Control View, string PrimaryName, string SecondaryName)[]
         {
             (new AlertDialog(), "ConfirmAlertButton", "CancelAlertButton"),
-            (new DownloadContentConflictDialog(), "UseAvailableContentButton", "SkipDownloadPageButton"),
-            (new DownloadDuplicateBatchDialog(), "RedownloadDuplicateBatchButton", "SkipDuplicateBatchButton"),
-            (new DownloadUnavailableBatchDialog(), "SkipUnavailableBatchButton", "CancelUnavailableBatchButton")
+            (new DownloadContentConflictDialog { DataContext = new DownloadContentConflictDialogViewModel() }, "UseAvailableContentButton", "SkipDownloadPageButton"),
+            (new DownloadDuplicateBatchDialog { DataContext = new DownloadDuplicateBatchDialogViewModel() }, "RedownloadDuplicateBatchButton", "SkipDuplicateBatchButton"),
+            (new DownloadUnavailableBatchDialog { DataContext = new DownloadUnavailableBatchDialogViewModel() }, "SkipUnavailableBatchButton", "CancelUnavailableBatchButton")
         };
 
         try
@@ -118,10 +120,8 @@ public sealed class DialogWindowChromeTests
                         application.RequestedThemeVariant = theme;
                         window.UpdateLayout();
 
-                        var confirm = Assert.IsType<Button>(
-                            dialogCase.View.FindControl<Button>(dialogCase.PrimaryName));
-                        var cancel = Assert.IsType<Button>(
-                            dialogCase.View.FindControl<Button>(dialogCase.SecondaryName));
+                        var confirm = Assert.Single(dialogCase.View.GetVisualDescendants().OfType<Button>(), button => button.Name == dialogCase.PrimaryName);
+                        var cancel = Assert.Single(dialogCase.View.GetVisualDescendants().OfType<Button>(), button => button.Name == dialogCase.SecondaryName);
                         var confirmChrome = Assert.Single(
                             confirm.GetVisualDescendants().OfType<Border>());
                         var cancelChrome = Assert.Single(
