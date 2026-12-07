@@ -8,8 +8,10 @@ public sealed class MacReleasePackageValidationTests
 {
     private static readonly string RepositoryRoot = FindRepositoryRoot();
 
-    [Fact]
-    public void BundleMetadataUsesReleaseVersion()
+    [Theory]
+    [InlineData("1.1.3", "1.1.3")]
+    [InlineData("1.11.2-beta.1", "1.11.2")]
+    public void BundleMetadataUsesReleaseVersion(string version, string bundleVersion)
     {
         var root = CreateTemporaryDirectory();
         var plist = Path.Combine(root, "Info.plist");
@@ -18,11 +20,11 @@ public sealed class MacReleasePackageValidationTests
             File.Copy(Path.Combine(RepositoryRoot, "script", "macos", "Info.plist"), plist);
             var result = Run(
                 "/bin/bash",
-                [Path.Combine(RepositoryRoot, "script", "macos", "set-bundle-version.sh"), plist, "1.1.3"],
+                [Path.Combine(RepositoryRoot, "script", "macos", "set-bundle-version.sh"), plist, version],
                 root);
             Assert.Equal(0, result.ExitCode);
-            Assert.Equal("1.1.3", ReadPlistValue(plist, "CFBundleShortVersionString"));
-            Assert.Equal("1.1.3", ReadPlistValue(plist, "CFBundleVersion"));
+            Assert.Equal(bundleVersion, ReadPlistValue(plist, "CFBundleShortVersionString"));
+            Assert.Equal(bundleVersion, ReadPlistValue(plist, "CFBundleVersion"));
             Assert.Equal("15.0", ReadPlistValue(plist, "LSMinimumSystemVersion"));
         }
         finally

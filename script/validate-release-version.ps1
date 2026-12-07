@@ -13,10 +13,7 @@ if (-not (Test-Path -LiteralPath $versionPath -PathType Leaf))
 }
 
 $version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$')
-{
-    throw "version.txt must contain one stable semantic version in major.minor.patch form."
-}
+& (Join-Path $PSScriptRoot 'resolve-release-version.ps1') -Version $version | Out-Null
 
 if (-not [string]::IsNullOrWhiteSpace($GitRef) -and
     $GitRef.StartsWith("refs/tags/", [StringComparison]::Ordinal))

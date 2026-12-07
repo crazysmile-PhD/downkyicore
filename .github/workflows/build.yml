@@ -123,6 +123,8 @@ jobs:
     if: ${{ always() && needs.release-gate.result == 'success' }}
     outputs:
       release_body: ${{ steps.release-notes.outputs.content }}
+      release_name: ${{ steps.release-version.outputs.name }}
+      prerelease: ${{ steps.release-version.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -132,6 +134,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion '${{ github.ref_name }}' -SubjectSha '${{ github.sha }}'
+      - name: Resolve release version
+        id: release-version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -LiteralPath ./version.txt -Raw).Trim()
+          $release = ./script/resolve-release-version.ps1 -Version $version
+          "name=$($release.ReleaseName)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          "prerelease=$($release.IsPrerelease.ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
       - name: Read release notes from CHANGELOG.md
         id: release-notes
         shell: pwsh
@@ -427,14 +437,26 @@ jobs:
           tar -xf "canonical/linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar" -C artifacts
           cp "artifacts/canonical-transport/expected-publish-manifest-linux-${{ matrix.cpu }}.json" script/pupnet/output/
       - name: Package
+        shell: pwsh
         run: |
-          "$GITHUB_WORKSPACE/.tools/pupnet" DownKyi.pupnet.conf --app-version ${{ steps.version.outputs.content }} --kind ${{ matrix.kind }} -r linux-${{ matrix.cpu }} -y
-        working-directory: ./script/pupnet
+          $version = ./script/resolve-release-version.ps1 -Version '${{ steps.version.outputs.content }}'
+          Push-Location ./script/pupnet
+          try {
+            & "$env:GITHUB_WORKSPACE/.tools/pupnet" DownKyi.pupnet.conf --app-version $version.NativePackageVersion --kind '${{ matrix.kind }}' -r 'linux-${{ matrix.cpu }}' -y
+            if ($LASTEXITCODE -ne 0) { throw 'PupNet packaging failed.' }
+          }
+          finally {
+            Pop-Location
+          }
         env:
           CANONICAL_PUBLISH_DIRECTORY: ${{ github.workspace }}/artifacts/publish/linux-${{ matrix.cpu }}
       - name: Change Name
-        run: mv "${{ matrix.package-head }}${{ steps.version.outputs.content }}-1${{ matrix.package-tail }}.${{ matrix.kind }}" "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}"
-        working-directory: ./script/pupnet/output/
+        shell: pwsh
+        run: |
+          $version = ./script/resolve-release-version.ps1 -Version '${{ steps.version.outputs.content }}'
+          $source = "script/pupnet/output/${{ matrix.package-head }}$($version.NativePackageVersion)-1${{ matrix.package-tail }}.${{ matrix.kind }}"
+          $destination = "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}"
+          Rename-Item -LiteralPath $source -NewName $destination
       - name: Validate packaged runtime
         if: ${{ matrix.cpu == 'x64' }}
         shell: pwsh
@@ -835,6 +857,9 @@ jobs:
           artifacts: artifacts/release-assets/*
           body: ${{ needs.changelog.outputs.release_body }}
           immutableCreate: true
+          makeLatest: ${{ needs.changelog.outputs.prerelease == 'true' && 'false' || 'legacy' }}
+          name: ${{ needs.changelog.outputs.release_name }}
+          prerelease: ${{ needs.changelog.outputs.prerelease }}
           replacesArtifacts: false
       - name: Verify published release identity
         shell: pwsh

@@ -36,8 +36,12 @@ if ([string]$release.tag_name -cne $ExpectedTag) {
 if ($release.draft -ne $false) {
     throw 'Published release is still a draft.'
 }
-if ($release.prerelease -ne $false) {
-    throw 'Published release was unexpectedly marked as a prerelease.'
+if (-not $ExpectedTag.StartsWith('v', [StringComparison]::Ordinal)) {
+    throw "Expected tag '$ExpectedTag' does not start with v."
+}
+$versionInfo = & (Join-Path $PSScriptRoot 'resolve-release-version.ps1') -Version $ExpectedTag.Substring(1)
+if ($release.prerelease -ne $versionInfo.IsPrerelease) {
+    throw 'Published release prerelease status does not match its version.'
 }
 if ($release.immutable -ne $true) {
     throw 'Published release is not immutable.'
