@@ -463,7 +463,7 @@ public sealed class ReleaseWorkflowArchitectureTests
             Path.Combine(RepositoryRoot, "script", "validate-release-version.ps1"));
 
         Assert.Contains("version.txt", validator, StringComparison.Ordinal);
-        Assert.Contains(@"^\d+\.\d+\.\d+$", validator, StringComparison.Ordinal);
+        Assert.Contains("resolve-release-version.ps1", validator, StringComparison.Ordinal);
         Assert.Contains(
             "$expectedTagRef = \"refs/tags/v$version\"",
             validator,
@@ -874,7 +874,7 @@ public sealed class ReleaseWorkflowArchitectureTests
     public void VersionFileIsTheOnlyProjectVersionSourceAndControlsAssemblyMetadata()
     {
         var versionText = File.ReadAllText(Path.Combine(RepositoryRoot, "version.txt")).Trim();
-        var expected = Version.Parse(versionText);
+        var expected = Version.Parse(versionText.Split('-', 2)[0]);
         var expectedAssemblyVersion = new Version(
             expected.Major,
             expected.Minor,

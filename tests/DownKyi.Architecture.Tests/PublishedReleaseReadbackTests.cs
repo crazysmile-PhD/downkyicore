@@ -29,6 +29,24 @@ public sealed class PublishedReleaseReadbackTests
     }
 
     [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task VerifierRequiresBetaToBeMarkedAsPrerelease(bool prerelease, int expectedFailure)
+    {
+        const string betaTag = "v9.8.7-beta.1";
+        var fixture = CreateFixture(tag: betaTag, prerelease: prerelease);
+        try
+        {
+            var exitCode = await RunVerifierAsync(fixture, betaTag).ConfigureAwait(true);
+            Assert.Equal(expectedFailure == 0, exitCode == 0);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Root, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("missing-asset")]
     [InlineData("extra-asset")]
     [InlineData("wrong-size")]
@@ -52,7 +70,7 @@ public sealed class PublishedReleaseReadbackTests
         }
     }
 
-    private static ReleaseFixture CreateFixture(string? mutation = null)
+    private static ReleaseFixture CreateFixture(string? mutation = null, string tag = Tag, bool prerelease = false)
     {
         var root = Path.Combine(Path.GetTempPath(), $"downkyi-release-readback-{Guid.NewGuid():N}");
         var assets = Path.Combine(root, "release-assets");
@@ -76,9 +94,9 @@ public sealed class PublishedReleaseReadbackTests
 
         var release = new JsonObject
         {
-            ["tag_name"] = Tag,
+            ["tag_name"] = tag,
             ["draft"] = false,
-            ["prerelease"] = false,
+            ["prerelease"] = prerelease,
             ["immutable"] = true,
             ["assets"] = remoteAssets
         };
@@ -125,7 +143,7 @@ public sealed class PublishedReleaseReadbackTests
         return new ReleaseFixture(root, assets, releaseJson);
     }
 
-    private static async Task<int> RunVerifierAsync(ReleaseFixture fixture)
+    private static async Task<int> RunVerifierAsync(ReleaseFixture fixture, string tag = Tag)
     {
         var startInfo = new ProcessStartInfo("pwsh") { UseShellExecute = false };
         string[] arguments =
@@ -134,7 +152,7 @@ public sealed class PublishedReleaseReadbackTests
             Path.Combine(RepositoryRoot, "script", "verify-published-release.ps1"),
             "-ReleaseJsonPath", fixture.ReleaseJson,
             "-AssetDirectory", fixture.Assets,
-            "-ExpectedTag", Tag
+            "-ExpectedTag", tag
         ];
         foreach (var argument in arguments)
         {

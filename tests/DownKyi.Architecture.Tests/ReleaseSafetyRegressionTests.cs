@@ -12,6 +12,51 @@ public sealed class ReleaseSafetyRegressionTests
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     private static readonly string RepositoryVersion =
         File.ReadAllText(Path.Combine(RepositoryRoot, "version.txt")).Trim();
+    private static readonly string RepositoryNativeVersion = RepositoryVersion.Replace("-", "~", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("1.11.1", "1.11.1", "1.11.1", false, "v1.11.1")]
+    [InlineData("1.11.2-beta.1", "1.11.2", "1.11.2~beta.1", true, "v1.11.2 Beta 1")]
+    [InlineData("1.11.2-beta.2", "1.11.2", "1.11.2~beta.2", true, "v1.11.2 Beta 2")]
+    public void ReleaseVersionResolvesStableAndBetaPackageIdentity(
+        string version, string core, string nativeVersion, bool prerelease, string name)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var wrapper = Path.Combine(root, "resolve.ps1");
+            File.WriteAllText(wrapper, "param($Script, $Version)\n& $Script -Version $Version | ConvertTo-Json -Compress\n");
+            var resolver = Path.Combine(RepositoryRoot, "script", "resolve-release-version.ps1");
+            var result = RunPowerShell(wrapper, ["-Script", resolver, "-Version", version], root);
+            Assert.Equal(0, result.ExitCode);
+            using var json = JsonDocument.Parse(result.StandardOutput);
+            Assert.Equal(core, json.RootElement.GetProperty("CoreVersion").GetString());
+            Assert.Equal(nativeVersion, json.RootElement.GetProperty("NativePackageVersion").GetString());
+            Assert.Equal(prerelease, json.RootElement.GetProperty("IsPrerelease").GetBoolean());
+            Assert.Equal(name, json.RootElement.GetProperty("ReleaseName").GetString());
+
+            File.WriteAllText(Path.Combine(root, "version.txt"), version);
+            var validator = Path.Combine(RepositoryRoot, "script", "validate-release-version.ps1");
+            Assert.Equal(0, RunPowerShell(validator, ["-RepositoryRoot", root, "-GitRef", $"refs/tags/v{version}"], root).ExitCode);
+            Assert.NotEqual(0, RunPowerShell(validator, ["-RepositoryRoot", root, "-GitRef", "refs/tags/v0.0.0"], root).ExitCode);
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData("1.11.2 Beta 1")]
+    [InlineData("1.11.2-beta.0")]
+    [InlineData("1.11.2-beta.01")]
+    [InlineData("1.11.2-rc.1")]
+    [InlineData("01.11.2")]
+    public void ReleaseVersionRejectsUnsupportedOrInvalidVersions(string version)
+    {
+        var resolver = Path.Combine(RepositoryRoot, "script", "resolve-release-version.ps1");
+        Assert.NotEqual(0, RunPowerShell(resolver, ["-Version", version], RepositoryRoot).ExitCode);
+    }
 
     [Fact]
     public void GenericReleaseWorkflowInvokesFailClosedReleaseGates()
@@ -481,6 +526,21 @@ public sealed class ReleaseSafetyRegressionTests
                 ],
                 root);
             Assert.Equal(0, expected.ExitCode);
+
+            var differentVersion = RepositoryVersion.Contains('-', StringComparison.Ordinal)
+                ? RepositoryVersion.Split('-', 2)[0]
+                : $"{RepositoryVersion}-beta.1";
+            var wrongInformationalVersion = RunPowerShell(
+                Path.Combine(RepositoryRoot, "script", "validate-publish-output.ps1"),
+                [
+                    "-PublishDirectory", runtime,
+                    "-RuntimeIdentifier", "win-x64",
+                    "-ExpectedVersion", differentVersion,
+                    "-OutputPath", Path.Combine(root, "wrong-version-manifest.json")
+                ],
+                root);
+            Assert.NotEqual(0, wrongInformationalVersion.ExitCode);
+            Assert.Contains("informational version", NormalizeDiagnostic(wrongInformationalVersion), StringComparison.Ordinal);
 
             var comparedManifest = RunPowerShell(
                 Path.Combine(RepositoryRoot, "script", "validate-publish-output.ps1"),
@@ -1133,7 +1193,7 @@ public sealed class ReleaseSafetyRegressionTests
                 ],
                 root);
             Assert.NotEqual(0, debResult.ExitCode);
-            Assert.Contains($"package version 1.1.2-1 does not match {RepositoryVersion}-1", NormalizeDiagnostic(debResult), StringComparison.Ordinal);
+            Assert.Contains($"package version 1.1.2-1 does not match {RepositoryNativeVersion}-1", NormalizeDiagnostic(debResult), StringComparison.Ordinal);
 
             var rpmPackage = CreateLinuxRpmPackage(root, "x86_64", "1.1.2");
             var rpmResult = RunPowerShell(
@@ -1147,7 +1207,7 @@ public sealed class ReleaseSafetyRegressionTests
                 ],
                 root);
             Assert.NotEqual(0, rpmResult.ExitCode);
-            Assert.Contains($"package EVR 0:1.1.2-1 does not match 0:{RepositoryVersion}-1", NormalizeDiagnostic(rpmResult), StringComparison.Ordinal);
+            Assert.Contains($"package EVR 0:1.1.2-1 does not match 0:{RepositoryNativeVersion}-1", NormalizeDiagnostic(rpmResult), StringComparison.Ordinal);
         }
         finally
         {
@@ -1165,7 +1225,7 @@ public sealed class ReleaseSafetyRegressionTests
         try
         {
             var validator = Path.Combine(RepositoryRoot, "script", "validate-release-package.ps1");
-            var releasePackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryVersion, release: "2");
+            var releasePackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryNativeVersion, release: "2");
             var releaseResult = RunPowerShell(
                 validator,
                 [
@@ -1177,9 +1237,9 @@ public sealed class ReleaseSafetyRegressionTests
                 ],
                 root);
             Assert.NotEqual(0, releaseResult.ExitCode);
-            Assert.Contains($"package EVR 0:{RepositoryVersion}-2 does not match 0:{RepositoryVersion}-1", NormalizeDiagnostic(releaseResult), StringComparison.Ordinal);
+            Assert.Contains($"package EVR 0:{RepositoryNativeVersion}-2 does not match 0:{RepositoryNativeVersion}-1", NormalizeDiagnostic(releaseResult), StringComparison.Ordinal);
 
-            var epochPackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryVersion, epoch: 1);
+            var epochPackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryNativeVersion, epoch: 1);
             var epochResult = RunPowerShell(
                 validator,
                 [
@@ -1191,7 +1251,7 @@ public sealed class ReleaseSafetyRegressionTests
                 ],
                 root);
             Assert.NotEqual(0, epochResult.ExitCode);
-            Assert.Contains($"package EVR 1:{RepositoryVersion}-1 does not match 0:{RepositoryVersion}-1", NormalizeDiagnostic(epochResult), StringComparison.Ordinal);
+            Assert.Contains($"package EVR 1:{RepositoryNativeVersion}-1 does not match 0:{RepositoryNativeVersion}-1", NormalizeDiagnostic(epochResult), StringComparison.Ordinal);
         }
         finally
         {
@@ -1227,7 +1287,7 @@ public sealed class ReleaseSafetyRegressionTests
             Assert.NotEqual(0, debResult.ExitCode);
             Assert.Contains("package identity downkyi-fixture does not match downkyi", NormalizeDiagnostic(debResult), StringComparison.Ordinal);
 
-            var rpmPackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryVersion, "downkyi-fixture");
+            var rpmPackage = CreateLinuxRpmPackage(root, "x86_64", RepositoryNativeVersion, "downkyi-fixture");
             var rpmResult = RunPowerShell(
                 validator,
                 [
@@ -1293,7 +1353,7 @@ public sealed class ReleaseSafetyRegressionTests
         bool crossFormatExecutable = false,
         bool mixedArchitectureLibrary = false)
     {
-        version ??= RepositoryVersion;
+        version ??= RepositoryNativeVersion;
         var packageRoot = Path.Combine(root, $"deb-{architecture}-{includeExecuteBits}-{ownerOnlyExecute}-{version}-{packageName}");
         var controlDirectory = Path.Combine(packageRoot, "DEBIAN");
         var runtime = Path.Combine(packageRoot, "usr", "lib", "downkyi");

@@ -87,11 +87,16 @@ if (Test-Path -LiteralPath $simpleTheme -PathType Leaf) {
 }
 
 $actualVersion = [Reflection.AssemblyName]::GetAssemblyName($downKyiAssembly).Version
-$expected = [Version]$ExpectedVersion
+$versionInfo = & (Join-Path $PSScriptRoot 'resolve-release-version.ps1') -Version $ExpectedVersion
+$expected = [Version]$versionInfo.CoreVersion
 if ($actualVersion.Major -ne $expected.Major -or
     $actualVersion.Minor -ne $expected.Minor -or
     $actualVersion.Build -ne $expected.Build) {
     throw "Published assembly version $actualVersion does not match expected version $ExpectedVersion."
+}
+$informationalVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($downKyiAssembly).ProductVersion
+if (($informationalVersion -split '\+', 2)[0] -cne $ExpectedVersion) {
+    throw "Published informational version $informationalVersion does not match expected version $ExpectedVersion."
 }
 
 $deps = Get-Content -LiteralPath $depsFile -Raw

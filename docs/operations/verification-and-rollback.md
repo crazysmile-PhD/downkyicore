@@ -229,6 +229,12 @@ pwsh ./script/validate-release-version.ps1 -GitRef "refs/tags/v$version"
 名稱、大小與 SHA-256 digest 對照本次已驗證的組裝輸出，因此仍會拒絕
 缺件、多餘件、位元組不一致、`.internal.*` 或散落的 per-package 驗證檔。
 
+測試版的 `version.txt` 使用 `major.minor.patch-beta.N`，tag 加上 `v`，
+例如 `v1.11.2-beta.1`；GitHub Release 以 `v1.11.2 Beta 1` 顯示並標記為
+prerelease，不取代最新正式版。程式保留完整語意化版本，macOS bundle
+metadata 使用數字版本，Debian／RPM 套件版本使用 `1.11.2~beta.1`，
+使測試版排序早於同號正式版。正式版仍使用 `major.minor.patch`。
+
 登入態 API audit 只能由明確授權的 operator 執行：
 
 ```powershell

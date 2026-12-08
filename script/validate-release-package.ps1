@@ -27,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'validate-release-version.ps1') -RepositoryRoot $repositoryRoot | Out-Null
 $expectedVersion = (Get-Content -LiteralPath (Join-Path $repositoryRoot 'version.txt') -Raw).Trim()
+$versionInfo = & (Join-Path $PSScriptRoot 'resolve-release-version.ps1') -Version $expectedVersion
 $package = (Resolve-Path -LiteralPath $PackagePath).Path
 $expectedManifestPath = (Resolve-Path -LiteralPath $ExpectedManifestPath).Path
 $approvedManifestPath = [IO.Path]::GetFullPath($OutputPath)
@@ -480,7 +481,7 @@ try {
             }
             $actualVersion = ((& dpkg-deb --field $package Version 2>&1) -join '').Trim()
             if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect Debian package version.' }
-            $expectedDebianVersion = "$expectedVersion-1"
+            $expectedDebianVersion = "$($versionInfo.NativePackageVersion)-1"
             if ($actualVersion -cne $expectedDebianVersion) {
                 throw "Debian package version $actualVersion does not match $expectedDebianVersion."
             }
@@ -498,7 +499,7 @@ try {
             }
             $actualEvr = ((& rpm -qp --queryformat '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' $package 2>&1) -join '').Trim()
             if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect RPM package EVR.' }
-            $expectedEvr = "0:$expectedVersion-1"
+            $expectedEvr = "0:$($versionInfo.NativePackageVersion)-1"
             if ($actualEvr -cne $expectedEvr) {
                 throw "RPM package EVR $actualEvr does not match $expectedEvr."
             }
