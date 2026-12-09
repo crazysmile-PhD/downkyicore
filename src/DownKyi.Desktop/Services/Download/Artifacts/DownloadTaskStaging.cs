@@ -162,7 +162,7 @@ internal sealed class DownloadTaskStaging
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _logger.LogDebugMessage("Empty staging parent cleanup could not complete.");
+            _logger.LogDebugMessage("Empty staging parent cleanup could not complete.", exception);
         }
     }
 

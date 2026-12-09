@@ -3,12 +3,14 @@ using DownKyi.Application.Downloads;
 using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
+using DownKyi.Infrastructure.Logging;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
@@ -47,7 +49,10 @@ public sealed class DownloadPipelineCommitBoundaryTests
             harness.Context.TaskId,
             "video-source",
             TestContext.Current.CancellationToken).ConfigureAwait(true);
-        var pipeline = harness.CreatePipeline(new ValidationFailureStage());
+        var provider = new ApplicationLogProvider(new ApplicationLogOptions(
+            Path.Combine(Path.GetDirectoryName(harness.PublishedOutput)!, "logs")));
+        await using var providerLifetime = provider.ConfigureAwait(true);
+        var pipeline = harness.CreatePipeline(provider.CreateLogger(nameof(DownloadPipeline)), new ValidationFailureStage());
 
         await pipeline.ExecuteAsync(
             harness.Context.TaskId,
@@ -60,6 +65,9 @@ public sealed class DownloadPipelineCommitBoundaryTests
         Assert.Empty(harness.Store.Current!.Plan.TransferFiles);
         Assert.Empty(harness.Store.Current.Transfer.CompletedFileKeys);
         Assert.Null(harness.Store.History);
+        var failure = Assert.Single(provider.GetRecentEvents(), entry => entry.Message.Contains("event=download.task.failed", StringComparison.Ordinal));
+        Assert.Contains("stage=validation; code=download.validate.synthetic-corruption; reason=Synthetic corrupt staged product.",
+            failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -427,7 +435,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
                 staging);
         }
 
-        public DownloadPipeline CreatePipeline(params IDownloadPipelineStage[] stages)
+        public DownloadPipeline CreatePipeline(ILogger logger, params IDownloadPipelineStage[] stages)
         {
             return new DownloadPipeline(
                 new DownloadExecutionContextFactory(_projectionStore, _settings, Staging),
@@ -435,7 +443,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
                 StateWriter,
                 FileService,
                 new DownloadTaskShutdownRecovery(_tasks, StateWriter),
-                NullLogger.Instance);
+                logger);
         }
 
         public void AssertSourcesAndSidecarsExist()

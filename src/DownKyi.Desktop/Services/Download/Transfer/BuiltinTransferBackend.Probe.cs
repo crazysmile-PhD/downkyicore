@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using DownKyi.Application.Diagnostics;
 using DownKyi.Infrastructure.Bilibili;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Utils;
@@ -22,8 +23,8 @@ internal sealed partial class BuiltinTransferBackend
             var network = _settingsStore.Current.Network;
             var proxy = ResolveProxyAddress(network);
             using var resolver = _addressResolverFactory(proxy);
-            var resolution = await resolver.ResolveAsync(address, network.UserAgent,
-                _cookieProvider.GetCookieHeader(), deadline.Token).ConfigureAwait(false);
+            var resolution = await ResolveAddressAsync(resolver, address, network.UserAgent,
+                "survey", deadline.Token).ConfigureAwait(false);
             if (resolution is not DownloadAddressAccepted accepted)
             {
                 return new DownloadSourceUnavailable();
@@ -35,10 +36,16 @@ internal sealed partial class BuiltinTransferBackend
 
             using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
             var ranges = response.StatusCode == HttpStatusCode.PartialContent;
-            if ((!ranges && response.StatusCode != HttpStatusCode.OK) ||
-                (ranges && response.Content.Headers.ContentRange is not { From: 0, Length: > 0 }))
+            if (!ranges && response.StatusCode != HttpStatusCode.OK)
             {
-                return new DownloadSourceUnavailable();
+                return Unavailable($"unexpected-status; httpStatus={(int)response.StatusCode}");
+            }
+
+            var contentRange = response.Content.Headers.ContentRange;
+            if (ranges && contentRange is not { From: 0, Length: > 0 })
+            {
+                return Unavailable($"invalid-content-range; httpStatus={(int)response.StatusCode}; " +
+                    $"responseStart={contentRange?.From}; responseTotalBytes={contentRange?.Length}");
             }
 
             var buffer = new byte[65536];
@@ -56,16 +63,24 @@ internal sealed partial class BuiltinTransferBackend
                 bytes += read;
             }
 
-            return bytes == 0 ? new DownloadSourceUnavailable() : new DownloadSourceReady(
+            return bytes == 0 ? Unavailable($"empty-body; httpStatus={(int)response.StatusCode}") : new DownloadSourceReady(
                 _clock.GetElapsedTime(started), bytes, ranges,
                 BuiltinRangeResourceIdentity.Create(accepted.Address, response).HasContinuityValidator);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            return new DownloadSourceUnavailable();
+            return Unavailable("timeout", exception);
         }
         catch (Exception exception) when (exception is HttpRequestException or System.IO.IOException or TimeoutException)
         {
+            return Unavailable("request-failed", exception);
+        }
+
+        DownloadSourceUnavailable Unavailable(string reason, Exception? exception = null)
+        {
+            _logger.LogWarningMessage(
+                $"Download source survey probe failed; source={DownloadDiagnosticLogger.ShortId(address)}; reason={reason}",
+                exception);
             return new DownloadSourceUnavailable();
         }
     }

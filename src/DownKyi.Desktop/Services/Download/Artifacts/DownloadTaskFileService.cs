@@ -120,11 +120,12 @@ internal sealed class DownloadTaskFileService
             throw new InvalidOperationException("Only a task-private staged file may be published.");
         }
 
-        if (!DownloadFileIntegrity.Check(fullSource).IsUsable)
+        var integrity = DownloadFileIntegrity.Check(fullSource);
+        if (!integrity.IsUsable)
         {
             return OperationResult.Failure(new OperationError(
                 "download.publish.invalid",
-                "An invalid staged artifact cannot be published.",
+                $"Staged artifact validation failed. {integrity.Reason}",
                 OperationErrorKind.Validation));
         }
 
@@ -139,8 +140,11 @@ internal sealed class DownloadTaskFileService
         {
             File.Move(fullSource, destination, overwrite: false);
         }
-        catch (IOException)
+        catch (IOException exception)
         {
+            _logger.LogWarningMessage(
+                $"Staged download could not be published; task={DownloadDiagnosticLogger.ShortId(context.TaskId.Value)}.",
+                exception);
             return OperationResult.Failure(new OperationError(
                 "download.publish.collision",
                 "The destination already exists or could not be published.",

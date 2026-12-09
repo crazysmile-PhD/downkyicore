@@ -210,6 +210,8 @@ public sealed class MuxFailureRecoveryTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal("download.cover.process", result.Error?.Code);
+        Assert.Contains($"The cover output could not be written. ffmpegStage=Cover; ffmpegFailure={failureKind}",
+            result.Error!.Message, StringComparison.Ordinal);
         var failure = DownloadActivityPresenter.CreateFailure(result.Error);
         Assert.True(failure.IsTransient);
         Assert.True(File.Exists(test.AudioFile));
@@ -239,6 +241,8 @@ public sealed class MuxFailureRecoveryTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal("download.mux.dash", result.Error?.Code);
+        Assert.Contains($"ffmpeg failed ffmpegStage=Media; ffmpegFailure={failureKind}",
+            result.Error!.Message, StringComparison.Ordinal);
         Assert.True(File.Exists(test.AudioFile));
         Assert.True(File.Exists(test.VideoFile));
         var task = await test.GetTaskAsync().ConfigureAwait(true);

@@ -17,7 +17,13 @@ internal static class BuiltinRangeCheckpoint
         if (metadataLength <= 0 || metadataLength > MaximumMetadataBytes)
         {
             throw new BuiltinResumeRejectedException(
-                "The built-in partial file has no valid resume metadata.");
+                "The built-in partial file has no valid resume metadata.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointMetadataLengthInvalid)
+                {
+                    ExpectedBytes = totalBytes,
+                    ActualBytes = storage.Length,
+                    MetadataBytes = metadataLength
+                });
         }
 
         var metadata = new byte[checked((int)metadataLength)];
@@ -30,17 +36,29 @@ internal static class BuiltinRangeCheckpoint
         }
         catch (JsonException exception)
         {
-            throw new BuiltinResumeRejectedException("The built-in resume metadata is malformed.", exception);
+            throw new BuiltinResumeRejectedException("The built-in resume metadata is malformed.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointJsonInvalid), exception);
         }
 
-        if (document == null || document.TotalFileSize != totalBytes ||
-            !TryValidateChunks(document.Chunks, totalBytes, out var chunks))
+        if (document == null)
         {
             throw new BuiltinResumeRejectedException(
-                "The built-in resume metadata does not match the media file.");
+                "The built-in resume metadata does not match the media file.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointDocumentMissing));
         }
 
-        return (chunks, document.ResourceIdentity);
+        if (document.TotalFileSize != totalBytes)
+        {
+            throw new BuiltinResumeRejectedException(
+                "The built-in resume metadata does not match the media file.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointLengthMismatch)
+                {
+                    ExpectedBytes = totalBytes,
+                    ActualBytes = document.TotalFileSize
+                });
+        }
+
+        return (ValidateChunks(document.Chunks, totalBytes), document.ResourceIdentity);
     }
 
     public static async Task WriteAsync(
@@ -65,15 +83,13 @@ internal static class BuiltinRangeCheckpoint
         await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool TryValidateChunks(
+    private static BuiltinRangeChunk[] ValidateChunks(
         BuiltinRangeResumeChunk?[]? serializedChunks,
-        long totalBytes,
-        out BuiltinRangeChunk[] chunks)
+        long totalBytes)
     {
-        chunks = [];
         if (serializedChunks is not { Length: > 0 })
         {
-            return false;
+            throw InvalidChunks(new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointChunksMissing));
         }
 
         var validated = new BuiltinRangeChunk[serializedChunks.Length];
@@ -81,18 +97,36 @@ internal static class BuiltinRangeCheckpoint
         for (var index = 0; index < serializedChunks.Length; index++)
         {
             var serialized = serializedChunks[index];
-            if (serialized == null
-                || serialized.Start != expectedStart
-                || serialized.End < serialized.Start
-                || serialized.End >= totalBytes)
+            BuiltinResumeRejectionDiagnostic Diagnose(BuiltinResumeValidation validation) => new(validation)
             {
-                return false;
+                ExpectedBytes = totalBytes,
+                ExpectedChunkStart = expectedStart,
+                ChunkIndex = index,
+                ChunkCount = serializedChunks.Length,
+                ChunkStart = serialized?.Start,
+                ChunkEnd = serialized?.End,
+                ChunkPosition = serialized?.Position
+            };
+
+            if (serialized == null)
+            {
+                throw InvalidChunks(Diagnose(BuiltinResumeValidation.CheckpointChunkMissing));
+            }
+
+            if (serialized.Start != expectedStart)
+            {
+                throw InvalidChunks(Diagnose(BuiltinResumeValidation.CheckpointChunkStartMismatch));
+            }
+
+            if (serialized.End < serialized.Start || serialized.End >= totalBytes)
+            {
+                throw InvalidChunks(Diagnose(BuiltinResumeValidation.CheckpointChunkEndInvalid));
             }
 
             var length = checked(serialized.End - serialized.Start + 1);
             if (serialized.Position < 0 || serialized.Position > length)
             {
-                return false;
+                throw InvalidChunks(Diagnose(BuiltinResumeValidation.CheckpointChunkPositionInvalid));
             }
 
             validated[index] = new BuiltinRangeChunk(
@@ -104,13 +138,19 @@ internal static class BuiltinRangeCheckpoint
 
         if (expectedStart != totalBytes)
         {
-            return false;
+            throw InvalidChunks(new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CheckpointCoverageIncomplete)
+            {
+                ExpectedBytes = totalBytes,
+                ActualBytes = expectedStart,
+                ChunkCount = serializedChunks.Length
+            });
         }
 
-        chunks = validated;
-        return true;
+        return validated;
     }
 
+    private static BuiltinResumeRejectedException InvalidChunks(BuiltinResumeRejectionDiagnostic diagnostic) =>
+        new("The built-in resume metadata does not match the media file.", diagnostic);
 }
 
 internal sealed record BuiltinRangeResumeDocument(

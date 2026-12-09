@@ -29,10 +29,13 @@ public static class ApplicationLoggerExtensions
         LoggerMessage.DefineScope<string, string, int>(
             "CorrelationId={CorrelationId} DownloadTask={DownloadTask} ChildProcess={ChildProcess}");
 
-    public static void LogDebugMessage(this ILogger logger, string message)
+    public static void LogDebugMessage(this ILogger logger, string message) =>
+        LogDebugMessage(logger, message, null);
+
+    public static void LogDebugMessage(this ILogger logger, string message, Exception? exception)
     {
         ArgumentNullException.ThrowIfNull(logger);
-        DebugMessage(logger, message, null);
+        DebugMessage(logger, message, exception);
     }
 
     public static void LogInformationMessage(this ILogger logger, string message)

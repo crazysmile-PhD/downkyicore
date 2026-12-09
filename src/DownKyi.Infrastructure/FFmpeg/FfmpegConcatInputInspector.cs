@@ -12,7 +12,8 @@ internal enum FfmpegConcatInputStatus
 
 internal readonly record struct FfmpegConcatInputInspection(
     FfmpegConcatInputStatus Status,
-    FfmpegOperationFailureKind FailureKind = FfmpegOperationFailureKind.None);
+    FfmpegOperationFailureKind FailureKind = FfmpegOperationFailureKind.None,
+    string? FailureReason = null);
 
 internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRunner)
 {
@@ -38,15 +39,15 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
         foreach (var segment in segments)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var probe = await processRunner.RunAsync(
-                FfmpegCommandFactory.BuildConcatInputProbe(segment.FilePath),
-                ProbeTimeout, cancellationToken).ConfigureAwait(false);
+            var command = FfmpegCommandFactory.BuildConcatInputProbe(segment.FilePath);
+            var probe = await processRunner.RunAsync(command, ProbeTimeout, cancellationToken).ConfigureAwait(false);
             if (!probe.Succeeded)
             {
                 var failure = probe.ToOperationFailureKind();
                 return new(FfmpegConcatInputStatus.Failed,
                     failure == FfmpegOperationFailureKind.InputInvalid
-                        ? FfmpegOperationFailureKind.ProcessFailure : failure);
+                        ? FfmpegOperationFailureKind.ProcessFailure : failure,
+                    $"segment={segment.Order}; {probe.FormatFailureDiagnostic(command.Operation)}");
             }
 
             try
@@ -57,7 +58,8 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
                     streams.ValueKind != JsonValueKind.Array ||
                     streams.EnumerateArray().Any(stream => stream.ValueKind != JsonValueKind.Object))
                 {
-                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid,
+                        $"Segment {segment.Order} inspection returned an invalid stream list.");
                 }
 
                 var videos = streams.EnumerateArray()
@@ -66,7 +68,8 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
                     .Where(stream => GetField(stream, "codec_type") == "audio").ToArray();
                 if (videos.Length == 0 || audioMode == FfmpegEmbeddedAudioMode.Required && audios.Length == 0)
                 {
-                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid,
+                        $"Segment {segment.Order} inspection found videoStreams={videos.Length}; audioStreams={audios.Length}; audioMode={audioMode}.");
                 }
 
                 IEnumerable<JsonElement> selectedAudio = audioMode switch
@@ -94,7 +97,8 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
             }
             catch (JsonException)
             {
-                return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid,
+                    $"Segment {segment.Order} inspection returned malformed JSON.");
             }
         }
 

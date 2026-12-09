@@ -131,10 +131,11 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             using var resolver = _addressResolverFactory(proxyAddress)
                 ?? throw new InvalidOperationException(
                     "The download address resolver factory returned no resolver.");
-            var resolution = await resolver.ResolveAsync(
+            var resolution = await ResolveAddressAsync(
+                resolver,
                 request.Urls[0],
                 network.UserAgent,
-                _cookieProvider.GetCookieHeader(),
+                "transfer",
                 request.CancellationToken).ConfigureAwait(true);
             DownloadAddressAccepted accepted;
             switch (resolution)
@@ -146,14 +147,10 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                     return DownloadTransferResult.Failed(
                         DownloadTransferFailureKind.CandidateRejected,
                         rejected.ErrorCode);
-                case DownloadAddressTimedOut:
+                case DownloadAddressFailure failure:
                     return DownloadTransferResult.Failed(
                         DownloadTransferFailureKind.TransientNetwork,
-                        "download.transfer.timeout");
-                case DownloadAddressTransportFailure:
-                    return DownloadTransferResult.Failed(
-                        DownloadTransferFailureKind.TransientNetwork,
-                        "download.transfer.network");
+                        failure.ErrorCode);
                 default:
                     throw new InvalidOperationException(
                         "The download address resolver returned an unknown outcome.");
@@ -214,10 +211,31 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             or UnauthorizedAccessException
             or AggregateException)
         {
+            var rejection = FindException<BuiltinResumeRejectedException>(exception);
             _logger.LogWarningMessage(
-                $"Built-in transfer failed; type={exception.GetType().Name}.");
+                $"Built-in transfer failed; type={exception.GetType().Name}; " +
+                $"task={DownloadDiagnosticLogger.ShortId(request.TaskId.Value)}; transfer={DownloadDiagnosticLogger.ShortId(request.FileName)}; " +
+                $"source={DownloadDiagnosticLogger.ShortId(request.Urls[0])}" +
+                (rejection == null ? "." : $"; {rejection.FormatDiagnostic()}"),
+                rejection == null ? exception : null);
             return ClassifyFailure(exception, reportedCanceled: false);
         }
+    }
+
+    private async Task<DownloadAddressResolution> ResolveAddressAsync(
+        IDownloadAddressResolver resolver, string address, string userAgent, string phase,
+        CancellationToken cancellationToken)
+    {
+        var resolution = await resolver.ResolveAsync(address, userAgent, _cookieProvider.GetCookieHeader(),
+            cancellationToken).ConfigureAwait(false);
+        if (resolution is DownloadAddressFailure failure)
+        {
+            _logger.LogWarningMessage(
+                $"Download address resolution failed; phase={phase}; source={DownloadDiagnosticLogger.ShortId(address)}; error={failure.ErrorCode}",
+                failure.Cause);
+        }
+
+        return resolution;
     }
 
     internal static DownloadTransferResult ClassifyFailure(

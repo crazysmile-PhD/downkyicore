@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Services.Download;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
@@ -13,16 +14,21 @@ namespace DownKyi.Tests;
 public sealed class BuiltinRangeDownloaderTests
 {
     [Theory]
-    [InlineData("{")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":null}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[]}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[null]}""")]
-    [InlineData("""{"TotalFileSize":13,"Chunks":[{"Start":0,"End":11,"Position":4}]}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":11,"Position":13}]}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":1,"End":11,"Position":0}]}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":5,"Position":4},{"Start":5,"End":11,"Position":0}]}""")]
-    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":5,"Position":4},{"Start":7,"End":11,"Position":0}]}""")]
-    public async Task InvalidCheckpointIsRejectedWithoutChangingRetainedBytes(string metadata)
+    [InlineData("{", "CheckpointJsonInvalid")]
+    [InlineData("null", "CheckpointDocumentMissing")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":null}""", "CheckpointChunksMissing")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[]}""", "CheckpointChunksMissing")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[null]}""", "CheckpointChunkMissing")]
+    [InlineData("""{"TotalFileSize":13,"Chunks":[{"Start":0,"End":11,"Position":4}]}""", "CheckpointLengthMismatch")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":11,"Position":13}]}""", "CheckpointChunkPositionInvalid")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":11,"Position":-1}]}""", "CheckpointChunkPositionInvalid")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":12,"Position":0}]}""", "CheckpointChunkEndInvalid")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":-1,"Position":0}]}""", "CheckpointChunkEndInvalid")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":10,"Position":0}]}""", "CheckpointCoverageIncomplete")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":1,"End":11,"Position":0}]}""", "CheckpointChunkStartMismatch")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":5,"Position":4},{"Start":5,"End":11,"Position":0}]}""", "CheckpointChunkStartMismatch")]
+    [InlineData("""{"TotalFileSize":12,"Chunks":[{"Start":0,"End":5,"Position":4},{"Start":7,"End":11,"Position":0}]}""", "CheckpointChunkStartMismatch")]
+    public async Task InvalidCheckpointIsRejectedWithoutChangingRetainedBytes(string metadata, string validation)
     {
         var payload = CreatePayload(12);
         using var handler = new RangePayloadHandler(payload);
@@ -34,12 +40,72 @@ public sealed class BuiltinRangeDownloaderTests
             await File.WriteAllBytesAsync(target + ".download", retained, TestContext.Current.CancellationToken);
             using var downloader = CreateDownloader(handler, parallelCount: 2, segmentSize: 4);
 
-            await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() =>
+            var exception = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() =>
                 downloader.DownloadAsync(target, payload.Length, TestContext.Current.CancellationToken));
 
+            Assert.Contains($"validation={validation}", exception.FormatDiagnostic(), StringComparison.Ordinal);
             Assert.Empty(handler.ChunkRanges);
             Assert.False(File.Exists(target));
             Assert.Equal(retained, await File.ReadAllBytesAsync(target + ".download", TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("status", "ChunkStatusInvalid", "httpStatus=200")]
+    [InlineData("range", "ChunkContentRangeInvalid", "responseStart=1")]
+    [InlineData("unit", "ChunkContentRangeInvalid", "rangeUnitIsBytes=False")]
+    [InlineData("length", "ChunkLengthMismatch", "responseContentLength=12")]
+    [InlineData("unsatisfiable", "RangeNotSatisfiable", "httpStatus=416")]
+    public async Task RangeFallbackLogsTheFailedValidationAndSafeResponseFields(
+        string failure, string validation, string responseField)
+    {
+        var payload = CreatePayload(12);
+        const string privateValue = "private-header-value";
+        using var handler = new RangeRejectedThenSequentialPayloadHandler(payload,
+            entityTag: $"\"{privateValue}\"",
+            rejectedResponseMutation: response =>
+            {
+                response.Headers.Add("Set-Cookie", $"SESSDATA={privateValue}");
+                response.ReasonPhrase = privateValue;
+                if (failure is "range" or "unit" or "length")
+                {
+                    response.StatusCode = HttpStatusCode.PartialContent;
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(
+                        failure == "range" ? 1 : 0, 3, payload.Length)
+                    {
+                        Unit = failure == "unit" ? privateValue : "bytes"
+                    };
+                }
+                else if (failure == "unsatisfiable")
+                {
+                    response.StatusCode = HttpStatusCode.RequestedRangeNotSatisfiable;
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(payload.Length);
+                }
+            });
+        var logger = new RecordingLogger();
+        var directory = CreateTemporaryDirectory("range-validation-log");
+        var target = Path.Combine(directory, "media.bin");
+        try
+        {
+            using var downloader = CreateDownloader(handler, parallelCount: 1, segmentSize: 4,
+                address: new Uri($"https://media.invalid/private-file?token={privateValue}"), logger: logger);
+
+            await downloader.DownloadAsync(target, payload.Length, TestContext.Current.CancellationToken);
+
+            var warning = Assert.Single(logger.Warnings);
+            Assert.Contains($"validation={validation}", warning, StringComparison.Ordinal);
+            Assert.Contains(responseField, warning, StringComparison.Ordinal);
+            Assert.Contains("requestStart=0", warning, StringComparison.Ordinal);
+            Assert.Contains("requestEnd=3", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(privateValue, warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-file", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(directory, warning, StringComparison.Ordinal);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, TestContext.Current.CancellationToken));
+            Assert.Equal(1, handler.SequentialRequests);
         }
         finally
         {
@@ -303,14 +369,23 @@ public sealed class BuiltinRangeDownloaderTests
         }
     }
 
-    [Fact]
-    public async Task ChangedValidatorOnIgnoredRangeDoesNotFallback()
+    [Theory]
+    [InlineData(false, "Mismatch")]
+    [InlineData(true, "Unavailable")]
+    public async Task ChangedValidatorOnIgnoredRangeDoesNotFallback(bool omitValidator, string comparison)
     {
         var payload = CreatePayload(12);
         using var handler = new RangeRejectedThenSequentialPayloadHandler(
             payload,
             entityTag: "\"resource-v1\"",
-            rejectedEntityTag: "\"resource-v2\"");
+            rejectedEntityTag: "\"resource-v2\"",
+            rejectedResponseMutation: response =>
+            {
+                if (omitValidator)
+                {
+                    response.Headers.ETag = null;
+                }
+            });
         var directory = CreateTemporaryDirectory("range-sequential-changed-validator");
         var target = Path.Combine(directory, "media.bin");
         try
@@ -320,11 +395,21 @@ public sealed class BuiltinRangeDownloaderTests
                 parallelCount: 1,
                 segmentSize: 4);
 
-            await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(
+            var exception = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(
                 target,
                 payload.Length,
                 TestContext.Current.CancellationToken));
 
+            var diagnostic = exception.FormatDiagnostic();
+            Assert.Contains("validation=ChunkIdentityUnconfirmed", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("could not be confirmed", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("httpStatus=200", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("requestStart=0", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("requestEnd=3", diagnostic, StringComparison.Ordinal);
+            Assert.Contains($"etagComparison={comparison}", diagnostic, StringComparison.Ordinal);
+            Assert.Contains($"identityComparison={comparison}", diagnostic, StringComparison.Ordinal);
+            Assert.DoesNotContain("resource-v1", diagnostic, StringComparison.Ordinal);
+            Assert.DoesNotContain("resource-v2", diagnostic, StringComparison.Ordinal);
             Assert.Equal(2, handler.RangeRequests);
             Assert.Equal(0, handler.SequentialRequests);
             Assert.False(File.Exists(target));
@@ -998,13 +1083,48 @@ public sealed class BuiltinRangeDownloaderTests
                 parallelCount: 1,
                 segmentSize: 4);
 
-            await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(
+            var exception = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(
                 target,
                 payload.Length,
                 TestContext.Current.CancellationToken));
 
+            var diagnostic = exception.FormatDiagnostic();
+            Assert.Contains("validation=ChunkIdentityMismatch", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("httpStatus=206", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("etagComparison=Mismatch", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("lastModifiedComparison=Unavailable", diagnostic, StringComparison.Ordinal);
             Assert.Equal([(0L, 3L)], handler.ChunkRanges);
             Assert.Equal(["\"resource-v1\""], handler.IfRangeValues);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ChangedLastModifiedReportsTheValidatorThatRejectedTheFirstChunk()
+    {
+        var payload = CreatePayload(12);
+        var modified = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        using var handler = new RangePayloadHandler(payload, entityTag: null,
+            lastModified: modified, responseDate: modified.AddHours(1),
+            chunkLastModified: modified.AddSeconds(1));
+        var directory = CreateTemporaryDirectory("range-last-modified-diagnostic");
+        var target = Path.Combine(directory, "media.bin");
+        try
+        {
+            using var downloader = CreateDownloader(handler, parallelCount: 1, segmentSize: 4);
+
+            var exception = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(
+                target, payload.Length, TestContext.Current.CancellationToken));
+
+            var diagnostic = exception.FormatDiagnostic();
+            Assert.Contains("validation=ChunkIdentityMismatch", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("etagComparison=Unavailable", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("lastModifiedComparison=Mismatch", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("identityComparison=Mismatch", diagnostic, StringComparison.Ordinal);
+            Assert.False(File.Exists(target));
         }
         finally
         {
@@ -1191,7 +1311,8 @@ public sealed class BuiltinRangeDownloaderTests
         TimeSpan? readStallTimeout = null,
         Uri? address = null,
         DownloadBandwidthLimiter.TransferLease? bandwidthLimiter = null,
-        Action<int>? planCreated = null)
+        Action<int>? planCreated = null,
+        ILogger? logger = null)
     {
         return new BuiltinRangeDownloader(
             handler,
@@ -1202,7 +1323,7 @@ public sealed class BuiltinRangeDownloaderTests
                 CarriesCredentials: false),
             parallelCount,
             static (_, _) => { },
-            NullLogger.Instance,
+            logger ?? NullLogger.Instance,
             segmentSize,
             readStallTimeout,
             disposeHandler: false,
@@ -1348,6 +1469,7 @@ public sealed class BuiltinRangeDownloaderTests
         private readonly bool _omitChunkValidators;
         private readonly DateTimeOffset? _lastModified;
         private readonly DateTimeOffset? _responseDate;
+        private readonly DateTimeOffset? _chunkLastModified;
         private int _failureReturned;
         private int _requests;
 
@@ -1363,7 +1485,8 @@ public sealed class BuiltinRangeDownloaderTests
             string? overlapEntityTag = null,
             bool omitChunkValidators = false,
             DateTimeOffset? lastModified = null,
-            DateTimeOffset? responseDate = null)
+            DateTimeOffset? responseDate = null,
+            DateTimeOffset? chunkLastModified = null)
         {
             _payload = payload ?? throw new ArgumentNullException(nameof(payload));
             _failOnceAtStart = failOnceAtStart;
@@ -1376,6 +1499,7 @@ public sealed class BuiltinRangeDownloaderTests
             _omitChunkValidators = omitChunkValidators;
             _lastModified = lastModified;
             _responseDate = responseDate;
+            _chunkLastModified = chunkLastModified;
             if (requiredConcurrentReads > 0)
             {
                 _readGate = new ConcurrentReadGate(requiredConcurrentReads);
@@ -1455,7 +1579,7 @@ public sealed class BuiltinRangeDownloaderTests
             }
             if (_lastModified != null && (isProbe || !_omitChunkValidators))
             {
-                response.Content.Headers.LastModified = _lastModified;
+                response.Content.Headers.LastModified = isProbe ? _lastModified : _chunkLastModified ?? _lastModified;
             }
             if (_responseDate != null)
             {
@@ -1502,7 +1626,8 @@ public sealed class BuiltinRangeDownloaderTests
         int? sequentialBodyLength = null,
         bool sequentialDeclaresLength = true,
         string? entityTag = null,
-        string? rejectedEntityTag = null)
+        string? rejectedEntityTag = null,
+        Action<HttpResponseMessage>? rejectedResponseMutation = null)
         : HttpMessageHandler
     {
         private int _rangeRequests;
@@ -1577,7 +1702,24 @@ public sealed class BuiltinRangeDownloaderTests
                 rejectedResponse.Headers.ETag = EntityTagHeaderValue.Parse(responseEntityTag);
             }
 
+            rejectedResponseMutation?.Invoke(rejectedResponse);
             return Task.FromResult(rejectedResponse);
+        }
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        private readonly ConcurrentQueue<string> _warnings = new();
+        public IReadOnlyCollection<string> Warnings => _warnings.ToArray();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                _warnings.Enqueue(formatter(state, exception));
+            }
         }
     }
 

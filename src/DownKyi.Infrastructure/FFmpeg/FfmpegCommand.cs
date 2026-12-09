@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using DownKyi.Application.Media;
+using DownKyi.Infrastructure.Logging;
 
 namespace DownKyi.Infrastructure.FFmpeg;
 
@@ -77,6 +78,25 @@ internal sealed record FfmpegProcessResult(
         return ContainsAny(EncoderUnavailableIndicators)
             ? FfmpegOperationFailureKind.EncoderUnavailable
             : FfmpegOperationFailureKind.ProcessFailure;
+    }
+
+    public string FormatFailureDiagnostic(string operation)
+    {
+        var error = StandardError.AsSpan().TrimEnd();
+        var start = error.Length;
+        for (var line = 0; line < 3 && start > 0; line++)
+        {
+            start = error[..start].TrimEnd().LastIndexOfAny('\r', '\n') + 1;
+        }
+
+        var detail = new SensitiveDataRedactor().Redact(error[start..].ToString());
+        if (detail.Length > 1024)
+        {
+            detail = string.Concat("…", detail.AsSpan(detail.Length - 1023));
+        }
+
+        return $"FFmpeg operation failed. operation={operation}; exit={ExitCode}; timedOut={TimedOut}; " +
+            $"failure={ToOperationFailureKind()}; stderr={(detail.Length == 0 ? "none" : detail)}";
     }
 
     private bool ContainsAny(string[] indicators) => indicators.Any(indicator =>

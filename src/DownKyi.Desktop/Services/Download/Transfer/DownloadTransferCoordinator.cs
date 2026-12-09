@@ -129,7 +129,9 @@ internal sealed class DownloadTransferCoordinator
                 lastResult.FailureKind,
                 lastResult.ErrorCode,
                 decision.Action,
-                decision.Delay));
+                decision.Delay) +
+                $"; task={DownloadDiagnosticLogger.ShortId(request.TaskId.Value)}; " +
+                $"transfer={DownloadDiagnosticLogger.ShortId(request.FileName)}; source={DownloadDiagnosticLogger.ShortId(currentAddress)}");
             if (decision.Delay > TimeSpan.Zero)
             {
                 await Task.Delay(

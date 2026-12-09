@@ -108,7 +108,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         {
             _logger.LogWarningMessage(
                 $"Built-in range transfer was rejected by the media server; " +
-                $"fallback=sequential; reason={exception.Message}");
+                $"fallback=sequential; task={DownloadDiagnosticLogger.ShortId(Path.GetFileName(targetFile))}; " +
+                $"source={DownloadDiagnosticLogger.ShortId(_address.AbsoluteUri)}; {exception.FormatDiagnostic()}");
             return await DownloadSequentialAsync(
                 targetFile,
                 sequentialExpectedBytes,
@@ -171,8 +172,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 or UnauthorizedAccessException)
             {
                 _logger.LogWarningMessage(
-                    $"Built-in range checkpoint failed while preserving the primary " +
-                    $"transfer failure; type={checkpointException.GetType().Name}.");
+                    $"Built-in range checkpoint failed while preserving the primary transfer failure; type={checkpointException.GetType().Name}.",
+                    checkpointException);
             }
 
             throw;
@@ -209,7 +210,9 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 throw new BuiltinRangeProtocolException(
-                    "The media server did not return a complete sequential response.");
+                    "The media server did not return a complete sequential response.",
+                    BuiltinResumeRejectionDiagnostic.FromResponse(
+                        BuiltinResumeValidation.SequentialStatusInvalid, response));
             }
 
             var totalBytes = response.Content.Headers.ContentLength ?? expectedBytes;
@@ -223,7 +226,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             if (expectedBytes > 0 && expectedBytes != totalBytes)
             {
                 throw new BuiltinResumeRejectedException(
-                    "The media length changed before the sequential transfer started.");
+                    "The media length changed before the sequential transfer started.",
+                    BuiltinResumeRejectionDiagnostic.FromResponse(
+                        BuiltinResumeValidation.SequentialLengthMismatch, response,
+                        expectedBytes: expectedBytes) with
+                    { ActualBytes = totalBytes });
             }
 
             var directory = Path.GetDirectoryName(temporaryFile);
@@ -277,7 +284,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                         cancellationToken).ConfigureAwait(false) != 0)
                 {
                     throw new BuiltinResumeRejectedException(
-                        "The sequential media response exceeded the expected length.");
+                        "The sequential media response exceeded the expected length.",
+                        BuiltinResumeRejectionDiagnostic.FromResponse(
+                            BuiltinResumeValidation.SequentialBodyTooLong, response,
+                            expectedBytes: totalBytes) with
+                        { ActualBytes = receivedBytes + 1 });
                 }
             }
             finally
@@ -296,8 +307,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 or UnauthorizedAccessException)
             {
                 _logger.LogWarningMessage(
-                    $"Built-in range checkpoint cleanup failed after the sequential " +
-                    $"transfer committed; type={cleanupException.GetType().Name}.");
+                    $"Built-in range checkpoint cleanup failed after the sequential transfer committed; type={cleanupException.GetType().Name}.",
+                    cleanupException);
             }
 
             return new BuiltinRangeDownloadResult(receivedBytes, totalBytes);
@@ -312,8 +323,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 or UnauthorizedAccessException)
             {
                 _logger.LogWarningMessage(
-                    $"Built-in sequential temporary cleanup failed while preserving the " +
-                    $"primary transfer failure; type={cleanupException.GetType().Name}.");
+                    $"Built-in sequential temporary cleanup failed while preserving the primary transfer failure; type={cleanupException.GetType().Name}.",
+                    cleanupException);
             }
 
             throw;
@@ -354,7 +365,10 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 || !string.Equals(contentRange.Unit, "bytes", StringComparison.OrdinalIgnoreCase))
             {
                 throw new BuiltinRangeProtocolException(
-                    "The range probe returned an invalid Content-Range header.");
+                    "The range probe returned an invalid Content-Range header.",
+                    BuiltinResumeRejectionDiagnostic.FromResponse(
+                        BuiltinResumeValidation.ProbeContentRangeInvalid, response, 0, 0,
+                        expectedBytes));
             }
 
             totalBytes = contentRange.Length.Value;
@@ -380,7 +394,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         if (expectedBytes > 0 && expectedBytes != totalBytes)
         {
             throw new BuiltinResumeRejectedException(
-                "The media length changed before the transfer started.");
+                "The media length changed before the transfer started.",
+                BuiltinResumeRejectionDiagnostic.FromResponse(
+                    BuiltinResumeValidation.ProbeLengthMismatch, response, 0, 0,
+                    expectedBytes) with
+                { ActualBytes = totalBytes });
         }
 
         return new BuiltinRangeProbe(
@@ -426,7 +444,13 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         if (!supportsRanges && (hasResumedBytes || chunks.Length != 1))
         {
             throw new BuiltinResumeRejectedException(
-                "The server no longer supports resuming the partial media file.");
+                "The server no longer supports resuming the partial media file.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.ResumeRangesUnsupported)
+                {
+                    ExpectedBytes = totalBytes,
+                    RetainedBytes = chunks.Sum(static chunk => chunk.Position),
+                    ChunkCount = chunks.Length
+                });
         }
 
         if (hasResumedBytes)
@@ -439,7 +463,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                     break;
                 case BuiltinRangeContinuity.Mismatch:
                     throw new BuiltinResumeRejectedException(
-                        "The built-in resume metadata does not match the media file.");
+                        "The built-in resume metadata does not match the media file.",
+                        new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.ResumeIdentityMismatch)
+                        {
+                            RetainedBytes = chunks.Sum(static chunk => chunk.Position)
+                        }.WithIdentity(persistedIdentity, resourceIdentity));
                 case BuiltinRangeContinuity.Unavailable:
                     resourceIdentity = await VerifyRetainedRangesAsync(
                         stream,
@@ -555,7 +583,10 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             == BuiltinRangeContinuity.Mismatch)
         {
             throw new BuiltinResumeRejectedException(
-                "The persisted resource identity changed before retained-range verification.");
+                "The persisted resource identity changed before retained-range verification.",
+                BuiltinResumeRejectionDiagnostic.FromResponse(
+                    BuiltinResumeValidation.RetainedIdentityMismatch, response,
+                    retainedStart, retainedEnd, totalBytes, persistedIdentity, retainedIdentity));
         }
 
         var source = await response.Content
@@ -608,7 +639,15 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                         .SequenceEqual(remoteBytes.AsSpan(0, blockLength)))
                 {
                     throw new BuiltinResumeRejectedException(
-                        "The persisted partial media does not match the current resource.");
+                        "The persisted partial media does not match the current resource.",
+                        BuiltinResumeRejectionDiagnostic.FromResponse(
+                            BuiltinResumeValidation.RetainedBytesMismatch, response,
+                            retainedStart, retainedEnd, totalBytes) with
+                        {
+                            RetainedBytes = resumeChunk.Position,
+                            MismatchBlockStart = fileOffset,
+                            ComparedBytes = blockLength
+                        });
                 }
 
                 fileOffset = checked(fileOffset + blockLength);
@@ -832,7 +871,9 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 }
                 catch (Exception exception) when (exception is HttpRequestException or HttpIOException or TimeoutException)
                 {
-                    _logger.LogDebugMessage($"Primary range failed during speculation; failure={exception.GetType().Name}.");
+                    _logger.LogWarningMessage(
+                        $"Primary range failed during speculation; failure={exception.GetType().Name}; chunkStart={chunk.Start}; chunkEnd={chunk.End}.",
+                        exception);
                 }
             }
 
@@ -848,7 +889,9 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                     throw;
                 }
 
-                _logger.LogDebugMessage($"Speculative range failed; failure={exception.GetType().Name}.");
+                _logger.LogWarningMessage(
+                    $"Speculative range failed; failure={exception.GetType().Name}; requestStart={candidateStart}; requestEnd={chunk.End}.",
+                    exception);
                 await primary.ConfigureAwait(false);
                 return false;
             }
@@ -879,7 +922,12 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         if (state.ResourceIdentity.CompareContinuity(BuiltinRangeResourceIdentity.Create(_address, response))
             != BuiltinRangeContinuity.Match)
         {
-            throw new BuiltinResumeRejectedException("A speculative range must confirm the same resource version.");
+            throw new BuiltinResumeRejectedException(
+                "A speculative range must confirm the same resource version.",
+                BuiltinResumeRejectionDiagnostic.FromResponse(
+                    BuiltinResumeValidation.SpeculativeIdentityUnconfirmed, response,
+                    start, end, state.TotalBytes, state.ResourceIdentity,
+                    BuiltinRangeResourceIdentity.Create(_address, response)));
         }
         var bytes = new byte[checked((int)(end - start + 1))];
         var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -918,7 +966,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 throw;
             }
 
-            _logger.LogDebugMessage($"Revoked range joined; failure={exception.GetType().Name}.");
+            _logger.LogDebugMessage($"Revoked range joined; failure={exception.GetType().Name}.", exception);
         }
     }
 
@@ -1019,14 +1067,24 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         if (actualBytes != expectedBytes)
         {
             throw new BuiltinResumeRejectedException(
-                "The completed built-in download does not match the expected length.");
+                "The completed built-in download does not match the expected length.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CompletedLengthMismatch)
+                {
+                    ExpectedBytes = expectedBytes,
+                    ActualBytes = actualBytes
+                });
         }
 
         var integrity = DownloadFileIntegrity.Check(targetFile, expectedBytes);
         if (!integrity.IsUsable)
         {
             throw new BuiltinResumeRejectedException(
-                integrity.Reason ?? "The completed built-in download is not usable.");
+                integrity.Reason ?? "The completed built-in download is not usable.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.CompletedIntegrityInvalid)
+                {
+                    ExpectedBytes = expectedBytes,
+                    ActualBytes = actualBytes
+                });
         }
 
         result = new BuiltinRangeDownloadResult(actualBytes, expectedBytes);
@@ -1136,6 +1194,14 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     {
         ThrowForHttpFailure(response);
         var expectedLength = checked(requestEnd - requestStart + 1);
+        BuiltinResumeRejectionDiagnostic Diagnose(BuiltinResumeValidation validation) =>
+            BuiltinResumeRejectionDiagnostic.FromResponse(
+                validation, response, requestStart, requestEnd, totalBytes,
+                resourceIdentity, BuiltinRangeResourceIdentity.Create(_address, response)) with
+            {
+                RangesSupported = supportsRanges
+            };
+
         if (supportsRanges
             && response.StatusCode == HttpStatusCode.OK
             && !string.IsNullOrWhiteSpace(resourceIdentity.IfRangeValue))
@@ -1145,37 +1211,48 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             if (continuity != BuiltinRangeContinuity.Match)
             {
                 throw new BuiltinResumeRejectedException(
-                    "The media response resource identity changed during the transfer.");
+                    "The media response resource identity could not be confirmed during the transfer.",
+                    Diagnose(BuiltinResumeValidation.ChunkIdentityUnconfirmed));
             }
 
             throw new BuiltinRangeProtocolException(
-                "The media server did not honor the requested byte range.");
+                "The media server did not honor the requested byte range.",
+                Diagnose(BuiltinResumeValidation.ChunkStatusInvalid));
         }
 
         if (supportsRanges)
         {
+            if (response.StatusCode != HttpStatusCode.PartialContent)
+            {
+                throw new BuiltinRangeProtocolException(
+                    "The media server did not honor the requested byte range.",
+                    Diagnose(BuiltinResumeValidation.ChunkStatusInvalid));
+            }
+
             var contentRange = response.Content.Headers.ContentRange;
-            if (response.StatusCode != HttpStatusCode.PartialContent
-                || contentRange?.From != requestStart
+            if (contentRange?.From != requestStart
                 || contentRange.To != requestEnd
                 || contentRange.Length != totalBytes
                 || !string.Equals(contentRange.Unit, "bytes", StringComparison.OrdinalIgnoreCase))
             {
                 throw new BuiltinRangeProtocolException(
-                    "The media server did not honor the requested byte range.");
+                    "The media server did not honor the requested byte range.",
+                    Diagnose(BuiltinResumeValidation.ChunkContentRangeInvalid));
             }
         }
         else if (response.StatusCode != HttpStatusCode.OK || requestStart != 0)
         {
             throw new BuiltinRangeProtocolException(
-                "The media server cannot resume the partial response.");
+                "The media server cannot resume the partial response.",
+                Diagnose(BuiltinResumeValidation.ChunkStatusInvalid));
         }
 
         if (response.Content.Headers.ContentLength is { } contentLength
             && contentLength != expectedLength)
         {
             throw new BuiltinRangeProtocolException(
-                "The media response length did not match the requested byte range.");
+                "The media response length did not match the requested byte range.",
+                Diagnose(BuiltinResumeValidation.ChunkLengthMismatch));
         }
 
         if (supportsRanges
@@ -1184,7 +1261,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             == BuiltinRangeContinuity.Mismatch)
         {
             throw new BuiltinResumeRejectedException(
-                "The media response resource identity changed during the transfer.");
+                "The media response resource identity changed during the transfer.",
+                Diagnose(BuiltinResumeValidation.ChunkIdentityMismatch));
         }
     }
 
@@ -1207,8 +1285,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
 
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
+            var range = response.RequestMessage?.Headers.Range?.Ranges.FirstOrDefault();
             throw new BuiltinRangeProtocolException(
-                "The media server rejected the requested resume range.");
+                "The media server rejected the requested resume range.",
+                BuiltinResumeRejectionDiagnostic.FromResponse(
+                    BuiltinResumeValidation.RangeNotSatisfiable, response, range?.From, range?.To));
         }
 
         throw new BuiltinHttpStatusException(response.StatusCode, retryAfter);
@@ -1331,6 +1412,8 @@ internal enum BuiltinRangeContinuity
 
 internal class BuiltinResumeRejectedException : IOException
 {
+    public BuiltinResumeRejectionDiagnostic Diagnostic { get; } = new(BuiltinResumeValidation.Unknown);
+
     public BuiltinResumeRejectedException()
     {
     }
@@ -1344,6 +1427,16 @@ internal class BuiltinResumeRejectedException : IOException
         : base(message, innerException)
     {
     }
+
+    public BuiltinResumeRejectedException(
+        string message, BuiltinResumeRejectionDiagnostic diagnostic, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Diagnostic = diagnostic;
+    }
+
+    public string FormatDiagnostic() => Diagnostic.Validation == BuiltinResumeValidation.Unknown
+        ? Diagnostic.Format() : $"{Diagnostic.Format()}; reason={Message}";
 
 }
 
@@ -1360,6 +1453,11 @@ internal sealed class BuiltinRangeProtocolException : BuiltinResumeRejectedExcep
 
     public BuiltinRangeProtocolException(string message, Exception innerException)
         : base(message, innerException)
+    {
+    }
+
+    public BuiltinRangeProtocolException(string message, BuiltinResumeRejectionDiagnostic diagnostic)
+        : base(message, diagnostic)
     {
     }
 }

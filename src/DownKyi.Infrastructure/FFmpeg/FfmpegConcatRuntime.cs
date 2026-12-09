@@ -59,7 +59,7 @@ internal sealed class FfmpegConcatRuntime
                 if (inspection.Status == FfmpegConcatInputStatus.Failed)
                 {
                     return FfmpegOperationResult.Failure(
-                        "A media segment could not be inspected.", inspection.FailureKind);
+                        inspection.FailureReason ?? "A media segment could not be inspected.", inspection.FailureKind);
                 }
 
                 canStreamCopy = inspection.Status == FfmpegConcatInputStatus.Compatible;
@@ -170,16 +170,17 @@ internal sealed class FfmpegConcatRuntime
 
     private void LogProcessResult(FfmpegCommand command, FfmpegProcessResult result)
     {
+        if (!result.Succeeded)
+        {
+            _logger.LogErrorMessage(result.FormatFailureDiagnostic(command.Operation));
+            return;
+        }
+
         var error = string.IsNullOrWhiteSpace(result.StandardError)
             ? "none"
             : result.StandardError.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "unknown";
         _logger.LogInformationMessage(
             $"FFmpeg operation completed. operation={command.Operation}; exitCode={result.ExitCode}; timedOut={result.TimedOut}; error={error}");
-        if (!result.Succeeded)
-        {
-            _logger.LogErrorMessage(
-                $"FFmpeg operation failed. operation={command.Operation}; exit={result.ExitCode}; timedOut={result.TimedOut}");
-        }
     }
 
     private void DeleteFile(string file)

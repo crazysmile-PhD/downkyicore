@@ -79,7 +79,7 @@ internal sealed class DownloadArtifactWriter
             {
                 return ArtifactFailure(
                     "download.artifact.cover.invalid",
-                    "The requested cover output is missing or invalid.");
+                    $"Cover output validation failed. {integrity.Reason}");
             }
 
             return OperationResult.Success(DownloadArtifactWriteResult.Created(fileName));

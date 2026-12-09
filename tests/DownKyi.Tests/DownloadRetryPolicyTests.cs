@@ -1,10 +1,14 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using DownKyi.Infrastructure.Downloads;
+using DownKyi.Infrastructure.Logging;
 using DownKyi.Services.Download;
+using DownKyi.TestInfrastructure;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
@@ -443,23 +447,26 @@ public sealed class DownloadRetryPolicyTests
     [Theory]
     [InlineData("sidecar")]
     [InlineData("error-payload")]
+    [InlineData("length")]
     public async Task BuiltinBackendRejectsInvalidCompletedTargetBeforeResolvingAddress(
         string invalidKind)
     {
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
-            settings.Store,
-            new DownloadDiagnosticLogger(
-                NullLogger<DownloadDiagnosticLogger>.Instance),
-            NullLogger<BuiltinTransferBackend>.Instance);
         var directory = CreateTemporaryDirectory("invalid-completed-target");
-        const string fileName = "media.bin";
+        const string fileName = "private-video-title.bin";
         var target = Path.Combine(directory, fileName);
         var payload = invalidKind == "error-payload"
             ? "<html>expired media response</html>"u8.ToArray()
             : new byte[] { 1, 2, 3, 4 };
         try
         {
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
+                settings.Store,
+                new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
+                loggerFactory.CreateLogger<BuiltinTransferBackend>());
             await File.WriteAllBytesAsync(
                 target,
                 payload,
@@ -475,9 +482,9 @@ public sealed class DownloadRetryPolicyTests
             var request = CreateRequestAt(
                 directory,
                 fileName,
-                "https://unresolvable.invalid/media") with
+                "https://unresolvable.invalid/media?token=private-request-value") with
             {
-                ExpectedBytes = payload.Length,
+                ExpectedBytes = payload.Length + (invalidKind == "length" ? 1 : 0),
                 CancellationToken = TestContext.Current.CancellationToken
             };
 
@@ -486,11 +493,95 @@ public sealed class DownloadRetryPolicyTests
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
             Assert.Equal(DownloadTransferFailureKind.ResumeRejected, result.FailureKind);
             Assert.Equal("download.transfer.resume-rejected", result.ErrorCode);
+
+            var events = await ReadFeedbackEventsAsync(provider, TestContext.Current.CancellationToken);
+            Assert.Contains(invalidKind == "length" ? "CompletedLengthMismatch" : "CompletedIntegrityInvalid",
+                events, StringComparison.Ordinal);
+            Assert.Contains("expectedBytes=", events, StringComparison.Ordinal);
+            Assert.Contains("actualBytes=", events, StringComparison.Ordinal);
+            Assert.Contains("reason=", events, StringComparison.Ordinal);
+            Assert.Contains($"task={DownloadDiagnosticLogger.ShortId(request.TaskId.Value)}", events, StringComparison.Ordinal);
+            Assert.Contains($"transfer={DownloadDiagnosticLogger.ShortId(fileName)}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain(fileName, events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-request-value", events, StringComparison.Ordinal);
+            Assert.DoesNotContain(directory, events, StringComparison.Ordinal);
         }
         finally
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceSurveyAndTransferExportTheCauseOfNetworkFailures(bool failResolution)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var settings = new TestSettingsStore();
+        var directory = CreateTemporaryDirectory("transfer-log");
+        const string address = "https://cdn.invalid/media?token=private-signature";
+        try
+        {
+            var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.ServiceUnavailable,
+                Body: "private-response-body", Headers: new Dictionary<string, string> { ["Set-Cookie"] = "private-cookie" }));
+            await using var serverLifetime = server.ConfigureAwait(true);
+            DownloadAddressResolution resolution = failResolution
+                ? new DownloadAddressTransportFailure
+                {
+                    Cause = new HttpRequestException(HttpRequestError.NameResolutionError,
+                        $"Name lookup failed for {address}", new SocketException((int)SocketError.HostNotFound))
+                }
+                : new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "fixture", false));
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
+                new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
+                loggerFactory.CreateLogger<BuiltinTransferBackend>(), _ => new StubAddressResolver(resolution, []));
+
+            Assert.IsType<DownloadSourceUnavailable>(await backend.ProbeAsync(address, cancellationToken));
+            var result = await backend.TransferAsync(CreateRequestAt(directory, "private-title", address) with
+            {
+                CancellationToken = cancellationToken
+            });
+
+            Assert.Equal(DownloadTransferFailureKind.TransientNetwork, result.FailureKind);
+            var events = await ReadFeedbackEventsAsync(provider, cancellationToken);
+            if (failResolution)
+            {
+                Assert.Equal("download.transfer.network", result.ErrorCode);
+                Assert.Contains("phase=survey", events, StringComparison.Ordinal);
+                Assert.Contains("phase=transfer", events, StringComparison.Ordinal);
+                Assert.Contains("Name lookup failed", events, StringComparison.Ordinal);
+                Assert.Contains("HTTP request error: NameResolutionError", events, StringComparison.Ordinal);
+                Assert.Contains("Socket error: HostNotFound", events, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal("download.transfer.http-server-error", result.ErrorCode);
+                Assert.Contains("reason=unexpected-status; httpStatus=503", events, StringComparison.Ordinal);
+                Assert.Contains("HTTP status: 503", events, StringComparison.Ordinal);
+            }
+
+            Assert.Contains($"source={DownloadDiagnosticLogger.ShortId(address)}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task<string> ReadFeedbackEventsAsync(ApplicationLogProvider provider, CancellationToken cancellationToken)
+    {
+        var package = await provider.ExportFeedbackPackageAsync(cancellationToken).ConfigureAwait(true);
+        using var archive = await ZipFile.OpenReadAsync(package, cancellationToken).ConfigureAwait(true);
+        var entry = Assert.Single(archive.Entries, item => item.FullName == "events.jsonl");
+        var stream = await entry.OpenAsync(cancellationToken).ConfigureAwait(true);
+        await using var streamLifetime = stream.ConfigureAwait(true);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(true);
     }
 
     [Fact]

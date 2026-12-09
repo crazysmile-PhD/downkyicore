@@ -708,6 +708,7 @@ public sealed class DownloadArtifactStageTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal("download.artifact.cover.invalid", result.Error?.Code);
+        Assert.Contains("actualBytes=0", result.Error!.Message, StringComparison.Ordinal);
         var task = await context.GetTaskAsync().ConfigureAwait(true);
         AssertPhysicalArtifactsAreDurablyOwned(context, task);
         Assert.Single(context.GetPhysicalArtifactFiles());

@@ -418,8 +418,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         }
         else
         {
-            _logger.LogErrorMessage(
-                $"FFmpeg operation failed. operation={operation}; exit={result.ExitCode}; timedOut={result.TimedOut}");
+            _logger.LogErrorMessage(result.FormatFailureDiagnostic(operation));
         }
     }
 
