@@ -31,6 +31,7 @@ internal sealed class FfmpegDiagnostic
     private int _previousLength;
     private int _indicator = Indicators.Length;
     private bool _oversized;
+    private string? _firstError;
 
     public FfmpegOperationFailureKind Kind => _indicator == Indicators.Length
         ? FfmpegOperationFailureKind.ProcessFailure : Indicators[_indicator].Kind;
@@ -98,7 +99,17 @@ internal sealed class FfmpegDiagnostic
             progress?.Invoke(line);
             return;
         }
-        while (_lines.Count > 0 && (_lines.Count == 3 || _tailLength + line.Length > Limit))
+        if (_firstError == null && (line.Contains("[error] ", StringComparison.Ordinal) ||
+            line.Contains("[fatal] ", StringComparison.Ordinal) || line.Contains("[panic] ", StringComparison.Ordinal)))
+        {
+            _firstError = line;
+            _lines.Clear();
+            _tailLength = 0;
+            return;
+        }
+        var available = _firstError == null ? Limit : Limit - _firstError.Length - 1;
+        if (line.Length > available) return;
+        while (_lines.Count > 0 && (_lines.Count == (_firstError == null ? 3 : 2) || _tailLength + line.Length > available))
             _tailLength -= _lines.Dequeue().Length + 1;
         _lines.Enqueue(line);
         _tailLength += line.Length + 1;
@@ -108,7 +119,8 @@ internal sealed class FfmpegDiagnostic
     {
         EndLine(progress);
         var reason = _indicator == Indicators.Length ? string.Empty : Indicators[_indicator].Text;
-        var detail = new SensitiveDataRedactor().Redact(string.Join('\n', _lines));
+        var tail = string.Join('\n', _lines);
+        var detail = new SensitiveDataRedactor().Redact(_firstError == null ? tail : $"{_firstError}\n{tail}".TrimEnd());
         if (reason.Length > 0 && !detail.AsSpan(0, Math.Min(detail.Length, Limit - 1)).Contains(reason, StringComparison.OrdinalIgnoreCase))
             detail = $"{reason}\n{detail}";
         Detail = detail.Length <= Limit ? detail : string.Concat(detail.AsSpan(0, Limit - 1), "…");
