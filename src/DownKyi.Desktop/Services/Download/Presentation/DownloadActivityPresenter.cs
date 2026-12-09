@@ -154,7 +154,12 @@ internal sealed class DownloadActivityPresenter
     public static string FormatFailureDetails(DownloadFailure failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        var detail = failure.Detail ?? DictionaryResource.GetString(GetFailureDetailsResourceKey(failure.Code));
+        var guidanceKey = GetFailureDetailsResourceKey(failure.Code);
+        var detail = failure.Detail;
+        if (string.IsNullOrEmpty(detail))
+            detail = DictionaryResource.GetString(guidanceKey);
+        else if (failure.Code != "download.transfer.resume-rejected" && guidanceKey != "DownloadFailureGenericDetails")
+            detail = $"{detail}\n{DictionaryResource.GetString(guidanceKey)}".TrimEnd();
         var code = IsSafeDiagnosticCode(failure.Code)
             ? failure.Code
             : DictionaryResource.GetString("DownloadFailureUnknownCode");

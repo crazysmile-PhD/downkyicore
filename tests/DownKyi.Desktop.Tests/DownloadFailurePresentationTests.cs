@@ -48,6 +48,12 @@ public sealed class DownloadFailurePresentationTests
             Assert.Contains("已经尝试切换并刷新地址", details, StringComparison.Ordinal);
             Assert.Contains("download.transfer.http-403", details, StringComparison.Ordinal);
             Assert.DoesNotContain("private-value", details, StringComparison.Ordinal);
+
+            var reported = DownloadActivityPresenter.CreateFailure(error with { UserDetail = "下载源返回了 HTTP 403。" });
+            var reportedDetails = DownloadActivityPresenter.FormatFailureDetails(reported);
+            Assert.StartsWith("下载源返回了 HTTP 403。", reportedDetails, StringComparison.Ordinal);
+            Assert.Contains("已经尝试切换并刷新地址", reportedDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-value", reportedDetails, StringComparison.Ordinal);
         });
     }
 
