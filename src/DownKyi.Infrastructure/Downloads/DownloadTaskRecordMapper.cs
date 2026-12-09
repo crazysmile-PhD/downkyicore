@@ -91,7 +91,10 @@ internal static class DownloadTaskRecordMapper
                     ?? GetNullableString(reader, "download_status_title")
                     ?? "Stored download failed.",
                 !reader.IsDBNull(reader.GetOrdinal("failure_transient"))
-                    && reader.GetBoolean(reader.GetOrdinal("failure_transient")));
+                    && reader.GetBoolean(reader.GetOrdinal("failure_transient")))
+            {
+                Detail = GetNullableString(reader, "failure_detail")
+            };
         }
 
         var createdAt = ReadTimestamp(reader, "created_at_utc");

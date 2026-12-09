@@ -13,7 +13,7 @@ namespace DownKyi.Services.Download;
 internal sealed partial class BuiltinTransferBackend
 {
     public async Task<DownloadSourceObservation> ProbeAsync(
-        string address, CancellationToken cancellationToken)
+        DownloadTransferRequest transfer, string address, CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3), _clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -24,7 +24,7 @@ internal sealed partial class BuiltinTransferBackend
             var proxy = ResolveProxyAddress(network);
             using var resolver = _addressResolverFactory(proxy);
             var resolution = await ResolveAddressAsync(resolver, address, network.UserAgent,
-                "survey", deadline.Token).ConfigureAwait(false);
+                "survey", transfer.DiagnosticContext(address), deadline.Token).ConfigureAwait(false);
             if (resolution is not DownloadAddressAccepted accepted)
             {
                 return new DownloadSourceUnavailable();
@@ -79,7 +79,7 @@ internal sealed partial class BuiltinTransferBackend
         DownloadSourceUnavailable Unavailable(string reason, Exception? exception = null)
         {
             _logger.LogWarningMessage(
-                $"Download source survey probe failed; source={DownloadDiagnosticLogger.ShortId(address)}; reason={reason}",
+                $"Download source survey probe failed; {transfer.DiagnosticContext(address)}; reason={reason}",
                 exception);
             return new DownloadSourceUnavailable();
         }

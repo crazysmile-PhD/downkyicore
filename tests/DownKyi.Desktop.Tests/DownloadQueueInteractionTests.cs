@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Net;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -19,6 +20,7 @@ using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.Services.Download;
+using DownKyi.TestInfrastructure;
 using DownKyi.ViewModels.DownloadManager;
 using DownKyi.Views.DownloadManager;
 using Microsoft.Data.Sqlite;
@@ -28,6 +30,57 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class DownloadQueueInteractionTests
 {
+    [AvaloniaFact]
+    public async Task ClickingFailureDetailsOnAReopenedTaskShowsTheDownloaderReason()
+    {
+        using var fixture = new Fixture();
+        var directory = Directory.CreateTempSubdirectory("downkyi-click-reason-");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var clock = new SystemClock();
+            var database = Path.Combine(directory.FullName, "downloads.db");
+            var item = Item("BV-source", "Part one", DownloadStatus.WaitForDownload);
+            item.DownloadBase.FilePath = Path.Combine(directory.FullName, "episode");
+            var queued = DownloadTaskProjectionMapper.CreateNewTask(item, clock.UtcNow);
+            var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.PartialContent, "x",
+                Headers: new Dictionary<string, string> { ["Content-Range"] = "bytes 0-0/5" }));
+            await using var serverLifetime = server.ConfigureAwait(true);
+            using var handler = new SocketsHttpHandler { UseProxy = false };
+            using var downloader = new BuiltinRangeDownloader(handler, server.Url, new DownloadRequestHeaders([], "test", false),
+                1, (_, _) => { }, NullLogger.Instance, disposeHandler: false);
+            var rejection = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() =>
+                downloader.DownloadAsync(Path.Combine(directory.FullName, "segment"), 4, token)).ConfigureAwait(true);
+            var error = BuiltinTransferBackend.ClassifyFailure(rejection, reportedCanceled: false).ToOperationError();
+            using (var store = new SqliteDownloadTaskStore(new(database), clock))
+            {
+                var failed = queued.Start(clock.UtcNow).RequireValue()
+                    .Fail(DownloadActivityPresenter.CreateFailure(error), clock.UtcNow).RequireValue();
+                Assert.True((await store.AddAsync(failed, token).ConfigureAwait(true)).IsSuccess);
+            }
+            using var reopened = new SqliteDownloadTaskStore(new(database), clock);
+            var restored = Assert.Single(await reopened.GetUnfinishedAsync(token).ConfigureAwait(true));
+            fixture.State.AddDownloading(DownloadTaskProjectionMapper.ToDownloadingItem(restored));
+            fixture.Show();
+            var button = Named<Button>(fixture.List, "NameTaskFailureDetailsButton");
+            var panel = Named<Border>(fixture.List, "NameTaskFailureDetailsPanel");
+            Assert.Equal("查看原因", button.Content);
+            Assert.False(panel.IsVisible);
+            fixture.Click(button);
+            Assert.True(panel.IsVisible);
+            var details = Named<TextBlock>(panel, "NameTaskFailureDetailsText").Text;
+            Assert.Contains("预计下载 4 字节，下载源返回了 5 字节。", details, StringComparison.Ordinal);
+            Assert.Contains(error.Code, details, StringComparison.Ordinal);
+            fixture.Click(button);
+            Assert.False(panel.IsVisible);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            directory.Delete(true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task ShutdownDoesNotWaitForAStoppedUiDispatcherOrApplyItsLateCallback()
     {

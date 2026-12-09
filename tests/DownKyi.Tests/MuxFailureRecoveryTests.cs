@@ -223,6 +223,22 @@ public sealed class MuxFailureRecoveryTests
             ? FfmpegEmbeddedAudioMode.Required
             : FfmpegEmbeddedAudioMode.Excluded;
 
+    [Fact]
+    public async Task FailedProbePassesSegmentAndNativeCodeToTaskDetailsWithoutDiscardingInputs()
+    {
+        var test = await MuxTestContext.CreateAsync(DownloadContentSelection.None with { Video = true, MediaKind = DownloadMediaKind.Durl })
+            .ConfigureAwait(true);
+        await using var lifetime = test.ConfigureAwait(true);
+        await test.AddDurlSourcesAsync(2).ConfigureAwait(true);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure("Probe failed", FfmpegOperationFailureKind.ProcessFailure)
+            with
+        { ProbeError = new(2, -2, "No such file or directory") });
+        var result = await stage.ExecuteAsync(test.Execution, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var details = DownloadActivityPresenter.FormatFailureDetails(DownloadActivityPresenter.CreateFailure(result.Error));
+        Assert.Contains("segment 2: No such file or directory (-2)", details, StringComparison.Ordinal);
+        Assert.All(test.Execution.DurlDownloads, segment => Assert.True(File.Exists(segment.FilePath)));
+    }
+
     [Theory]
     [InlineData(FfmpegOperationFailureKind.ProcessFailure)]
     [InlineData(FfmpegOperationFailureKind.OutputIoFailure)]

@@ -668,4 +668,21 @@
     <system:String x:Key="DownloadConfirmationSelectionHint">Selects only the plans currently listed. Later arrivals remain unselected.</system:String>
     <system:String x:Key="DownloadConfirmationClose">Close panel</system:String>
     <system:String x:Key="DownloadConfirmationEmpty">No downloads need confirmation</system:String>
+    <system:String x:Key="DownloadSourceLengthMismatch">Expected {0} bytes, but the source reported {1} bytes.</system:String>
+    <system:String x:Key="DownloadLocalLengthMismatch">Expected {0} bytes, but the local file or checkpoint records {1} bytes.</system:String>
+    <system:String x:Key="DownloadSourceIdentityMismatch">Could not confirm the same media version. ETag: {0}, Last-Modified: {1}.</system:String>
+    <system:String x:Key="DownloadResumeUnknown">The source or local file could not be resumed.</system:String>
+    <system:String x:Key="DownloadHttpStatus">The source returned HTTP {0}.</system:String>
+    <system:String x:Key="DownloadDnsFailure">DNS could not resolve the download source.</system:String>
+    <system:String x:Key="DownloadRefreshAfterFailure">{0} Refreshing the download address also failed ({1}).</system:String>
+    <system:String x:Key="DownloadProbeFailure">FFprobe could not read segment {0}: {1} ({2}).</system:String>
+    <system:String x:Key="DownloadProbeMissing">Input file not found</system:String>
+    <system:String x:Key="DownloadProbeInvalid">Invalid media data in the input file</system:String>
+    <system:String x:Key="DownloadSourceTooLong">Expected {0} bytes, but received at least {1} bytes.</system:String>
+    <system:String x:Key="DownloadSequentialStatus">The source returned HTTP {0} when a complete file (HTTP 200) was requested.</system:String>
+    <system:String x:Key="DownloadRetainedMismatch">The saved data differs from the source in the block starting at byte {0} ({1} bytes checked).</system:String>
+    <system:String x:Key="DownloadAddressTimeout">The source did not respond while resolving the download address.</system:String>
+    <system:String x:Key="DownloadTransferTimeout">Timed out waiting for data from the source.</system:String>
+    <system:String x:Key="DownloadCoverFfmpegFailure">FFmpeg cover conversion: {0}</system:String>
+    <system:String x:Key="DownloadMediaFfmpegFailure">FFmpeg media processing: {0}</system:String>
 </ResourceDictionary>

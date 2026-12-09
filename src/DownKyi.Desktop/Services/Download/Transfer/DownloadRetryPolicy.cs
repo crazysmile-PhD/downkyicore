@@ -35,7 +35,8 @@ internal sealed class DownloadRetryPolicy
         DownloadTransferResult result,
         int attemptsForAddress,
         bool hasNextAddress,
-        bool canRefreshAddresses)
+        bool canRefreshAddresses,
+        bool resumeCleanupRetryGranted = false)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentOutOfRangeException.ThrowIfLessThan(attemptsForAddress, 1);
@@ -61,16 +62,11 @@ internal sealed class DownloadRetryPolicy
             DownloadTransferFailureKind.RateLimited => new DownloadRetryDecision(
                 DownloadRetryAction.RetrySameAddress,
                 ClampServerDelay(result.RetryAfter ?? GetBackoff(attemptsForAddress))),
-            DownloadTransferFailureKind.ExpiredAddress =>
+            DownloadTransferFailureKind.ExpiredAddress or DownloadTransferFailureKind.SlowSource or DownloadTransferFailureKind.SourceMismatch =>
                 MoveOrRefresh(hasNextAddress, canRefreshAddresses),
-            DownloadTransferFailureKind.SlowSource =>
-                MoveOrRefresh(hasNextAddress, canRefreshAddresses),
-            DownloadTransferFailureKind.ResumeRejected =>
-                RetrySameThenMove(attemptsForAddress, hasNextAddress),
-            DownloadTransferFailureKind.InvalidMedia => hasNextAddress
-                ? new DownloadRetryDecision(DownloadRetryAction.TryNextAddress, TimeSpan.Zero)
-                : Stop(),
-            DownloadTransferFailureKind.CandidateRejected => hasNextAddress
+            DownloadTransferFailureKind.ResumeRejected when !resumeCleanupRetryGranted =>
+                new DownloadRetryDecision(DownloadRetryAction.RetrySameAddress, TimeSpan.Zero),
+            DownloadTransferFailureKind.ResumeRejected or DownloadTransferFailureKind.InvalidMedia or DownloadTransferFailureKind.CandidateRejected => hasNextAddress
                 ? new DownloadRetryDecision(DownloadRetryAction.TryNextAddress, TimeSpan.Zero)
                 : Stop(),
             DownloadTransferFailureKind.None or
@@ -101,24 +97,6 @@ internal sealed class DownloadRetryPolicy
 
         return hasNextAddress
             ? new DownloadRetryDecision(DownloadRetryAction.TryNextAddress, TimeSpan.Zero)
-            : Stop();
-    }
-
-    private static DownloadRetryDecision RetrySameThenMove(
-        int attemptsForAddress,
-        bool hasNextAddress)
-    {
-        if (attemptsForAddress < 2)
-        {
-            return new DownloadRetryDecision(
-                DownloadRetryAction.RetrySameAddress,
-                TimeSpan.Zero);
-        }
-
-        return hasNextAddress
-            ? new DownloadRetryDecision(
-                DownloadRetryAction.TryNextAddress,
-                TimeSpan.Zero)
             : Stop();
     }
 

@@ -81,7 +81,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     public async Task<BuiltinRangeDownloadResult> DownloadAsync(
         string targetFile,
         long expectedBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? diagnosticContext = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetFile);
@@ -108,8 +109,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         {
             _logger.LogWarningMessage(
                 $"Built-in range transfer was rejected by the media server; " +
-                $"fallback=sequential; task={DownloadDiagnosticLogger.ShortId(Path.GetFileName(targetFile))}; " +
-                $"source={DownloadDiagnosticLogger.ShortId(_address.AbsoluteUri)}; {exception.FormatDiagnostic()}");
+                $"fallback=sequential; {(diagnosticContext == null ? string.Empty : diagnosticContext + "; ")}{exception.FormatDiagnostic()}");
             return await DownloadSequentialAsync(
                 targetFile,
                 sequentialExpectedBytes,

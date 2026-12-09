@@ -668,4 +668,21 @@
     <system:String x:Key="DownloadConfirmationSelectionHint">現在表示されているプランだけを選択します。後から届く項目は未選択のままです。</system:String>
     <system:String x:Key="DownloadConfirmationClose">閉じる</system:String>
     <system:String x:Key="DownloadConfirmationEmpty">確認待ちのダウンロードはありません</system:String>
+    <system:String x:Key="DownloadSourceLengthMismatch">想定は {0} バイトですが、配信元は {1} バイトを返しました。</system:String>
+    <system:String x:Key="DownloadLocalLengthMismatch">想定は {0} バイトですが、ローカルファイルまたは再開記録は {1} バイトです。</system:String>
+    <system:String x:Key="DownloadSourceIdentityMismatch">再開するメディアのバージョンを確認できません。ETag: {0}、Last-Modified: {1}。</system:String>
+    <system:String x:Key="DownloadResumeUnknown">再開記録と配信元の一致を確認できません。</system:String>
+    <system:String x:Key="DownloadHttpStatus">配信元が HTTP {0} を返しました。</system:String>
+    <system:String x:Key="DownloadDnsFailure">DNS で配信元の名前を解決できませんでした。</system:String>
+    <system:String x:Key="DownloadRefreshAfterFailure">{0} ダウンロード URL の再取得にも失敗しました（{1}）。</system:String>
+    <system:String x:Key="DownloadProbeFailure">FFprobe でセグメント {0} を読み取れません。{1}（エラーコード {2}）</system:String>
+    <system:String x:Key="DownloadProbeMissing">入力ファイルが見つかりません</system:String>
+    <system:String x:Key="DownloadProbeInvalid">入力ファイルに無効なメディアデータが含まれています</system:String>
+    <system:String x:Key="DownloadSourceTooLong">想定は {0} バイトですが、少なくとも {1} バイトを受信しました。</system:String>
+    <system:String x:Key="DownloadSequentialStatus">ファイル全体の取得には HTTP 200 が必要ですが、配信元は HTTP {0} を返しました。</system:String>
+    <system:String x:Key="DownloadRetainedMismatch">位置 {0} から {1} バイトを検証したところ、保存済みデータと配信元の内容が一致しませんでした。</system:String>
+    <system:String x:Key="DownloadAddressTimeout">ダウンロード URL の解決中に配信元がタイムアウトしました。</system:String>
+    <system:String x:Key="DownloadTransferTimeout">配信元のデータを待つ間にタイムアウトしました。</system:String>
+    <system:String x:Key="DownloadCoverFfmpegFailure">FFmpeg のカバー変換でエラーが発生しました。{0}</system:String>
+    <system:String x:Key="DownloadMediaFfmpegFailure">FFmpeg のメディア処理でエラーが発生しました。{0}</system:String>
 </ResourceDictionary>

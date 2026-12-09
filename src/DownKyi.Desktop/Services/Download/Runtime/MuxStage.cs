@@ -179,8 +179,10 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 ? "download.cover.convert" : "download.cover.process";
         }
 
-        return DownloadStageResult.Failure(muxCode,
-            $"{result.FailureReason ?? muxMessage} ffmpegStage={result.FailureStage}; ffmpegFailure={result.FailureKind}");
+        var detail = DownloadActivityPresenter.FormatMuxFailure(result, muxMessage);
+        return OperationResult.Failure<DownloadStageResult>(new OperationError(muxCode,
+            $"{detail} ffmpegStage={result.FailureStage}; ffmpegFailure={result.FailureKind}")
+        { UserDetail = detail });
     }
 
     private static FfmpegEmbeddedAudioMode GetEmbeddedAudioMode(

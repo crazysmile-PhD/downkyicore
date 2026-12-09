@@ -337,7 +337,7 @@ public sealed class DownloadTransferSessionTests
         public int Probes => _probes;
         public string? Chosen { get; private set; }
         public string Name => "survey-test";
-        public Task<DownloadSourceObservation> ProbeAsync(string address, CancellationToken cancellationToken)
+        public Task<DownloadSourceObservation> ProbeAsync(DownloadTransferRequest transfer, string address, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _probes);
             return Task.FromResult<DownloadSourceObservation>(new DownloadSourceReady(

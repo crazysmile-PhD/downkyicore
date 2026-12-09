@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
@@ -20,7 +21,11 @@ internal sealed record DownloadTransferRequest(
     string? StagingDirectory = null,
     Action<bool>? NetworkReadStateChanged = null,
     Action<int>? NetworkBytesReceived = null,
-    BuiltinRangeSchedulingPolicy? RangeSchedulingPolicy = null);
+    BuiltinRangeSchedulingPolicy? RangeSchedulingPolicy = null)
+{
+    public string DiagnosticContext(string address) =>
+        $"task={DownloadDiagnosticLogger.ShortId(TaskId.Value)}; transfer={DownloadDiagnosticLogger.ShortId(FileName)}; source={DownloadDiagnosticLogger.ShortId(address)}";
+}
 
 internal interface ITransferBackend
 {
@@ -48,7 +53,8 @@ internal enum DownloadTransferFailureKind
     Disk,
     Tls,
     Permanent,
-    SlowSource
+    SlowSource,
+    SourceMismatch
 }
 
 internal sealed record DownloadTransferResult(
@@ -57,6 +63,11 @@ internal sealed record DownloadTransferResult(
     string ErrorCode,
     TimeSpan? RetryAfter = null)
 {
+    public string? Detail { get; init; }
+
+    public OperationError ToOperationError() =>
+        new(ErrorCode, Detail ?? ErrorCode) { UserDetail = Detail };
+
     public static DownloadTransferResult Succeeded() =>
         new(
             DownloadTransferOutcome.Succeeded,

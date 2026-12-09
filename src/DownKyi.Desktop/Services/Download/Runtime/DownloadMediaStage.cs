@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Core.BiliApi;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
@@ -121,9 +123,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var audioTransfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.audio",
-                    result.Error?.Message ?? "Audio transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
             context.AudioFile = audioTransfer.FilePath;
@@ -141,9 +141,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var videoTransfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.video",
-                    result.Error?.Message ?? "Video transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
             context.VideoFile = videoTransfer.FilePath;
@@ -186,9 +184,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var transfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.durl",
-                    result.Error?.Message ?? "A segmented media transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
             download.Transfer = transfer;
@@ -315,12 +311,18 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
             cancellationToken).ConfigureAwait(true);
         if (refreshFailure != null)
         {
+            if (result.Detail is { } cause)
+            {
+                var detail = DownloadActivityPresenter.FormatRefreshFailure(cause, refreshFailure.UserDetail ?? refreshFailure.Code);
+                refreshFailure = refreshFailure with { Message = refreshFailure.UserDetail == null ? $"{detail} {refreshFailure.Message}" : detail, UserDetail = detail };
+            }
             return OperationResult.Failure<DownloadedMediaTransfer>(refreshFailure);
         }
 
         if (result.Outcome == DownloadTransferOutcome.Succeeded)
         {
-            if (!IsDownloadedMediaFileUsable(targetFile, media.ExpectedSize))
+            var integrity = DownloadFileIntegrity.Check(targetFile, media.ExpectedSize);
+            if (!integrity.IsUsable)
             {
                 if (!DownloadTransferFileCleanup.DeleteInvalidArtifacts(
                         targetFile, context.StagingDirectory, _logger).Succeeded)
@@ -328,9 +330,8 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                     return CleanupFailure();
                 }
 
-                return OperationResult.Failure<DownloadedMediaTransfer>(OperationError.Unexpected(
-                    "download.transfer.invalid-media",
-                    "The transfer completed with an invalid media file."));
+                return OperationResult.Failure<DownloadedMediaTransfer>(
+                    new OperationError("download.transfer.invalid-media", integrity.Reason!) { UserDetail = integrity.Reason });
             }
 
             await _stateWriter.CompleteTransferFileAsync(
@@ -345,9 +346,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
             throw new DownloadPausedException();
         }
 
-        return OperationResult.Failure<DownloadedMediaTransfer>(OperationError.Unexpected(
-            result.ErrorCode,
-            "Media transfer did not produce a valid file."));
+        return OperationResult.Failure<DownloadedMediaTransfer>(result.ToOperationError());
     }
 
     private static OperationResult<DownloadedMediaTransfer> CleanupFailure()
@@ -378,9 +377,19 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia,
         CancellationToken cancellationToken)
     {
-        var playback = await _playbackResolver.ResolveAsync(
-            context,
-            cancellationToken).ConfigureAwait(true);
+        OperationResult<PlayUrl> playback;
+        try
+        {
+            playback = await _playbackResolver.ResolveAsync(context, cancellationToken).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+            exception is HttpRequestException or IOException or TimeoutException or OperationCanceledException or BilibiliApiResponseException)
+        {
+            var detail = DownloadDiagnosticLogger.DescribeFailure(exception)!;
+            _logger.LogWarningMessage($"Download address refresh failed; task={DownloadDiagnosticLogger.ShortId(context.TaskId.Value)}; reason={detail}", exception);
+            return OperationResult.Failure<IReadOnlyList<string>>(
+                new OperationError("download.resolve.playback", detail) { UserDetail = detail });
+        }
         if (!playback.TryGetValue(out var playUrl))
         {
             return OperationResult.Failure<IReadOnlyList<string>>(playback.Error!);

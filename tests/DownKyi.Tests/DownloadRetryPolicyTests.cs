@@ -540,11 +540,12 @@ public sealed class DownloadRetryPolicyTests
                 new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
                 loggerFactory.CreateLogger<BuiltinTransferBackend>(), _ => new StubAddressResolver(resolution, []));
 
-            Assert.IsType<DownloadSourceUnavailable>(await backend.ProbeAsync(address, cancellationToken));
-            var result = await backend.TransferAsync(CreateRequestAt(directory, "private-title", address) with
+            var request = CreateRequestAt(directory, "private-title", address) with
             {
                 CancellationToken = cancellationToken
-            });
+            };
+            Assert.IsType<DownloadSourceUnavailable>(await backend.ProbeAsync(request, address, cancellationToken));
+            var result = await backend.TransferAsync(request);
 
             Assert.Equal(DownloadTransferFailureKind.TransientNetwork, result.FailureKind);
             var events = await ReadFeedbackEventsAsync(provider, cancellationToken);
@@ -566,6 +567,63 @@ public sealed class DownloadRetryPolicyTests
 
             Assert.Contains($"source={DownloadDiagnosticLogger.ShortId(address)}", events, StringComparison.Ordinal);
             Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceLengthMismatchIsReportedThroughRetryLogAndMediaStageWithoutRedownloading(bool refreshFails)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var settings = new TestSettingsStore();
+        var directory = CreateTemporaryDirectory("source-length");
+        try
+        {
+            var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.PartialContent, "x",
+                Headers: new Dictionary<string, string> { ["Content-Range"] = "bytes 0-0/5" }));
+            await using var serverLifetime = server.ConfigureAwait(true);
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var factory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
+                new DownloadDiagnosticLogger(factory.CreateLogger<DownloadDiagnosticLogger>()), factory.CreateLogger<BuiltinTransferBackend>(),
+                _ => new StubAddressResolver(new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "test", false)), []));
+            var coordinator = new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System,
+                factory.CreateLogger<DownloadTransferCoordinator>());
+            var request = CreateRequestAt(directory, "private-title", "https://cdn.invalid/media?token=private-token") with { ExpectedBytes = 4 };
+            var result = await coordinator.TransferAsync(request, _ => Task.FromResult(request.Urls), token);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(DownloadTransferFailureKind.SourceMismatch, result.FailureKind);
+            Assert.NotNull(result.Detail);
+            Assert.Equal("Expected 4 bytes, but the source reported 5 bytes.", result.Detail);
+            var events = await ReadFeedbackEventsAsync(provider, token);
+            Assert.Contains("validation=ProbeLengthMismatch", events, StringComparison.Ordinal);
+            Assert.Contains("next=RefreshAddresses", events, StringComparison.Ordinal);
+            Assert.Contains($"reason={result.Detail}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
+
+            var api = new TestBilibiliApiClient
+            {
+                GetStringAsyncHandler = (_, _) => refreshFails
+                    ? Task.FromException<string>(new HttpRequestException("private-token", null, HttpStatusCode.ServiceUnavailable))
+                    : Task.FromResult("""
+                        <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://example.invalid/video"}],"audio":[]}}}</script>
+                        """)
+            };
+            using var fixture = await DownloadPipelineTestSupport.MediaStageFixture.CreateAsync(
+                DownloadPipelineTestSupport.CreateVideoOnlyPlayUrl(), downloadAudio: false, downloadVideo: true, apiClient: api, backendResults: [result]);
+            var stage = await fixture.Stage.ExecuteAsync(fixture.Context, token);
+            Assert.Equal(refreshFails ? "download.resolve.playback" : result.ErrorCode, stage.Error?.Code);
+            Assert.Contains(result.Detail, stage.Error!.Message, StringComparison.Ordinal);
+            Assert.Equal(stage.Error.Message, DownloadActivityPresenter.CreateFailure(stage.Error).Detail);
+            if (refreshFails) Assert.Contains("HTTP 503", stage.Error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-token", stage.Error.Message, StringComparison.Ordinal);
+            Assert.Single(fixture.Backend.Requests);
         }
         finally
         {

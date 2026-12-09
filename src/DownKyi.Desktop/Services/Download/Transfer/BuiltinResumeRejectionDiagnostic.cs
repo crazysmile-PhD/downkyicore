@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Net.Http;
 using System.Text;
+using DownKyi.Utils;
 
 namespace DownKyi.Services.Download;
 
@@ -74,6 +75,32 @@ internal sealed record BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation 
     public BuiltinRangeContinuity? LastModifiedComparison { get; init; }
     public BuiltinRangeContinuity? AddressComparison { get; init; }
     public BuiltinRangeContinuity? IdentityComparison { get; init; }
+
+    public bool RequiresDifferentSource => Validation is BuiltinResumeValidation.ProbeLengthMismatch
+        or BuiltinResumeValidation.SequentialLengthMismatch or BuiltinResumeValidation.SequentialStatusInvalid
+        or BuiltinResumeValidation.SequentialBodyTooLong or BuiltinResumeValidation.ChunkIdentityMismatch
+        or BuiltinResumeValidation.ChunkIdentityUnconfirmed or BuiltinResumeValidation.SpeculativeIdentityUnconfirmed;
+
+    public string Describe(string reason) => Validation switch
+    {
+        BuiltinResumeValidation.ProbeLengthMismatch or BuiltinResumeValidation.SequentialLengthMismatch =>
+            DictionaryResource.Format("DownloadSourceLengthMismatch", "Expected {0} bytes, but the source reported {1} bytes.", ExpectedBytes, ActualBytes),
+        BuiltinResumeValidation.SequentialBodyTooLong =>
+            DictionaryResource.Format("DownloadSourceTooLong", "Expected {0} bytes, but received at least {1} bytes.", ExpectedBytes, ActualBytes),
+        BuiltinResumeValidation.SequentialStatusInvalid =>
+            DictionaryResource.Format("DownloadSequentialStatus", "The source returned HTTP {0} when a complete file (HTTP 200) was requested.", HttpStatus),
+        BuiltinResumeValidation.CompletedLengthMismatch or BuiltinResumeValidation.CheckpointLengthMismatch or BuiltinResumeValidation.CheckpointCoverageIncomplete =>
+            DictionaryResource.Format("DownloadLocalLengthMismatch", "Expected {0} bytes, but the local file or checkpoint records {1} bytes.", ExpectedBytes, ActualBytes),
+        BuiltinResumeValidation.RetainedBytesMismatch =>
+            DictionaryResource.Format("DownloadRetainedMismatch", "The saved data differs from the source in the block starting at byte {0} ({1} bytes checked).", MismatchBlockStart, ComparedBytes),
+        BuiltinResumeValidation.ChunkIdentityMismatch or BuiltinResumeValidation.ChunkIdentityUnconfirmed
+            or BuiltinResumeValidation.ResumeIdentityMismatch or BuiltinResumeValidation.RetainedIdentityMismatch
+            or BuiltinResumeValidation.SpeculativeIdentityUnconfirmed =>
+            DictionaryResource.Format("DownloadSourceIdentityMismatch", "Could not confirm the same media version. ETag: {0}, Last-Modified: {1}.",
+                ETagComparison ?? BuiltinRangeContinuity.Unavailable, LastModifiedComparison ?? BuiltinRangeContinuity.Unavailable),
+        BuiltinResumeValidation.Unknown => DictionaryResource.GetString("DownloadResumeUnknown", "The source or local file could not be resumed."),
+        _ => $"{reason} ({Validation})"
+    };
 
     public static BuiltinResumeRejectionDiagnostic FromResponse(
         BuiltinResumeValidation validation,

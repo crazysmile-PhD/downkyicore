@@ -105,15 +105,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
                         overwriteDestination,
                         action: null,
                         cancellationToken).ConfigureAwait(false);
-                    return outputResult.Succeeded
-                        ? new FfmpegOperationResult(
-                            true,
-                            destination,
-                            null,
-                            FfmpegOperationFailureKind.None)
-                        : FfmpegOperationResult.Failure(
-                            "FFmpeg output could not be finalized.",
-                            outputResult.FailureKind);
+                    return outputResult.Output;
                 },
                 cancellationToken)
             .ConfigureAwait(false);
@@ -146,13 +138,10 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
                     normalizedCover,
                     overwriteDestination: false,
                     action: null,
-                    cancellationToken).ConfigureAwait(false);
-                if (!coverResult.Succeeded)
+                    cancellationToken, FfmpegOperationFailureStage.Cover).ConfigureAwait(false);
+                if (!coverResult.Output.Succeeded)
                 {
-                    return FfmpegOperationResult.Failure(
-                        "The cover image could not be converted to JPEG.",
-                        coverResult.FailureKind,
-                        FfmpegOperationFailureStage.Cover);
+                    return coverResult.Output;
                 }
             }
 
@@ -303,7 +292,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             LogResult(result, command.Operation, action: null);
             if (!result.Succeeded || !File.Exists(temporaryFile))
             {
-                if (!result.Succeeded && FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError) is { } compatibilityError)
+                if (!result.Succeeded && result.CompatibilityError is { } compatibilityError)
                     throw compatibilityError;
                 throw new InvalidOperationException(failureMessage);
             }
@@ -330,7 +319,7 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             overwriteDestination,
             action,
             cancellationToken).ConfigureAwait(false);
-        return result.Succeeded;
+        return result.Output.Succeeded;
     }
 
     private async Task<bool> RunDelogoToFileAsync(
@@ -343,15 +332,16 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         var result = await RunToFileAsync(
             commandFactory, destination, overwriteDestination, action, cancellationToken).ConfigureAwait(false);
         if (result.CompatibilityError is { } compatibilityError) throw compatibilityError;
-        return result.Succeeded;
+        return result.Output.Succeeded;
     }
 
-    private async Task<FfmpegOutputResult> RunToFileAsync(
+    private async Task<(FfmpegOperationResult Output, FfmpegRuntimeCompatibilityException? CompatibilityError)> RunToFileAsync(
         Func<string, FfmpegCommand> commandFactory,
         string destination,
         bool overwriteDestination,
         Action<string>? action,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        FfmpegOperationFailureStage stage = FfmpegOperationFailureStage.Media)
     {
         ArgumentNullException.ThrowIfNull(commandFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
@@ -370,35 +360,36 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             LogResult(result, command.Operation, action);
             if (!result.Succeeded)
             {
-                return FfmpegOutputResult.Failure(result.ToOperationFailureKind(),
-                    FfmpegRuntimeCompatibilityException.FromDiagnostic(result.StandardError));
+                return (FfmpegOperationResult.Failure(result.FailureDetail, result.FailureKind, stage),
+                    result.CompatibilityError);
             }
 
             if (!File.Exists(temporaryOutput) || new FileInfo(temporaryOutput).Length == 0)
             {
-                action?.Invoke("FFmpeg did not produce a usable output file.");
-                return FfmpegOutputResult.Failure(FfmpegOperationFailureKind.OutputInvalid);
+                const string reason = "FFmpeg did not produce a non-empty output file.";
+                action?.Invoke(reason);
+                return (FfmpegOperationResult.Failure(reason, FfmpegOperationFailureKind.OutputInvalid, stage), null);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryOutput, destination, overwrite: overwriteDestination);
-            return FfmpegOutputResult.Success();
+            return (new FfmpegOperationResult(true, destination, null), null);
         }
         catch (IOException e)
         {
             _logger.LogErrorMessage("FFmpeg output finalization failed.", e);
             action?.Invoke($"The output file could not be saved: {e.Message}");
-            return FfmpegOutputResult.Failure(
-                !overwriteDestination && File.Exists(destination)
-                    ? FfmpegOperationFailureKind.DestinationConflict
-                    : FfmpegOperationFailureKind.OutputIoFailure);
+            var conflict = !overwriteDestination && File.Exists(destination);
+            return (FfmpegOperationResult.Failure(conflict ? "The destination file already exists."
+                    : $"Could not write the output file (0x{e.HResult:X8}).",
+                conflict ? FfmpegOperationFailureKind.DestinationConflict : FfmpegOperationFailureKind.OutputIoFailure, stage), null);
         }
         catch (UnauthorizedAccessException e)
         {
             _logger.LogErrorMessage("FFmpeg output finalization was denied.", e);
             action?.Invoke($"The output file could not be saved: {e.Message}");
-            return FfmpegOutputResult.Failure(
-                FfmpegOperationFailureKind.DestinationAccessDenied);
+            return (FfmpegOperationResult.Failure("Permission to write the output file was denied.",
+                FfmpegOperationFailureKind.DestinationAccessDenied, stage), null);
         }
         finally
         {
@@ -446,16 +437,4 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         }
     }
 
-    private sealed record FfmpegOutputResult(
-        bool Succeeded,
-        FfmpegOperationFailureKind FailureKind,
-        FfmpegRuntimeCompatibilityException? CompatibilityError)
-    {
-        public static FfmpegOutputResult Success() =>
-            new(true, FfmpegOperationFailureKind.None, null);
-
-        public static FfmpegOutputResult Failure(FfmpegOperationFailureKind failureKind,
-            FfmpegRuntimeCompatibilityException? compatibilityError = null) =>
-            new(false, failureKind, compatibilityError);
-    }
 }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using DownKyi.Application.Media;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.Images;
@@ -109,36 +110,10 @@ internal sealed class DownloadActivityPresenter
             return CreateRetryableFailure();
         }
 
-        if (error.Kind == OperationErrorKind.NotFound)
-        {
-            return new DownloadFailure(
-                error.Code,
-                error.Message,
-                false);
-        }
-
-        if (IsSubtitleFailureCode(error.Code))
-        {
-            return new DownloadFailure(
-                error.Code,
-                DictionaryResource.GetString("SubtitleDownloadFailed"),
-                true);
-        }
-
-        if (error.Code is "download.publish.reconcile"
-            or "download.media.recreate-task"
-            or "download.resolve.recreate-task"
-            or "download.media.contract"
-            or "download.media.durl-audio-only"
-            or "download.cover.convert"
-            or "download.validate.published-missing")
-        {
-            return new DownloadFailure(
-                error.Code,
-                DictionaryResource.GetString("DownloadFailed"),
-                false);
-        }
-
+        var isNotFound = error.Kind == OperationErrorKind.NotFound;
+        var canRetry = !isNotFound && error.Code is not ("download.publish.reconcile"
+            or "download.media.recreate-task" or "download.resolve.recreate-task" or "download.media.contract"
+            or "download.media.durl-audio-only" or "download.cover.convert" or "download.validate.published-missing");
         var resourceKey = error.Code switch
         {
             "download.transfer.tls.untrusted" => "DownloadTlsUntrusted",
@@ -147,22 +122,43 @@ internal sealed class DownloadActivityPresenter
             "download.transfer.tls.hostname" => "DownloadTlsHostnameMismatch",
             "download.transfer.tls.chain" => "DownloadTlsInvalidChain",
             "download.transfer.tls.handshake" => "DownloadTlsHandshakeFailed",
+            _ when IsSubtitleFailureCode(error.Code) => "SubtitleDownloadFailed",
             _ => "DownloadFailed"
         };
-        return new DownloadFailure(
-            error.Code,
-            DictionaryResource.GetString(resourceKey),
-            true);
+        var summary = isNotFound ? error.Message : DictionaryResource.GetString(resourceKey);
+        return new DownloadFailure(error.Code, summary, canRetry) { Detail = error.UserDetail };
+    }
+
+    public static string FormatRefreshFailure(string cause, string refreshCode) =>
+        DictionaryResource.Format("DownloadRefreshAfterFailure", "{0} Refreshing the download address also failed ({1}).", cause, refreshCode);
+
+    public static string FormatMuxFailure(FfmpegOperationResult result, string fallback)
+    {
+        if (result.ProbeError is { } probe)
+        {
+            var description = probe.Code switch
+            {
+                -2 => DictionaryResource.GetString("DownloadProbeMissing", probe.Description),
+                -1094995529 => DictionaryResource.GetString("DownloadProbeInvalid", probe.Description),
+                _ => probe.Description
+            };
+            return DictionaryResource.Format("DownloadProbeFailure", "FFprobe could not read segment {0}: {1} ({2}).",
+                probe.Segment, description, probe.Code);
+        }
+        var detail = result.FailureReason ?? fallback;
+        return result.FailureStage == FfmpegOperationFailureStage.Cover
+            ? DictionaryResource.Format("DownloadCoverFfmpegFailure", "FFmpeg cover conversion: {0}", detail)
+            : DictionaryResource.Format("DownloadMediaFfmpegFailure", "FFmpeg media processing: {0}", detail);
     }
 
     public static string FormatFailureDetails(DownloadFailure failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        var resourceKey = GetFailureDetailsResourceKey(failure.Code);
+        var detail = failure.Detail ?? DictionaryResource.GetString(GetFailureDetailsResourceKey(failure.Code));
         var code = IsSafeDiagnosticCode(failure.Code)
             ? failure.Code
             : DictionaryResource.GetString("DownloadFailureUnknownCode");
-        return $"{DictionaryResource.GetString(resourceKey)}\n\n" +
+        return $"{detail}\n\n" +
                $"{DictionaryResource.GetString("DownloadFailureCode")}: {code}";
     }
 

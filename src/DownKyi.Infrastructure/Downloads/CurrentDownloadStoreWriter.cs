@@ -62,6 +62,7 @@ internal static class CurrentDownloadStoreWriter
                     phase                  INTEGER,
                     failure_code           TEXT,
                     failure_message        TEXT,
+                    failure_detail         TEXT,
                     failure_transient      INTEGER,
                     downloaded_bytes       INTEGER,
                     total_bytes            INTEGER,
@@ -309,6 +310,12 @@ internal static class CurrentDownloadStoreWriter
         if (!shape.HasColumn("downloading", "failure_message"))
         {
             command.CommandText = "ALTER TABLE downloading ADD COLUMN failure_message TEXT";
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!shape.HasColumn("downloading", "failure_detail"))
+        {
+            command.CommandText = "ALTER TABLE downloading ADD COLUMN failure_detail TEXT";
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 

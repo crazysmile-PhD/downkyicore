@@ -668,4 +668,21 @@
     <system:String x:Key="DownloadConfirmationSelectionHint">只選擇目前列出的方案；稍後到達的項目仍需重新選擇。</system:String>
     <system:String x:Key="DownloadConfirmationClose">收起</system:String>
     <system:String x:Key="DownloadConfirmationEmpty">目前沒有待確認的下載</system:String>
+    <system:String x:Key="DownloadSourceLengthMismatch">預計下載 {0} 位元組，下載來源回傳了 {1} 位元組。</system:String>
+    <system:String x:Key="DownloadLocalLengthMismatch">預計下載 {0} 位元組，本機檔案或續傳記錄為 {1} 位元組。</system:String>
+    <system:String x:Key="DownloadSourceIdentityMismatch">無法確認續傳內容為同一版本。ETag 驗證為 {0}，Last-Modified 驗證為 {1}。</system:String>
+    <system:String x:Key="DownloadResumeUnknown">無法驗證續傳記錄與下載來源是否一致。</system:String>
+    <system:String x:Key="DownloadHttpStatus">下載來源回傳了 HTTP {0}。</system:String>
+    <system:String x:Key="DownloadDnsFailure">DNS 無法解析下載來源的網域名稱。</system:String>
+    <system:String x:Key="DownloadRefreshAfterFailure">{0} 重新取得下載網址也失敗了（{1}）。</system:String>
+    <system:String x:Key="DownloadProbeFailure">FFprobe 無法讀取第 {0} 段。{1}（錯誤碼 {2}）</system:String>
+    <system:String x:Key="DownloadProbeMissing">找不到輸入檔案</system:String>
+    <system:String x:Key="DownloadProbeInvalid">輸入檔案包含無效的媒體資料</system:String>
+    <system:String x:Key="DownloadSourceTooLong">預計下載 {0} 位元組，實際已收到至少 {1} 位元組。</system:String>
+    <system:String x:Key="DownloadSequentialStatus">要求完整檔案需要 HTTP 200，下載來源回傳了 HTTP {0}。</system:String>
+    <system:String x:Key="DownloadRetainedMismatch">從第 {0} 位元組開始驗證了 {1} 位元組，本機資料與下載來源不一致。</system:String>
+    <system:String x:Key="DownloadAddressTimeout">解析下載網址時，下載來源未及時回應。</system:String>
+    <system:String x:Key="DownloadTransferTimeout">等候下載來源傳送資料時逾時。</system:String>
+    <system:String x:Key="DownloadCoverFfmpegFailure">FFmpeg 轉換封面時出錯。{0}</system:String>
+    <system:String x:Key="DownloadMediaFfmpegFailure">FFmpeg 處理影音時出錯。{0}</system:String>
 </ResourceDictionary>

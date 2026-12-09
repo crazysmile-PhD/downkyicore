@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Text;
 
 namespace DownKyi.Infrastructure.FFmpeg;
 
@@ -43,9 +42,7 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
             }
 
             var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = progress == null
-                ? process.StandardError.ReadToEndAsync(cancellationToken)
-                : ReadProgressAsync(process.StandardError, progress, cancellationToken);
+            var errorTask = FfmpegDiagnostic.ReadAsync(process.StandardError, progress, cancellationToken);
             using var timeoutSource = new CancellationTokenSource(timeout);
             using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
@@ -61,7 +58,8 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
                 TryKill(process);
                 var timedOutOutput = await CompleteReadAsync(outputTask).ConfigureAwait(false);
                 var timedOutError = await CompleteReadAsync(errorTask).ConfigureAwait(false);
-                return FfmpegProcessResult.Timeout(timedOutOutput, timedOutError);
+                return new FfmpegProcessResult(false, -1, timedOutOutput ?? string.Empty,
+                    timedOutError ?? FfmpegDiagnostic.Capture(string.Empty), true);
             }
             catch (OperationCanceledException)
             {
@@ -106,24 +104,6 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
         }
     }
 
-    private static async Task<string> ReadProgressAsync(
-        StreamReader reader,
-        Action<string> progress,
-        CancellationToken cancellationToken)
-    {
-        var output = new StringBuilder();
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
-        {
-            output.AppendLine(line);
-            if (line.TrimStart().StartsWith("frame=", StringComparison.Ordinal))
-            {
-                progress(line.Trim());
-            }
-        }
-
-        return output.ToString();
-    }
-
     private static Process CreateProcess(FfmpegCommand command)
     {
         var startInfo = new ProcessStartInfo
@@ -146,7 +126,7 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
         return new Process { StartInfo = startInfo };
     }
 
-    private static async Task<string> CompleteReadAsync(Task<string> readTask)
+    private static async Task<T?> CompleteReadAsync<T>(Task<T> readTask) where T : class
     {
         try
         {
@@ -154,7 +134,7 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
         }
         catch (OperationCanceledException)
         {
-            return string.Empty;
+            return null;
         }
     }
 

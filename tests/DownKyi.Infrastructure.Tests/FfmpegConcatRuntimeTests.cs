@@ -183,6 +183,24 @@ public sealed class FfmpegConcatRuntimeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, -2, "No such file or directory")]
+    [InlineData(true, -1094995529, "Invalid data found when processing input")]
+    public async Task NativeProbeReportsTheSegmentAndStructuredError(bool createInvalidFile, int code, string description)
+    {
+        var file = createInvalidFile ? CreateSegment("private-title.flv") : Path.Combine(_testDirectory, "private-title.flv");
+        var runtime = new FfmpegConcatRuntime(new FfmpegProcessRunner(), new AsyncConcurrencyGate(() => 1),
+            NullLogger<FfmpegConcatRuntime>.Instance);
+        var result = await runtime.ConcatAsync([new(4, file, TimeSpan.FromSeconds(2))], Path.Combine(_testDirectory, "result.mp4"),
+            resolveHardwareEncoder: null, allowStreamCopy: true, overwriteDestination: false, cancellationToken: TestContext.Current.CancellationToken);
+        if (result.FailureKind == FfmpegOperationFailureKind.ProcessUnavailable) Assert.Skip("FFprobe is required.");
+        Assert.Equal(FfmpegOperationFailureKind.ProcessFailure, result.FailureKind);
+        Assert.Equal(new FfmpegProbeError(4, code, description), result.ProbeError);
+        Assert.Contains(description, result.FailureReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-title", result.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(createInvalidFile, File.Exists(file));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task FailedInspectionDoesNotTryEncodingOrPublishOutput(bool malformed)

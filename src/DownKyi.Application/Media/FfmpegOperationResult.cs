@@ -2,6 +2,8 @@ namespace DownKyi.Application.Media;
 
 public sealed record FfmpegConcatSegment(int Order, string FilePath, TimeSpan? ExpectedDuration = null);
 
+public sealed record FfmpegProbeError(int Segment, int Code, string Description);
+
 public enum FfmpegOperationFailureKind
 {
     None,
@@ -80,6 +82,8 @@ public sealed record FfmpegOperationResult
     public string? OutputPath { get; }
 
     public string? FailureReason { get; }
+
+    public FfmpegProbeError? ProbeError { get; init; }
 
     public FfmpegOperationFailureKind FailureKind { get; }
 

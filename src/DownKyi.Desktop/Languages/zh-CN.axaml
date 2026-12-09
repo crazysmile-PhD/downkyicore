@@ -668,4 +668,21 @@
     <system:String x:Key="DownloadConfirmationSelectionHint">只选择当前列出的方案；稍后到达的项目仍需重新选择。</system:String>
     <system:String x:Key="DownloadConfirmationClose">收起</system:String>
     <system:String x:Key="DownloadConfirmationEmpty">目前没有待确认的下载</system:String>
+    <system:String x:Key="DownloadSourceLengthMismatch">预计下载 {0} 字节，下载源返回了 {1} 字节。</system:String>
+    <system:String x:Key="DownloadLocalLengthMismatch">预计下载 {0} 字节，本地文件或断点记录为 {1} 字节。</system:String>
+    <system:String x:Key="DownloadSourceIdentityMismatch">无法确认续传内容是同一版本。ETag 校验为 {0}，Last-Modified 校验为 {1}。</system:String>
+    <system:String x:Key="DownloadResumeUnknown">无法验证断点与下载源是否一致。</system:String>
+    <system:String x:Key="DownloadHttpStatus">下载源返回了 HTTP {0}。</system:String>
+    <system:String x:Key="DownloadDnsFailure">DNS 无法解析下载源的域名。</system:String>
+    <system:String x:Key="DownloadRefreshAfterFailure">{0} 刷新下载地址也失败了（{1}）。</system:String>
+    <system:String x:Key="DownloadProbeFailure">FFprobe 无法读取第 {0} 段。{1}（错误码 {2}）</system:String>
+    <system:String x:Key="DownloadProbeMissing">找不到输入文件</system:String>
+    <system:String x:Key="DownloadProbeInvalid">输入文件包含无效的媒体数据</system:String>
+    <system:String x:Key="DownloadSourceTooLong">预计下载 {0} 字节，实际已收到至少 {1} 字节。</system:String>
+    <system:String x:Key="DownloadSequentialStatus">请求完整文件需要 HTTP 200，下载源返回了 HTTP {0}。</system:String>
+    <system:String x:Key="DownloadRetainedMismatch">从第 {0} 字节开始校验了 {1} 字节，本地数据与下载源不一致。</system:String>
+    <system:String x:Key="DownloadAddressTimeout">解析下载地址时，下载源未及时响应。</system:String>
+    <system:String x:Key="DownloadTransferTimeout">等待下载源发送数据时超时。</system:String>
+    <system:String x:Key="DownloadCoverFfmpegFailure">FFmpeg 转换封面时出错。{0}</system:String>
+    <system:String x:Key="DownloadMediaFfmpegFailure">FFmpeg 处理音视频时出错。{0}</system:String>
 </ResourceDictionary>

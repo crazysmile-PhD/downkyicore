@@ -181,7 +181,7 @@ internal static class FfmpegCommandFactory
     {
         return new FfmpegCommand(FfmpegExecutableLocator.Ffprobe,
         [
-            "-v", "error", "-show_streams", "-show_data_hash", "sha256",
+            "-v", "error", "-show_error", "-show_streams", "-show_data_hash", "sha256",
             "-of", "json", inputFile
         ], "probe-concat-input");
     }
