@@ -141,15 +141,30 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     {
         ArgumentNullException.ThrowIfNull(item);
         var taskId = GetTaskId(item);
-        if (item.Downloading.DownloadStatus is DownloadStatus.PauseStarted
-            or DownloadStatus.Pause
-            or DownloadStatus.DownloadFailed)
+        var status = item.Downloading.DownloadStatus;
+        if (status is DownloadStatus.PauseStarted or DownloadStatus.Pause or DownloadStatus.DownloadFailed)
         {
-            await ResumeAndEnqueueAsync(taskId, cancellationToken).ConfigureAwait(true);
+            _runtimeAvailability.EnsureAcceptingTasks();
+            if (status == DownloadStatus.DownloadFailed)
+            {
+                var previous = _storage.GetRequiredSnapshot(taskId);
+                var restarted = await _fileService.RestartFailedAsync(previous, cancellationToken).ConfigureAwait(true);
+                var cause = previous.Failure?.Code;
+                _logger.LogInformationMessage(
+                    $"event=download.task.restarted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
+                    $"attempt={DownloadDiagnosticLogger.ShortId(restarted.Output.StagingToken)}; " +
+                    $"previousError={(DownloadActivityPresenter.IsSafeDiagnosticCode(cause) ? cause : "unknown")}; mode=fresh");
+            }
+            else
+            {
+                await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(true);
+            }
+
+            await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
             return;
         }
 
-        if (item.Downloading.DownloadStatus is DownloadStatus.NotStarted
+        if (status is DownloadStatus.NotStarted
             or DownloadStatus.WaitForDownload
             or DownloadStatus.Downloading)
         {
@@ -415,15 +430,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         }
 
         return DownloadArtifactOpenResult.NotFound;
-    }
-
-    private async Task ResumeAndEnqueueAsync(
-        DownloadTaskId taskId,
-        CancellationToken cancellationToken)
-    {
-        _runtimeAvailability.EnsureAcceptingTasks();
-        var resumed = await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(true);
-        await _committedTaskDispatcher.EnqueueCommittedAsync(resumed.Id).ConfigureAwait(true);
     }
 
     public void Dispose()

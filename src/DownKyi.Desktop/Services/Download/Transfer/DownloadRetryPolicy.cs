@@ -7,7 +7,7 @@ internal enum DownloadRetryAction
     Stop,
     RetrySameAddress,
     TryNextAddress,
-    RefreshAddresses
+    RefreshPlayback
 }
 
 internal sealed record DownloadRetryDecision(
@@ -35,7 +35,7 @@ internal sealed class DownloadRetryPolicy
         DownloadTransferResult result,
         int attemptsForAddress,
         bool hasNextAddress,
-        bool canRefreshAddresses,
+        bool canRefreshPlayback,
         bool resumeCleanupRetryGranted = false)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -62,8 +62,10 @@ internal sealed class DownloadRetryPolicy
             DownloadTransferFailureKind.RateLimited => new DownloadRetryDecision(
                 DownloadRetryAction.RetrySameAddress,
                 ClampServerDelay(result.RetryAfter ?? GetBackoff(attemptsForAddress))),
+            DownloadTransferFailureKind.SourceMismatch when canRefreshPlayback =>
+                new DownloadRetryDecision(DownloadRetryAction.RefreshPlayback, TimeSpan.Zero),
             DownloadTransferFailureKind.ExpiredAddress or DownloadTransferFailureKind.SlowSource or DownloadTransferFailureKind.SourceMismatch =>
-                MoveOrRefresh(hasNextAddress, canRefreshAddresses),
+                MoveOrRefresh(hasNextAddress, canRefreshPlayback),
             DownloadTransferFailureKind.ResumeRejected when !resumeCleanupRetryGranted =>
                 new DownloadRetryDecision(DownloadRetryAction.RetrySameAddress, TimeSpan.Zero),
             DownloadTransferFailureKind.ResumeRejected or DownloadTransferFailureKind.InvalidMedia or DownloadTransferFailureKind.CandidateRejected => hasNextAddress
@@ -102,7 +104,7 @@ internal sealed class DownloadRetryPolicy
 
     private static DownloadRetryDecision MoveOrRefresh(
         bool hasNextAddress,
-        bool canRefreshAddresses)
+        bool canRefreshPlayback)
     {
         if (hasNextAddress)
         {
@@ -111,9 +113,9 @@ internal sealed class DownloadRetryPolicy
                 TimeSpan.Zero);
         }
 
-        return canRefreshAddresses
+        return canRefreshPlayback
             ? new DownloadRetryDecision(
-                DownloadRetryAction.RefreshAddresses,
+                DownloadRetryAction.RefreshPlayback,
                 TimeSpan.Zero)
             : Stop();
     }

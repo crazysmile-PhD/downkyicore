@@ -53,6 +53,8 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
                 return;
             }
 
+            using var attempt = _logger.BeginOperationScope(DownloadDiagnosticLogger.ShortId(context.Input.StagingToken),
+                DownloadDiagnosticLogger.ShortId(taskId.Value));
             var (stageResult, failedStage) = await ExecuteStagesAsync(
                 _stages,
                 context,
@@ -67,7 +69,7 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
             if (stageResult.Error?.Kind == OperationErrorKind.Validation)
             {
                 var cleanup = await _fileService.DeleteUnpublishedArtifactsAsync(
-                    taskId,
+                    context,
                     cancellationToken).ConfigureAwait(true);
                 if (cleanup.Succeeded)
                 {

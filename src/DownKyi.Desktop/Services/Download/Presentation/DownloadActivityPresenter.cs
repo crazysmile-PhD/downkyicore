@@ -202,8 +202,9 @@ internal sealed class DownloadActivityPresenter
             "download.transfer.http-403"
                 or "download.transfer.http-404" => "DownloadFailureExpiredAddressDetails",
 
-            "download.playback.selection-unavailable"
-            or "download.media.recreate-task"
+            "download.playback.selection-unavailable" => "DownloadFailurePlaybackSelectionDetails",
+
+            "download.media.recreate-task"
             or "download.resolve.recreate-task"
             or "download.media.contract"
             or "download.media.durl-audio-only"
@@ -313,9 +314,9 @@ internal sealed class DownloadActivityPresenter
             or "download.artifact.subtitle.permission";
     }
 
-    private static bool IsSafeDiagnosticCode(string code)
+    internal static bool IsSafeDiagnosticCode(string? code)
     {
-        if (code.Length is < 1 or > 100
+        if (code is null || code.Length is < 1 or > 100
             || !code.StartsWith("download.", StringComparison.Ordinal))
         {
             return false;

@@ -15,6 +15,33 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
 
     public void Dispose() => _fixture.Dispose();
 
+    [Fact]
+    public async Task ReopeningAfterRetryKeepsOnlyThePreviousAttemptPendingForCleanup()
+    {
+        var token = TestContext.Current.CancellationToken;
+        DownloadTask failed;
+        DownloadTask retried;
+        using (var store = _fixture.CreateStore())
+        {
+            var running = await AddRunningCleanupTaskAsync(store);
+            failed = running.Fail(new DownloadFailure("download.transfer.network", "Network failure", true),
+                running.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+            Assert.True((await store.UpdateAsync(failed, running.Version, token)).IsSuccess);
+            retried = failed.Retry(failed.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+            Assert.False((await store.UpdateAsync(retried, running.Version, token)).IsSuccess);
+            Assert.Empty(await store.GetPendingStagingCleanupAsync(token));
+            Assert.True((await store.UpdateAsync(retried, failed.Version, token)).IsSuccess);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var queued = Assert.IsType<DownloadTask>(await reopened.FindAsync(failed.Id, token));
+        Assert.Equal(DownloadPhase.Queued, queued.Phase);
+        Assert.NotEqual(failed.Output.StagingToken, queued.Output.StagingToken);
+        Assert.Equal(retried.Output.StagingToken, queued.Output.StagingToken);
+        Assert.Equal(new DownloadStagingCleanup(failed.Id, failed.Output.BasePath, failed.Output.StagingToken),
+            Assert.Single(await reopened.GetPendingStagingCleanupAsync(token)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

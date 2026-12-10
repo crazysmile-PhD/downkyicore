@@ -93,6 +93,7 @@ internal sealed class DownloadExecutionContextFactory
             task.Plan.TransferFiles,
             task.Transfer.CompletedFileKeys,
             task.Output.BasePath,
+            task.Output.StagingToken,
             (Core.BiliApi.VideoStream.PlayStreamType)task.Plan.StreamType,
             task.Plan.NfoRequest,
             settings.Video,

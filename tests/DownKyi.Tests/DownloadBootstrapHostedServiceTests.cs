@@ -178,7 +178,7 @@ public sealed class DownloadBootstrapHostedServiceTests
                     }
                     if (cleanupBeforeRestart)
                     {
-                        firstStaging.CleanupTask(taskId);
+                        firstStaging.CleanupTask(task);
                     }
                     // FALSE models process exit between CompleteAsync and CleanupStaging.
                 }

@@ -1,13 +1,17 @@
 using System;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
+using DownKyi.Core.BiliApi;
 using DownKyi.Core.BiliApi.BiliUtils;
 using DownKyi.Core.BiliApi.Sign;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
+using DownKyi.Utils;
 
 namespace DownKyi.Services.Download;
 
@@ -94,12 +98,20 @@ internal sealed class DownloadPlaybackResolver
             return OperationResult.Failure<PlayUrl>(
                 DownloadMediaContract.SelectionUnavailable(exception.Message));
         }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+            exception is HttpRequestException or IOException or TimeoutException or OperationCanceledException or BilibiliApiResponseException)
+        {
+            var detail = exception is BilibiliApiResponseException { Code: null }
+                ? InvalidPlaybackResponse()
+                : DownloadDiagnosticLogger.DescribeFailure(exception)!;
+            return OperationResult.Failure<PlayUrl>(
+                new OperationError("download.resolve.playback", detail) { UserDetail = detail });
+        }
 
         if (playUrl == null)
         {
-            return OperationResult.Failure<PlayUrl>(OperationError.Unexpected(
-                "download.resolve.playback",
-                "Playback data could not be resolved."));
+            var detail = InvalidPlaybackResponse();
+            return OperationResult.Failure<PlayUrl>(new OperationError("download.resolve.playback", detail) { UserDetail = detail });
         }
 
         var contractFailure = DownloadMediaContract.Validate(context, playUrl);
@@ -107,6 +119,9 @@ internal sealed class DownloadPlaybackResolver
             ? OperationResult.Success(playUrl)
             : OperationResult.Failure<PlayUrl>(contractFailure);
     }
+
+    private static string InvalidPlaybackResponse() =>
+        DictionaryResource.GetString("DownloadUnavailableReasonInvalidResponse", "Bilibili returned incomplete or unrecognized video data.");
 
     private static int? ResolveVideoCodecId(string codecName)
     {

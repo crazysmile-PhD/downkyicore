@@ -105,6 +105,20 @@ public sealed class DownloadPauseStatePresentationTests
     }
 
     [AvaloniaFact]
+    public Task PreviouslyUnavailableStreamOffersAFreshDownloadAfterReopening()
+    {
+        return AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            DesktopTestResources.EnsureDownloadProjectionResources();
+            var failed = CreateTask().Fail(new DownloadFailure("download.playback.selection-unavailable", "Unavailable", false),
+                DateTimeOffset.UnixEpoch.AddSeconds(1)).RequireValue();
+            var item = DownloadTaskProjectionMapper.ToDownloadingItem(failed);
+            Assert.True(item.IsToggleVisible);
+            Assert.Equal("重新下载", item.OperationTip);
+        });
+    }
+
+    [AvaloniaFact]
     public async Task NonTransientFailureHidesRetryEvenWithoutLegacyProvenance()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>

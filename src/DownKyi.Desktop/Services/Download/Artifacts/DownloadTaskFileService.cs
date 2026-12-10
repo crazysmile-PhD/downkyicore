@@ -73,10 +73,10 @@ internal sealed class DownloadTaskFileService
     }
 
     public Task<DownloadFileDeletionResult> DeleteUnpublishedArtifactsAsync(
-        DownloadTaskId taskId,
+        DownloadExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(taskId);
+        ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
         if (_staging == null)
         {
@@ -84,7 +84,7 @@ internal sealed class DownloadTaskFileService
             return Task.FromResult(new DownloadFileDeletionResult(1, 1));
         }
 
-        return Task.FromResult(_staging.CleanupTask(taskId)
+        return Task.FromResult(_staging.CleanupTask(context.TaskId, context.Input.OutputBasePath, context.Input.StagingToken)
             ? new DownloadFileDeletionResult(1, 0)
             : new DownloadFileDeletionResult(1, 1));
     }
@@ -259,10 +259,21 @@ internal sealed class DownloadTaskFileService
             throw new InvalidOperationException("Staging cleanup requires a committed completed task.");
         }
 
-        return TryCompleteStagingCleanupAsync(new DownloadStagingCleanup(
-            completedTask.Id, completedTask.Output.BasePath, completedTask.Output.StagingToken),
-            CancellationToken.None);
+        return CleanupRetiredStagingAsync(completedTask);
     }
+
+    public async Task<DownloadTask> RestartFailedAsync(DownloadTask failedTask, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(failedTask);
+        var writer = _stateWriter ?? throw new InvalidOperationException("A task state writer is required to restart a download.");
+        var restarted = await writer.RetryAsync(failedTask.Id, cancellationToken).ConfigureAwait(false);
+        await CleanupRetiredStagingAsync(failedTask).ConfigureAwait(false);
+        return restarted;
+    }
+
+    private Task CleanupRetiredStagingAsync(DownloadTask previous) =>
+        TryCompleteStagingCleanupAsync(new DownloadStagingCleanup(
+            previous.Id, previous.Output.BasePath, previous.Output.StagingToken), CancellationToken.None);
 
     public async Task RecoverStagingCleanupAsync(CancellationToken cancellationToken)
     {
@@ -288,7 +299,7 @@ internal sealed class DownloadTaskFileService
             if (_staging == null || !_staging.CleanupTask(
                     cleanup.TaskId, cleanup.OutputBasePath, cleanup.StagingToken))
             {
-                _logger.LogWarningMessage("Completed task staging cleanup remains pending.");
+                _logger.LogWarningMessage("Retired download staging cleanup remains pending.");
                 return;
             }
 
@@ -308,8 +319,7 @@ internal sealed class DownloadTaskFileService
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or SqliteException)
         {
-            // Completion is committed. Keep its durable receipt for the next startup.
-            _logger.LogWarningMessage("Completed task staging cleanup will be retried at startup.", exception);
+            _logger.LogWarningMessage("Retired download staging cleanup will be retried at startup.", exception);
         }
     }
 }

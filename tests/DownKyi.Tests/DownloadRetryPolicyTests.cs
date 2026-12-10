@@ -60,7 +60,6 @@ public sealed class DownloadRetryPolicyTests
                     "https://primary.invalid/media",
                     "https://backup-1.invalid/media",
                     "https://backup-2.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -87,24 +86,18 @@ public sealed class DownloadRetryPolicyTests
                 "download.transfer.insecure-address"),
             DownloadTransferResult.Succeeded());
         var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
 
         var result = await coordinator.TransferAsync(
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>([]);
-            },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken, canRefreshPlayback: true);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
         Assert.Equal(2, backend.Requests.Count);
         Assert.Equal("https://primary.invalid/media", Assert.Single(backend.Requests[0].Urls));
         Assert.Equal("https://backup.invalid/media", Assert.Single(backend.Requests[1].Urls));
-        Assert.Equal(0, refreshCount);
+        Assert.False(result.RefreshPlayback);
     }
 
     [Fact]
@@ -118,24 +111,18 @@ public sealed class DownloadRetryPolicyTests
                 DownloadTransferFailureKind.CandidateRejected,
                 "download.transfer.tls.hostname"));
         var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
 
         var result = await coordinator.TransferAsync(
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>([]);
-            },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken, canRefreshPlayback: true);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
         Assert.Equal(DownloadTransferFailureKind.CandidateRejected, result.FailureKind);
         Assert.Equal("download.transfer.tls.hostname", result.ErrorCode);
         Assert.Equal(2, backend.Requests.Count);
-        Assert.Equal(0, refreshCount);
+        Assert.False(result.RefreshPlayback);
     }
 
     [Fact]
@@ -150,7 +137,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -180,7 +166,6 @@ public sealed class DownloadRetryPolicyTests
                     directory,
                     fileName,
                     "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -231,52 +216,10 @@ public sealed class DownloadRetryPolicyTests
                     fileName,
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
             Assert.Equal(3, backend.Requests.Count);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task CoordinatorPreservesResumeStateWhenRefreshReturnsSameSource()
-    {
-        var directory = CreateTemporaryDirectory("same-source");
-        const string fileName = "media.tmp";
-        var target = Path.Combine(directory, fileName);
-        await File.WriteAllTextAsync(
-            target,
-            "partial",
-            TestContext.Current.CancellationToken);
-        await File.WriteAllTextAsync(
-            $"{target}.download",
-            "resume",
-            TestContext.Current.CancellationToken);
-        var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "download.transfer.http-403"),
-            DownloadTransferResult.Succeeded());
-
-        try
-        {
-            var result = await CreateCoordinator(backend, maximumAttempts: 5).TransferAsync(
-                CreateRequestAt(
-                    directory,
-                    fileName,
-                    "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>(
-                    ["  https://primary.invalid/media  "]),
-                TestContext.Current.CancellationToken);
-
-            Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
-            Assert.True(File.Exists(target));
-            Assert.True(File.Exists($"{target}.download"));
         }
         finally
         {
@@ -303,7 +246,6 @@ public sealed class DownloadRetryPolicyTests
                     fileName,
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferFailureKind.Disk, result.FailureKind);
@@ -387,7 +329,6 @@ public sealed class DownloadRetryPolicyTests
                     "media.tmp",
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -577,7 +518,7 @@ public sealed class DownloadRetryPolicyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SourceLengthMismatchIsReportedThroughRetryLogAndMediaStageWithoutRedownloading(bool refreshFails)
+    public async Task PersistentSourceMismatchAndRefreshFailureReachRetryLogAndTaskDetails(bool refreshFails)
     {
         var token = TestContext.Current.CancellationToken;
         using var settings = new TestSettingsStore();
@@ -596,14 +537,14 @@ public sealed class DownloadRetryPolicyTests
             var coordinator = new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System,
                 factory.CreateLogger<DownloadTransferCoordinator>());
             var request = CreateRequestAt(directory, "private-title", "https://cdn.invalid/media?token=private-token") with { ExpectedBytes = 4 };
-            var result = await coordinator.TransferAsync(request, _ => Task.FromResult(request.Urls), token);
+            var result = await coordinator.TransferAsync(request, token, canRefreshPlayback: true);
             Assert.Equal(1, server.RequestCount);
             Assert.Equal(DownloadTransferFailureKind.SourceMismatch, result.FailureKind);
             Assert.NotNull(result.Detail);
             Assert.Equal("Expected 4 bytes, but the source reported 5 bytes.", result.Detail);
             var events = await ReadFeedbackEventsAsync(provider, token);
             Assert.Contains("validation=ProbeLengthMismatch", events, StringComparison.Ordinal);
-            Assert.Contains("next=RefreshAddresses", events, StringComparison.Ordinal);
+            Assert.Contains("next=RefreshPlayback", events, StringComparison.Ordinal);
             Assert.Contains($"reason={result.Detail}", events, StringComparison.Ordinal);
             Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
 
@@ -616,14 +557,14 @@ public sealed class DownloadRetryPolicyTests
                         """)
             };
             using var fixture = await DownloadPipelineTestSupport.MediaStageFixture.CreateAsync(
-                DownloadPipelineTestSupport.CreateVideoOnlyPlayUrl(), downloadAudio: false, downloadVideo: true, apiClient: api, backendResults: [result]);
+                DownloadPipelineTestSupport.CreateVideoOnlyPlayUrl(), downloadAudio: false, downloadVideo: true, apiClient: api, backendResults: [result, result]);
             var stage = await fixture.Stage.ExecuteAsync(fixture.Context, token);
             Assert.Equal(refreshFails ? "download.resolve.playback" : result.ErrorCode, stage.Error?.Code);
             Assert.Contains(result.Detail, stage.Error!.Message, StringComparison.Ordinal);
             Assert.Equal(stage.Error.Message, DownloadActivityPresenter.CreateFailure(stage.Error).Detail);
             if (refreshFails) Assert.Contains("HTTP 503", stage.Error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("private-token", stage.Error.Message, StringComparison.Ordinal);
-            Assert.Single(fixture.Backend.Requests);
+            Assert.Equal(refreshFails ? 1 : 2, fixture.Backend.Requests.Count);
         }
         finally
         {
@@ -642,59 +583,19 @@ public sealed class DownloadRetryPolicyTests
         return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(true);
     }
 
-    [Fact]
-    public async Task CoordinatorRefreshesExpiredAddressesOnlyOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CoordinatorOffersPlaybackRefreshOnlyAfterTryingAvailableSources(bool canRefreshPlayback)
     {
         var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"),
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"),
-            DownloadTransferResult.Succeeded());
-        var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
-
-        var result = await coordinator.TransferAsync(
+            DownloadTransferResult.Failed(DownloadTransferFailureKind.ExpiredAddress, "http-403"));
+        var result = await CreateCoordinator(backend, maximumAttempts: 5).TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>(
-                    ["https://refreshed.invalid/media"]);
-            },
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
-        Assert.Equal(1, refreshCount);
-        Assert.Equal(
-            "https://refreshed.invalid/media",
-            Assert.Single(backend.Requests[2].Urls));
-    }
-
-    [Fact]
-    public async Task CoordinatorDoesNotRefreshExpiredAddressesTwice()
-    {
-        var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"));
-        var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
-
-        var result = await coordinator.TransferAsync(
-            CreateRequest("https://primary.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>(
-                    ["https://refreshed.invalid/media"]);
-            },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken, canRefreshPlayback);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
-        Assert.Equal(1, refreshCount);
+        Assert.Equal(canRefreshPlayback, result.RefreshPlayback);
         Assert.Equal(2, backend.Requests.Count);
     }
 
@@ -709,7 +610,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -727,7 +627,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -746,7 +645,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -771,7 +669,6 @@ public sealed class DownloadRetryPolicyTests
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -803,7 +700,6 @@ public sealed class DownloadRetryPolicyTests
                     directory,
                     fileName,
                     "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -832,7 +728,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -853,7 +748,7 @@ public sealed class DownloadRetryPolicyTests
                 TimeSpan.FromMinutes(5)),
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
 
         Assert.Equal(DownloadRetryAction.RetrySameAddress, decision.Action);
         Assert.Equal(TimeSpan.FromSeconds(30), decision.Delay);
@@ -870,7 +765,7 @@ public sealed class DownloadRetryPolicyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             coordinator.TransferAsync(
                 CreateRequest("https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
+
                 cancellation.Token));
         Assert.Equal(0, backend.Attempts);
     }
@@ -890,7 +785,7 @@ public sealed class DownloadRetryPolicyTests
 
         var transfer = coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
+
             cancellation.Token);
         await backend.FirstAttempt.WaitAsync(
             TestContext.Current.CancellationToken);
@@ -986,7 +881,7 @@ public sealed class DownloadRetryPolicyTests
             result,
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
         Assert.Equal(DownloadRetryAction.Stop, decision.Action);
     }
 
@@ -1009,7 +904,7 @@ public sealed class DownloadRetryPolicyTests
             result,
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
         Assert.Equal(DownloadRetryAction.RetrySameAddress, decision.Action);
     }
 
@@ -1101,7 +996,6 @@ public sealed class DownloadRetryPolicyTests
 
             var result = await coordinator.TransferAsync(
                 request,
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -1185,7 +1079,7 @@ public sealed class DownloadRetryPolicyTests
 
     }
 
-    private sealed class StubAddressResolver(
+    internal sealed class StubAddressResolver(
         DownloadAddressResolution result,
         ICollection<string> probedAddresses) : IDownloadAddressResolver
     {

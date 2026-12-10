@@ -148,12 +148,14 @@ public sealed partial class DownloadTask
 
     public OperationResult<DownloadTask> Resume(DateTimeOffset now)
     {
+        if (Phase == DownloadPhase.Failed)
+        {
+            return Retry(now);
+        }
+
         if (Transfer.HasLegacyProvenance)
         {
-            return OperationResult.Failure<DownloadTask>(new OperationError(
-                "download.resume.legacy-transfer",
-                "A retired legacy transfer cannot be resumed by the built-in downloader.",
-                OperationErrorKind.Conflict));
+            return LegacyTransferConflict();
         }
 
         return Phase == DownloadPhase.Queued
@@ -163,10 +165,29 @@ public sealed partial class DownloadTask
 
     public OperationResult<DownloadTask> Retry(DateTimeOffset now)
     {
-        return Phase == DownloadPhase.Failed
-            ? Resume(now)
-            : InvalidTransition(DownloadPhase.Queued);
+        if (Phase != DownloadPhase.Failed)
+        {
+            return InvalidTransition(DownloadPhase.Queued);
+        }
+        if (Transfer.HasLegacyProvenance)
+        {
+            return LegacyTransferConflict();
+        }
+
+        EnsureTimestampDoesNotMoveBackward(now);
+        var output = new DownloadOutput(Output.BasePath, null, Output.PublishedArtifacts,
+            publishingArtifact: Output.PublishingArtifact);
+        return OperationResult.Success(new DownloadTask(
+            Id, Metadata, Plan.WithTransferFiles([]), output, DownloadPhase.Queued,
+            DownloadProgress.None, DownloadTransferState.Empty, null, null,
+            checked(Version + 1), CreatedAtUtc, now));
     }
+
+    private static OperationResult<DownloadTask> LegacyTransferConflict() =>
+        OperationResult.Failure<DownloadTask>(new OperationError(
+            "download.resume.legacy-transfer",
+            "A retired legacy transfer cannot be resumed by the built-in downloader.",
+            OperationErrorKind.Conflict));
 
     public OperationResult<DownloadTask> Cancel(DateTimeOffset now)
     {

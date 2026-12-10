@@ -245,7 +245,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
         if (FindException<BuiltinResumeRejectedException>(exception) is { } rejection)
         {
             return DownloadTransferResult.Failed(
-                rejection.Diagnostic.RequiresDifferentSource ? DownloadTransferFailureKind.SourceMismatch : DownloadTransferFailureKind.ResumeRejected,
+                rejection.Diagnostic.RequiresPlaybackRefresh ? DownloadTransferFailureKind.SourceMismatch : DownloadTransferFailureKind.ResumeRejected,
                 "download.transfer.resume-rejected") with
             { Detail = rejection.Diagnostic.Describe(rejection.Message) };
         }

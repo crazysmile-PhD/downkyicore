@@ -64,6 +64,7 @@ internal sealed record DownloadTransferResult(
     TimeSpan? RetryAfter = null)
 {
     public string? Detail { get; init; }
+    public bool RefreshPlayback { get; init; }
 
     public OperationError ToOperationError() =>
         new(ErrorCode, Detail ?? ErrorCode) { UserDetail = Detail };

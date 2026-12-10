@@ -15,8 +15,7 @@ internal sealed class DownloadTaskStaging
         : StringComparer.Ordinal;
 
     private readonly object _gate = new();
-    private readonly Dictionary<DownloadTaskId, StagingPaths> _tasks = new();
-    private readonly Dictionary<string, FileStream> _sessionLocks = new(PathComparer);
+    private readonly Dictionary<string, StagingSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<DownloadTaskStaging> _logger;
 
     public DownloadTaskStaging(ILogger<DownloadTaskStaging> logger) =>
@@ -29,13 +28,8 @@ internal sealed class DownloadTaskStaging
         var paths = CreatePaths(outputBasePath, stagingToken);
         lock (_gate)
         {
-            EnsureSameTaskDirectory(
-                _tasks.GetValueOrDefault(taskId, paths),
-                paths,
-                "A download task's output directory changed.");
-
             EnsureOrdinaryStagingPath(paths.RootDirectory, paths.DataDirectory);
-            if (!_sessionLocks.ContainsKey(paths.TaskDirectory))
+            if (GetSession(taskId, stagingToken, paths) == null)
             {
                 if (Directory.Exists(paths.TaskDirectory) && !File.Exists(paths.LockFile))
                 {
@@ -44,23 +38,12 @@ internal sealed class DownloadTaskStaging
 
                 Directory.CreateDirectory(paths.TaskDirectory);
                 EnsureOrdinaryStagingPath(paths.RootDirectory, paths.TaskDirectory);
-                _sessionLocks[paths.TaskDirectory] = new FileStream(
-                    paths.LockFile,
-                    FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                _sessions[stagingToken] = new StagingSession(taskId, paths);
             }
 
             Directory.CreateDirectory(paths.DataDirectory);
             EnsureOrdinaryStagingPath(paths.RootDirectory, paths.DataDirectory);
-            _tasks[taskId] = paths;
             return paths.DataDirectory;
-        }
-    }
-
-    public bool CleanupTask(DownloadTaskId taskId)
-    {
-        lock (_gate)
-        {
-            return !_tasks.TryGetValue(taskId, out var paths) || CleanupTask(taskId, paths);
         }
     }
 
@@ -76,13 +59,16 @@ internal sealed class DownloadTaskStaging
         var paths = CreatePaths(outputBasePath, stagingToken);
         lock (_gate)
         {
-            var knownPaths = _tasks.GetValueOrDefault(taskId, paths);
-            EnsureSameTaskDirectory(
-                knownPaths,
-                paths,
-                "A download task's staging identity changed.");
+            GetSession(taskId, stagingToken, paths)?.Dispose();
+            _sessions.Remove(stagingToken);
+            if (!TryDeleteTaskDirectory(paths))
+            {
+                return false;
+            }
 
-            return CleanupTask(taskId, knownPaths);
+            TryDeleteEmptyDirectory(paths.RootDirectory);
+            TryDeleteEmptyDirectory(paths.OwnerDirectory);
+            return true;
         }
     }
 
@@ -90,35 +76,29 @@ internal sealed class DownloadTaskStaging
     {
         lock (_gate)
         {
-            foreach (var sessionLock in _sessionLocks.Values)
+            foreach (var session in _sessions.Values)
             {
-                sessionLock.Dispose();
+                session.Dispose();
             }
 
-            _sessionLocks.Clear();
-            _tasks.Clear();
+            _sessions.Clear();
         }
     }
 
-    private bool CleanupTask(DownloadTaskId taskId, StagingPaths paths)
+    private StagingSession? GetSession(DownloadTaskId taskId, string token, StagingPaths paths)
     {
-        if (!TryDeleteTaskDirectory(paths))
+        var session = _sessions.GetValueOrDefault(token);
+        if (session != null && (session.TaskId != taskId || !PathComparer.Equals(session.Directory, paths.TaskDirectory)))
         {
-            return false;
+            throw new InvalidOperationException("A download attempt's staging ownership changed.");
         }
-
-        _tasks.Remove(taskId);
-        TryDeleteEmptyDirectory(paths.RootDirectory);
-        TryDeleteEmptyDirectory(paths.OwnerDirectory);
-        return true;
+        return session;
     }
 
     private bool TryDeleteTaskDirectory(StagingPaths paths)
     {
         try
         {
-            _sessionLocks.Remove(paths.TaskDirectory, out var sessionLock);
-            sessionLock?.Dispose();
             if (Directory.Exists(paths.TaskDirectory))
             {
                 EnsureOrdinaryStagingPath(paths.RootDirectory, paths.TaskDirectory);
@@ -133,17 +113,6 @@ internal sealed class DownloadTaskStaging
         {
             _logger.LogWarningMessage("Task-private staging cleanup could not complete.", exception);
             return false;
-        }
-    }
-
-    private static void EnsureSameTaskDirectory(
-        StagingPaths actual,
-        StagingPaths expected,
-        string message)
-    {
-        if (!PathComparer.Equals(actual.TaskDirectory, expected.TaskDirectory))
-        {
-            throw new InvalidOperationException(message);
         }
     }
 
@@ -211,6 +180,14 @@ internal sealed class DownloadTaskStaging
             EnsureOrdinaryStagingPath(root, directory);
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private sealed class StagingSession(DownloadTaskId taskId, StagingPaths paths) : IDisposable
+    {
+        private readonly FileStream _ownership = new(paths.LockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        public DownloadTaskId TaskId { get; } = taskId;
+        public string Directory { get; } = paths.TaskDirectory;
+        public void Dispose() => _ownership.Dispose();
     }
 
     private sealed record StagingPaths(

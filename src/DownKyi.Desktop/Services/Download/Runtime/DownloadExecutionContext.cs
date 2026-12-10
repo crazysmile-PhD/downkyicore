@@ -164,6 +164,7 @@ internal sealed record DownloadExecutionInput(
     IReadOnlyDictionary<string, string> TransferFiles,
     IReadOnlyCollection<string> CompletedTransferKeys,
     string OutputBasePath,
+    string StagingToken,
     PlayStreamType StreamType,
     DownloadNfoRequest? NfoRequest,
     VideoApplicationSettings VideoSettings,

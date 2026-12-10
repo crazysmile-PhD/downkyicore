@@ -135,7 +135,7 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
                 TestContext.Current.CancellationToken);
 
             var transfer = coordinator.TransferAsync(request,
-                static _ => throw new InvalidOperationException("A pause cannot refresh addresses."),
+
                 TestContext.Current.CancellationToken);
             await backend.Started.Task.ConfigureAwait(true);
             Assert.Equal(60, item.Progress);

@@ -62,9 +62,7 @@ internal static class SqliteProgressScenario
                 var request = DownloadTransferRequestFactory.Create(taskId,
                     ["https://synthetic.invalid/media"], dataRoot, dataRoot, $"media-{index}", 1000,
                     projections, writer, static () => { }, cancellationToken);
-                var result = await coordinator.TransferAsync(request,
-                    static _ => throw new InvalidOperationException("The sampling backend cannot refresh."),
-                    cancellationToken).ConfigureAwait(false);
+                var result = await coordinator.TransferAsync(request, cancellationToken).ConfigureAwait(false);
                 if (result.Outcome != DownloadTransferOutcome.Succeeded)
                 {
                     throw new InvalidOperationException("The sampling transfer did not complete.");

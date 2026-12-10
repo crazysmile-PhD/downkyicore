@@ -76,7 +76,7 @@ internal sealed record BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation 
     public BuiltinRangeContinuity? AddressComparison { get; init; }
     public BuiltinRangeContinuity? IdentityComparison { get; init; }
 
-    public bool RequiresDifferentSource => Validation is BuiltinResumeValidation.ProbeLengthMismatch
+    public bool RequiresPlaybackRefresh => Validation is BuiltinResumeValidation.ProbeLengthMismatch
         or BuiltinResumeValidation.SequentialLengthMismatch or BuiltinResumeValidation.SequentialStatusInvalid
         or BuiltinResumeValidation.SequentialBodyTooLong or BuiltinResumeValidation.ChunkIdentityMismatch
         or BuiltinResumeValidation.ChunkIdentityUnconfirmed or BuiltinResumeValidation.SpeculativeIdentityUnconfirmed;

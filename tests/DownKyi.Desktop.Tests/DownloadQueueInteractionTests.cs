@@ -73,6 +73,11 @@ public sealed class DownloadQueueInteractionTests
             Assert.Contains(error.Code, details, StringComparison.Ordinal);
             fixture.Click(button);
             Assert.False(panel.IsVisible);
+            var restart = Named<Button>(fixture.List, "NameTaskToggleButton");
+            Assert.Equal("重新下载", ToolTip.GetTip(restart));
+            Assert.True(restart.IsVisible);
+            fixture.Click(restart);
+            Assert.Equal(restored.Id.Value, Assert.Single(fixture.Coordinator.Toggled).DownloadBase.Id);
         }
         finally
         {
@@ -521,6 +526,7 @@ public sealed class DownloadQueueInteractionTests
     private sealed class Coordinator : IDownloadManagerCoordinator
     {
         public List<DownloadingItem> Deleted { get; } = [];
+        public List<DownloadingItem> Toggled { get; } = [];
         public int GlobalOperations { get; private set; }
         public Task PauseAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
         { GlobalOperations++; return Task.CompletedTask; }
@@ -528,7 +534,11 @@ public sealed class DownloadQueueInteractionTests
         { GlobalOperations++; return Task.CompletedTask; }
         public Task DeleteAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
         { Deleted.AddRange(items); return Task.CompletedTask; }
-        public Task ToggleAsync(DownloadingItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ToggleAsync(DownloadingItem item, CancellationToken cancellationToken = default)
+        {
+            Toggled.Add(item);
+            return Task.CompletedTask;
+        }
         public Task DeleteAsync(DownloadingItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ClearDownloadedAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LoadDownloadedHistoryAsync() => throw new NotSupportedException();
