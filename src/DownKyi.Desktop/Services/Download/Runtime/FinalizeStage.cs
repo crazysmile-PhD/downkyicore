@@ -104,6 +104,9 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
             context.TaskId,
             completion,
             cancellationToken).ConfigureAwait(true);
+        _logger.LogInformationMessage(
+            $"event=download.task.completed; task={DownloadDiagnosticLogger.ShortId(completedTask.Id.Value)}; " +
+            $"attempt={DownloadDiagnosticLogger.ShortId(completedTask.Output.StagingToken)}");
         try
         {
             await _completionProjector.ProjectAsync(context, completedTask).ConfigureAwait(true);

@@ -44,10 +44,16 @@ public sealed class DownloadFailurePresentationTests
 
             Assert.Equal("download.transfer.http-403", failure.Code);
             Assert.DoesNotContain("private-value", failure.Message, StringComparison.Ordinal);
-            Assert.Contains("地址已失效", details, StringComparison.Ordinal);
-            Assert.Contains("已经尝试切换并刷新地址", details, StringComparison.Ordinal);
+            Assert.Contains("地址可能已过期", details, StringComparison.Ordinal);
+            Assert.Contains("点“重新下载”会重新解析视频并从头下载", details, StringComparison.Ordinal);
             Assert.Contains("download.transfer.http-403", details, StringComparison.Ordinal);
             Assert.DoesNotContain("private-value", details, StringComparison.Ordinal);
+
+            var reported = DownloadActivityPresenter.CreateFailure(error with { UserDetail = "下载源返回了 HTTP 403。" });
+            var reportedDetails = DownloadActivityPresenter.FormatFailureDetails(reported);
+            Assert.StartsWith("下载源返回了 HTTP 403。", reportedDetails, StringComparison.Ordinal);
+            Assert.Contains("点“重新下载”会重新解析视频并从头下载", reportedDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-value", reportedDetails, StringComparison.Ordinal);
         });
     }
 

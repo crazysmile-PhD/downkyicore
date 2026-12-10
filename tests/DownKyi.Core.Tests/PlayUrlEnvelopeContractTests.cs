@@ -566,10 +566,8 @@ public sealed class PlayUrlEnvelopeContractTests
         Assert.Equal(3, requests);
         Assert.Equal(64, Assert.Single(discovered!.Availability!.Video).Quality);
         Assert.Equal(PlayUrlResolutionSource.WebPage, discovered.Diagnostics?.Source);
-        Assert.Contains(
-            nameof(BilibiliApiResponseException),
-            discovered.Diagnostics?.Outcome,
-            StringComparison.Ordinal);
+        Assert.Equal("embedded-availability-api-supplement-unavailable:BilibiliApiResponseException:api-code:-10403",
+            discovered.Diagnostics?.Outcome);
     }
 
     [Fact]
@@ -1409,11 +1407,16 @@ public sealed class PlayUrlEnvelopeContractTests
             payload.Diagnostics?.Outcome);
     }
 
-    [Fact]
-    public async Task BangumiDownloadFallsBackToApiWhenWebPageRequestFails()
+    [Theory]
+    [InlineData(true, "HttpRequestException:http:503")]
+    [InlineData(false, "BilibiliHttpRequestException:request:Transport:HttpRequestException:transport:NameResolutionError")]
+    public async Task BangumiDownloadFallsBackToApiWhenWebPageRequestFails(bool hasStatus, string reason)
     {
         var requests = 0;
-        var expected = new HttpRequestException("page transport failed");
+        var expected = hasStatus
+            ? new HttpRequestException("private-page", null, System.Net.HttpStatusCode.ServiceUnavailable)
+            : new BilibiliHttpRequestException("private-page", BilibiliHttpFailureKind.Transport,
+                innerException: new HttpRequestException(HttpRequestError.NameResolutionError, "private-endpoint"));
         var client = new StubBilibiliApiClient((_, _) =>
         {
             requests++;
@@ -1440,7 +1443,7 @@ public sealed class PlayUrlEnvelopeContractTests
         Assert.Equal(112, Assert.Single(payload!.Dash.Video).Id);
         Assert.Equal(PlayUrlResolutionSource.Api, payload.Diagnostics?.Source);
         Assert.Equal(
-            "api-fallback-selected:web-request-failed:HttpRequestException",
+            $"api-fallback-selected:web-request-failed:{reason}",
             payload.Diagnostics?.Outcome);
     }
 

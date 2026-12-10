@@ -368,7 +368,7 @@ public static partial class VideoStreamApi
         }
         catch (HttpRequestException exception)
         {
-            apiFallbackReason = $"web-request-failed:{exception.GetType().Name}";
+            apiFallbackReason = $"web-request-failed:{DescribePlaybackFailure(exception)}";
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -417,7 +417,7 @@ public static partial class VideoStreamApi
                 quality,
                 embeddedPlayDetail,
                 PlayUrlResolutionSource.WebPage,
-                $"embedded-availability-api-supplement-unavailable:{exception.GetType().Name}");
+                $"embedded-availability-api-supplement-unavailable:{DescribePlaybackFailure(exception)}");
         }
 
         PlaybackSourceProvenance.Mark(playUrl, PlayUrlResolutionSource.Api);
@@ -440,6 +440,36 @@ public static partial class VideoStreamApi
         or PlaybackResourceUnavailableException
         or HttpRequestException
         || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+
+    private static string DescribePlaybackFailure(Exception exception)
+    {
+        var type = exception.GetType().Name;
+        if (exception is BilibiliHttpRequestException request)
+        {
+            var reason = $"{type}:request:{request.FailureKind}";
+            if (request.StatusCode is { } status)
+            {
+                return FormattableString.Invariant($"{reason}:http:{(int)status}");
+            }
+
+            return request.InnerException is { } cause ? $"{reason}:{DescribePlaybackFailure(cause)}" : reason;
+        }
+
+        var detail = exception switch
+        {
+            HttpRequestException { StatusCode: { } status } => FormattableString.Invariant($"http:{(int)status}"),
+            HttpRequestException { HttpRequestError: not HttpRequestError.Unknown } http => $"transport:{http.HttpRequestError}",
+            HttpRequestException { InnerException: { } cause } => DescribePlaybackFailure(cause),
+            HttpIOException io => $"transport:{io.HttpRequestError}",
+            System.Net.Sockets.SocketException socket => $"socket:{socket.SocketErrorCode}",
+            BilibiliApiResponseException { Code: { } code } => FormattableString.Invariant($"api-code:{code}"),
+            BilibiliApiResponseException => "invalid-api-response",
+            PlaybackResourceUnavailableException => "no-playback-media",
+            OperationCanceledException or TimeoutException => "timeout",
+            _ => null
+        };
+        return detail == null ? type : $"{type}:{detail}";
+    }
 
     private static PlayUrl CompleteBangumiPlayback(
         PlayUrl playUrl,

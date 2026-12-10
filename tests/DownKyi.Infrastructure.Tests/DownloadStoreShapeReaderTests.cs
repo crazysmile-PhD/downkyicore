@@ -31,7 +31,7 @@ public sealed class DownloadStoreShapeReaderTests
     private static readonly string[] CurrentDownloadingColumns =
     [
         .. CoreDownloadingColumns,
-        "phase", "failure_code", "failure_message", "failure_transient", "downloaded_bytes",
+        "phase", "failure_code", "failure_message", "failure_detail", "failure_transient", "downloaded_bytes",
         "total_bytes", "bytes_per_second", "is_legacy_transfer"
     ];
 

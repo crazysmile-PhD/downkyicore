@@ -7,7 +7,7 @@ internal enum DownloadRetryAction
     Stop,
     RetrySameAddress,
     TryNextAddress,
-    RefreshAddresses
+    RefreshPlayback
 }
 
 internal sealed record DownloadRetryDecision(
@@ -35,7 +35,8 @@ internal sealed class DownloadRetryPolicy
         DownloadTransferResult result,
         int attemptsForAddress,
         bool hasNextAddress,
-        bool canRefreshAddresses)
+        bool canRefreshPlayback,
+        bool resumeCleanupRetryGranted = false)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentOutOfRangeException.ThrowIfLessThan(attemptsForAddress, 1);
@@ -61,16 +62,13 @@ internal sealed class DownloadRetryPolicy
             DownloadTransferFailureKind.RateLimited => new DownloadRetryDecision(
                 DownloadRetryAction.RetrySameAddress,
                 ClampServerDelay(result.RetryAfter ?? GetBackoff(attemptsForAddress))),
-            DownloadTransferFailureKind.ExpiredAddress =>
-                MoveOrRefresh(hasNextAddress, canRefreshAddresses),
-            DownloadTransferFailureKind.SlowSource =>
-                MoveOrRefresh(hasNextAddress, canRefreshAddresses),
-            DownloadTransferFailureKind.ResumeRejected =>
-                RetrySameThenMove(attemptsForAddress, hasNextAddress),
-            DownloadTransferFailureKind.InvalidMedia => hasNextAddress
-                ? new DownloadRetryDecision(DownloadRetryAction.TryNextAddress, TimeSpan.Zero)
-                : Stop(),
-            DownloadTransferFailureKind.CandidateRejected => hasNextAddress
+            DownloadTransferFailureKind.SourceMismatch when canRefreshPlayback =>
+                new DownloadRetryDecision(DownloadRetryAction.RefreshPlayback, TimeSpan.Zero),
+            DownloadTransferFailureKind.ExpiredAddress or DownloadTransferFailureKind.SlowSource or DownloadTransferFailureKind.SourceMismatch =>
+                MoveOrRefresh(hasNextAddress, canRefreshPlayback),
+            DownloadTransferFailureKind.ResumeRejected when !resumeCleanupRetryGranted =>
+                new DownloadRetryDecision(DownloadRetryAction.RetrySameAddress, TimeSpan.Zero),
+            DownloadTransferFailureKind.ResumeRejected or DownloadTransferFailureKind.InvalidMedia or DownloadTransferFailureKind.CandidateRejected => hasNextAddress
                 ? new DownloadRetryDecision(DownloadRetryAction.TryNextAddress, TimeSpan.Zero)
                 : Stop(),
             DownloadTransferFailureKind.None or
@@ -104,27 +102,9 @@ internal sealed class DownloadRetryPolicy
             : Stop();
     }
 
-    private static DownloadRetryDecision RetrySameThenMove(
-        int attemptsForAddress,
-        bool hasNextAddress)
-    {
-        if (attemptsForAddress < 2)
-        {
-            return new DownloadRetryDecision(
-                DownloadRetryAction.RetrySameAddress,
-                TimeSpan.Zero);
-        }
-
-        return hasNextAddress
-            ? new DownloadRetryDecision(
-                DownloadRetryAction.TryNextAddress,
-                TimeSpan.Zero)
-            : Stop();
-    }
-
     private static DownloadRetryDecision MoveOrRefresh(
         bool hasNextAddress,
-        bool canRefreshAddresses)
+        bool canRefreshPlayback)
     {
         if (hasNextAddress)
         {
@@ -133,9 +113,9 @@ internal sealed class DownloadRetryPolicy
                 TimeSpan.Zero);
         }
 
-        return canRefreshAddresses
+        return canRefreshPlayback
             ? new DownloadRetryDecision(
-                DownloadRetryAction.RefreshAddresses,
+                DownloadRetryAction.RefreshPlayback,
                 TimeSpan.Zero)
             : Stop();
     }

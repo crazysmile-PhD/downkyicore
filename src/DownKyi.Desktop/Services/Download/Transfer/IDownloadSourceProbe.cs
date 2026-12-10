@@ -6,7 +6,7 @@ namespace DownKyi.Services.Download;
 
 internal interface IDownloadSourceProbe
 {
-    Task<DownloadSourceObservation> ProbeAsync(string address, CancellationToken cancellationToken);
+    Task<DownloadSourceObservation> ProbeAsync(DownloadTransferRequest transfer, string address, CancellationToken cancellationToken);
 }
 
 internal abstract record DownloadSourceObservation;

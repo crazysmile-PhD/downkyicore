@@ -165,12 +165,12 @@ internal static class DownloadTaskSqlWriter
             INSERT INTO downloading
                 (id, gid, download_files, downloaded_files, play_stream_type, download_status,
                  download_content, download_status_title, progress, downloading_file_size,
-                 max_speed, speed_display, phase, failure_code, failure_message, failure_transient,
+                max_speed, speed_display, phase, failure_code, failure_message, failure_detail, failure_transient,
                  downloaded_bytes, total_bytes, bytes_per_second, is_legacy_transfer)
             VALUES
                 (@id, @gid, @download_files, @downloaded_files, @play_stream_type, @download_status,
                  @download_content, @download_status_title, @progress, @downloaded_size_text,
-                 @max_speed, @speed_text, @phase, @failure_code, @failure_message, @failure_transient,
+                @max_speed, @speed_text, @phase, @failure_code, @failure_message, @failure_detail, @failure_transient,
                  @downloaded_bytes, @total_bytes, @bytes_per_second, @is_legacy_transfer)
             ON CONFLICT(id) DO UPDATE SET
                 gid = excluded.gid,
@@ -187,6 +187,7 @@ internal static class DownloadTaskSqlWriter
                 phase = excluded.phase,
                 failure_code = excluded.failure_code,
                 failure_message = excluded.failure_message,
+                failure_detail = excluded.failure_detail,
                 failure_transient = excluded.failure_transient,
                 downloaded_bytes = excluded.downloaded_bytes,
                 total_bytes = excluded.total_bytes,
@@ -207,6 +208,7 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue("@phase", (int)task.Phase);
         command.Parameters.AddWithValue("@failure_code", task.Failure?.Code ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("@failure_message", task.Failure?.Message ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue("@failure_detail", task.Failure?.Detail ?? (object)DBNull.Value);
         command.Parameters.AddWithValue(
             "@failure_transient",
             task.Failure == null ? DBNull.Value : task.Failure.IsTransient ? 1 : 0);

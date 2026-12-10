@@ -19,9 +19,11 @@ public sealed class FfmpegRuntimeCompatibilityException : InvalidOperationExcept
 
     public FfmpegRuntimeCompatibilityKind Kind { get; }
 
-    public static FfmpegRuntimeCompatibilityException? FromDiagnostic(string? diagnostic)
+    public static FfmpegRuntimeCompatibilityException? FromDiagnostic(string? diagnostic) => FromDiagnostic(diagnostic.AsSpan());
+
+    internal static FfmpegRuntimeCompatibilityException? FromDiagnostic(ReadOnlySpan<char> diagnostic)
     {
-        if (string.IsNullOrWhiteSpace(diagnostic)) return null;
+        if (diagnostic.IsEmpty) return null;
         var libraryMissing = diagnostic.Contains("error while loading shared libraries:", StringComparison.OrdinalIgnoreCase) &&
                              diagnostic.Contains("cannot open shared object file", StringComparison.OrdinalIgnoreCase);
         var symbolMissing = diagnostic.Contains("symbol lookup error:", StringComparison.OrdinalIgnoreCase) &&

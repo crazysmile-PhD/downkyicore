@@ -40,6 +40,11 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.ResumeAsync(taskId, cancellationToken));
 
+    public Task<DownloadTask> RetryAsync(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken = default) =>
+        RequireAsync(_tasks.RetryAsync(taskId, cancellationToken));
+
     public Task<DownloadTask> RecoverInterruptedAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken = default) =>

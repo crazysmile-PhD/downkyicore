@@ -56,6 +56,7 @@ internal static class DownloadStoreTargetSchema
         new("downloading", "phase"),
         new("downloading", "failure_code"),
         new("downloading", "failure_message"),
+        new("downloading", "failure_detail"),
         new("downloading", "failure_transient"),
         new("downloading", "downloaded_bytes"),
         new("downloading", "total_bytes"),

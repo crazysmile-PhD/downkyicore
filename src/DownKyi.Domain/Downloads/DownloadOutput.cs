@@ -78,4 +78,7 @@ public sealed record DownloadCompletion(
 public sealed record DownloadFailure(
     string Code,
     string Message,
-    bool IsTransient);
+    bool IsTransient)
+{
+    public string? Detail { get; init; }
+}

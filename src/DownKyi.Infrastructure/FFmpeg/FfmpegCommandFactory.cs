@@ -181,7 +181,7 @@ internal static class FfmpegCommandFactory
     {
         return new FfmpegCommand(FfmpegExecutableLocator.Ffprobe,
         [
-            "-v", "error", "-show_streams", "-show_data_hash", "sha256",
+            "-v", "error", "-show_error", "-show_streams", "-show_data_hash", "sha256",
             "-of", "json", inputFile
         ], "probe-concat-input");
     }
@@ -189,10 +189,10 @@ internal static class FfmpegCommandFactory
     public static FfmpegCommand BuildHardwareEncoderProbe(FfmpegHardwareEncoderProfile encoder)
     {
         ArgumentNullException.ThrowIfNull(encoder);
-        var arguments = CreateBaseArguments();
+        var arguments = CreateBaseArguments("level+error");
         AddRequiredOutputContract(arguments);
         arguments.AddRange([
-            "-v", "error", "-xerror", "-i", HardwareProbeFrame,
+            "-xerror", "-i", HardwareProbeFrame,
             "-frames:v", "1", "-an"
         ]);
         arguments.AddRange(encoder.OutputArguments);
@@ -290,9 +290,9 @@ internal static class FfmpegCommandFactory
         }
     }
 
-    private static List<string> CreateBaseArguments()
+    private static List<string> CreateBaseArguments(string logLevel = "level+warning")
     {
-        return ["-hide_banner", "-nostdin", "-nostats", "-y"];
+        return ["-hide_banner", "-nostdin", "-loglevel", logLevel, "-nostats", "-y"];
     }
 
     private static void AddRequiredOutputContract(List<string> arguments)

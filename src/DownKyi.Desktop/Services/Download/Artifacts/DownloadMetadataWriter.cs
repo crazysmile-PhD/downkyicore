@@ -40,11 +40,12 @@ internal sealed class DownloadMetadataWriter(DownloadTaskStateWriter stateWriter
                 await writer.DisposeAsync().ConfigureAwait(false);
             }
 
-            if (!DownloadFileIntegrity.Check(nfoFile).IsUsable)
+            var integrity = DownloadFileIntegrity.Check(nfoFile);
+            if (!integrity.IsUsable)
             {
                 return ArtifactFailure(
                     "download.artifact.nfo.invalid",
-                    "The requested metadata output is missing or invalid.");
+                    $"Metadata output validation failed. {integrity.Reason}");
             }
 
             return OperationResult.Success(DownloadArtifactWriteResult.Created(nfoFile));

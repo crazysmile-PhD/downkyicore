@@ -171,16 +171,19 @@ internal sealed class MuxStage : IDownloadPipelineStage
     private static OperationResult<DownloadStageResult> CreateMuxFailure(
         FfmpegOperationResult result,
         string muxCode,
-        string muxMessage) =>
-        result.FailureStage == FfmpegOperationFailureStage.Cover
-            ? result.FailureKind == FfmpegOperationFailureKind.InputInvalid
-                ? DownloadStageResult.Failure(
-                    "download.cover.convert",
-                    "The downloaded cover could not be converted for MP4 output.")
-                : DownloadStageResult.Failure(
-                    "download.cover.process",
-                    "The cover conversion process could not be completed.")
-            : DownloadStageResult.Failure(muxCode, muxMessage);
+        string muxMessage)
+    {
+        if (result.FailureStage == FfmpegOperationFailureStage.Cover)
+        {
+            muxCode = result.FailureKind == FfmpegOperationFailureKind.InputInvalid
+                ? "download.cover.convert" : "download.cover.process";
+        }
+
+        var detail = DownloadActivityPresenter.FormatMuxFailure(result, muxMessage);
+        return OperationResult.Failure<DownloadStageResult>(new OperationError(muxCode,
+            $"{detail} ffmpegStage={result.FailureStage}; ffmpegFailure={result.FailureKind}")
+        { UserDetail = detail });
+    }
 
     private static FfmpegEmbeddedAudioMode GetEmbeddedAudioMode(
         DownloadExecutionContext context) =>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
@@ -21,6 +22,23 @@ public static class SafeExceptionDiagnosticFormatter
             builder.Append("Exception type: ").AppendLine(current.GetType().FullName);
             builder.Append("HResult: 0x")
                 .AppendLine(current.HResult.ToString("X8", CultureInfo.InvariantCulture));
+            if (current is HttpRequestException request)
+            {
+                builder.Append("HTTP request error: ").AppendLine(request.HttpRequestError.ToString());
+                if (request.StatusCode is { } status)
+                {
+                    builder.Append("HTTP status: ").AppendLine(((int)status).ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            else if (current is HttpIOException httpIo)
+            {
+                builder.Append("HTTP request error: ").AppendLine(httpIo.HttpRequestError.ToString());
+            }
+            else if (current is SocketException socket)
+            {
+                builder.Append("Socket error: ").AppendLine(socket.SocketErrorCode.ToString());
+            }
+
             if (current is SqliteException sqliteException)
             {
                 builder.Append("SQLite error code: ")

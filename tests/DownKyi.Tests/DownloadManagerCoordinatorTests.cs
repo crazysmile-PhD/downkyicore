@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Security.Cryptography;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Lifetime;
 using DownKyi.Application.Settings;
+using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Infrastructure.Downloads;
@@ -11,15 +13,114 @@ using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.Services.Download;
+using DownKyi.TestInfrastructure;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Newtonsoft.Json;
 
 namespace DownKyi.Tests;
 
 public sealed class DownloadManagerCoordinatorTests
 {
+    [Fact]
+    public async Task DownloadAgainReparsesPlaybackAndFetchesFreshBytesFromPreviouslyRejectedUrl()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var logger = new RecordingLogger<DownloadManagerCoordinator>();
+        using var manager = new CoordinatorContext(useStaging: true, logger: logger);
+        using var settings = new TestSettingsStore();
+        var item = manager.CreateDownloadingItem("fresh-download", DownloadStatus.WaitForDownload);
+        item.DownloadBase.Bvid = "BV1fixture";
+        item.DownloadBase.Cid = 2;
+        item.DownloadBase.Avid = 1;
+        item.DownloadBase.Resolution.Id = 80;
+        item.DownloadBase.VideoCodecName = "H.264/AVC";
+        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with { Video = true, MediaKind = DownloadMediaKind.Durl };
+        item.Downloading.PlayStreamType = PlayStreamType.Video;
+        await manager.Storage.AddDownloadingAsync(item, token);
+        var taskId = new DownloadTaskId(item.DownloadBase.Id);
+        await manager.StateWriter.StartAsync(taskId, token);
+
+        const string url = "https://example.invalid/media?token=private-token";
+        var declaredBytes = 4;
+        var parses = 0;
+        var api = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                parses++;
+                var json = JsonConvert.SerializeObject(new
+                {
+                    code = 0,
+                    data = new
+                    {
+                        quality = 80,
+                        video_codecid = 7,
+                        durl = new[] { new { order = 1, url, size = declaredBytes } }
+                    }
+                });
+                return Task.FromResult(request.RequestAddress.StartsWith("https://www.bilibili.com/video/", StringComparison.Ordinal)
+                    ? $"<script>window.__playinfo__={json};</script>" : json);
+            }
+        };
+        var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.OK, "fresh"));
+        await using var serverLifetime = server.ConfigureAwait(true);
+        var addresses = new List<string>();
+        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
+            new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance), NullLogger<BuiltinTransferBackend>.Instance,
+            _ => new DownloadRetryPolicyTests.StubAddressResolver(
+                new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "test", false)), addresses));
+        var resolver = new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, api);
+        var presenter = new DownloadActivityPresenter(manager.Storage, manager.StateWriter);
+        var resolve = new ResolvePlaybackStage(new TestDesktopInteractionContext().Notifications, presenter, resolver, logger);
+        var media = new DownloadMediaStage(manager.Storage, manager.StateWriter,
+            new DownloadTransferArtifactInvalidator(manager.StateWriter, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
+            new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System, NullLogger<DownloadTransferCoordinator>.Instance),
+            resolver, presenter, logger);
+        var contexts = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging);
+        var first = contexts.Create(taskId);
+        Assert.True((await resolve.ExecuteAsync(first, token)).IsSuccess);
+        var rejected = await media.ExecuteAsync(first, token);
+        Assert.Equal("download.transfer.resume-rejected", rejected.Error?.Code);
+        Assert.Contains("4 bytes", rejected.Error!.UserDetail, StringComparison.Ordinal);
+        var oldKey = Assert.Single((await manager.GetTaskAsync(item)).Plan.TransferFiles).Key;
+        await manager.StateWriter.CompleteTransferFileAsync(taskId, oldKey, token);
+        await manager.StateWriter.UpdateProgressAsync(taskId, new DownloadProgress(80, 4, 5), token);
+        await File.WriteAllTextAsync(first.WorkingBasePath + ".mp4", "stale", token);
+        await manager.StateWriter.FailAsync(taskId, DownloadActivityPresenter.CreateFailure(rejected.Error), token);
+        Assert.True(item.HasFailureDetails);
+
+        var previousParses = parses;
+        var previousRequests = server.RequestCount;
+        declaredBytes = 5;
+        await manager.Coordinator.ToggleAsync(item, token);
+        var queued = await manager.GetTaskAsync(item);
+        Assert.Equal(taskId, Assert.Single(manager.Queue.Enqueued));
+        Assert.Equal(DownloadProgress.None, queued.Progress);
+        Assert.Empty(queued.Plan.TransferFiles);
+        Assert.Empty(queued.Transfer.CompletedFileKeys);
+        Assert.Null(queued.Failure);
+        Assert.False(Directory.Exists(first.StagingDirectory));
+        Assert.Empty(await manager.Store.GetPendingStagingCleanupAsync(token));
+
+        await manager.StateWriter.StartAsync(taskId, token);
+        var fresh = contexts.Create(taskId);
+        Assert.NotEqual(first.StagingDirectory, fresh.StagingDirectory);
+        Assert.True((await resolve.ExecuteAsync(fresh, token)).IsSuccess);
+        var downloaded = await media.ExecuteAsync(fresh, token);
+        Assert.True(downloaded.IsSuccess, downloaded.Error?.Message);
+        Assert.True(parses > previousParses);
+        Assert.True(server.RequestCount > previousRequests);
+        Assert.All(addresses, actual => Assert.Equal(url, actual));
+        Assert.Equal("fresh", await File.ReadAllTextAsync(Assert.Single(fresh.DurlDownloads).FilePath, token));
+        var attempt = DownloadDiagnosticLogger.ShortId(queued.Output.StagingToken);
+        Assert.Contains(logger.Entries, e => e.Message.Contains($"attempt={attempt}; previousError=download.transfer.resume-rejected; mode=fresh", StringComparison.Ordinal));
+        Assert.Contains(logger.Entries, e => e.Message.Contains("event=download.playback.resolve", StringComparison.Ordinal) && e.Message.Contains(attempt, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("private-token", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task UserDeletionLogsCancellationWithSafeTaskIdentifier()
     {
@@ -608,7 +709,7 @@ public sealed class DownloadManagerCoordinatorTests
                 ? new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance)
                 : null;
             var fileService = new DownloadTaskFileService(
-                NullLogger<DownloadTaskFileService>.Instance, Staging, StateWriter);
+                NullLogger<DownloadTaskFileService>.Instance, Staging, StateWriter, historyService);
             var queue = taskQueue ?? Queue;
             Coordinator = new DownloadManagerCoordinator(
                 ApplicationCancellation,
@@ -678,7 +779,7 @@ public sealed class DownloadManagerCoordinatorTests
                 Scheduler,
                 new ReadyDownloadRuntimeAvailability(),
                 new DownloadTaskFileService(
-                    NullLogger<DownloadTaskFileService>.Instance),
+                    NullLogger<DownloadTaskFileService>.Instance, stateWriter: StateWriter),
                 State, Launcher, new ImmediateUiDispatcher());
         }
 
@@ -745,6 +846,7 @@ public sealed class DownloadManagerCoordinatorTests
         {
             Coordinator.Dispose();
             ApplicationCancellation.Dispose();
+            Staging?.CleanupCurrentSession();
             Storage.Dispose();
             TaskService.Dispose();
             Store.Dispose();

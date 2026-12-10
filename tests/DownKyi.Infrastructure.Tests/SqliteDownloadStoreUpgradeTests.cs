@@ -14,6 +14,26 @@ public sealed class SqliteDownloadStoreUpgradeTests : IDisposable
     public void Dispose() => _fixture.Dispose();
 
     [Fact]
+    public async Task OlderFailedTaskWithoutADetailKeepsItsOriginalFailure()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var queued = _fixture.CreateQueuedTask("older-failure", Path.Combine(_fixture.TempDirectory, "video"));
+        var failure = new DownloadFailure("download.transfer.network", "Download failed", true);
+        var failed = queued.Start(queued.CreatedAtUtc).RequireValue().Fail(failure, queued.CreatedAtUtc).RequireValue();
+        using (var store = _fixture.CreateStore())
+            Assert.True((await store.AddAsync(failed, token)).IsSuccess);
+        using (var connection = await _fixture.OpenConnectionAsync(readOnly: false))
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "ALTER TABLE downloading DROP COLUMN failure_detail";
+            await command.ExecuteNonQueryAsync(token);
+        }
+        using var reopened = _fixture.CreateStore();
+        var restored = Assert.Single(await reopened.GetUnfinishedAsync(token));
+        Assert.Equal(failure, restored.Failure);
+    }
+
+    [Fact]
     public async Task UpgradeAddsCleanupOwnershipWithoutInventingReceiptsForExistingHistory()
     {
         var token = TestContext.Current.CancellationToken;

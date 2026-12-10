@@ -46,15 +46,15 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
                 .ConfigureAwait(true);
             if (!initialization.TryGetValue(out var context))
             {
-                _logger.LogWarningMessage(
-                    $"event=download.task.failed; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
-                    $"stage=initialize; code={initialization.Error?.Code ?? "unknown"}");
+                LogTaskFailure(taskId, "initialize", initialization.Error);
                 await _stateWriter.FailAsync(taskId,
                     DownloadActivityPresenter.CreateFailure(initialization.Error), cancellationToken)
                     .ConfigureAwait(true);
                 return;
             }
 
+            using var attempt = _logger.BeginOperationScope(DownloadDiagnosticLogger.ShortId(context.Input.StagingToken),
+                DownloadDiagnosticLogger.ShortId(taskId.Value));
             var (stageResult, failedStage) = await ExecuteStagesAsync(
                 _stages,
                 context,
@@ -64,14 +64,12 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
                 return;
             }
 
-            _logger.LogWarningMessage(
-                $"event=download.task.failed; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
-                $"stage={failedStage ?? "unknown"}; code={stageResult.Error?.Code ?? "unknown"}");
+            LogTaskFailure(taskId, failedStage, stageResult.Error);
             var failure = DownloadActivityPresenter.CreateFailure(stageResult.Error);
             if (stageResult.Error?.Kind == OperationErrorKind.Validation)
             {
                 var cleanup = await _fileService.DeleteUnpublishedArtifactsAsync(
-                    taskId,
+                    context,
                     cancellationToken).ConfigureAwait(true);
                 if (cleanup.Succeeded)
                 {
@@ -94,6 +92,13 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
             _logger.LogInformationMessage(
                 $"event=download.task.interrupted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; reason=token");
         }
+    }
+
+    private void LogTaskFailure(DownloadTaskId taskId, string? stage, OperationError? error)
+    {
+        _logger.LogWarningMessage(
+            $"event=download.task.failed; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
+            $"stage={stage ?? "unknown"}; code={error?.Code ?? "unknown"}; reason={error?.Message ?? "unknown"}");
     }
 
     public Task MarkFailedAsync(

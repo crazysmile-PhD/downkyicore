@@ -68,7 +68,7 @@ internal sealed class FfmpegHardwareEncoderDetector
                 if (!result.ProcessStarted || result.TimedOut)
                 {
                     _logger.LogInformationMessage(
-                        $"FFmpeg hardware probe could not complete: {candidate.DisplayName}; failure={result.ToOperationFailureKind()}");
+                        $"FFmpeg hardware probe could not complete: {candidate.DisplayName}; failure={result.FailureKind}");
                     return null;
                 }
 

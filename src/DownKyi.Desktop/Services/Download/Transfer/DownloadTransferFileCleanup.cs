@@ -29,7 +29,7 @@ internal static class DownloadTransferFileCleanup
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(stagingDirectory)),
                 comparison))
         {
-            logger.LogDebugMessage("Invalid transfer artifact is outside task-private staging.");
+            logger.LogWarningMessage("Invalid transfer artifact is outside task-private staging.");
             return new DownloadTransferFileCleanupResult(0, 1);
         }
 
@@ -38,13 +38,14 @@ internal static class DownloadTransferFileCleanup
         foreach (var path in new[] { file, $"{file}.download" })
         {
             attemptedCount++;
+            var artifact = path == file ? "target" : "checkpoint";
             try
             {
                 if (Directory.Exists(path))
                 {
                     failedCount++;
-                    logger.LogDebugMessage(
-                        "Delete invalid transfer artifact failed; error=unexpected-directory.");
+                    logger.LogWarningMessage(
+                        $"Delete invalid transfer artifact failed; artifact={artifact}; error=unexpected-directory.");
                     break;
                 }
 
@@ -52,23 +53,15 @@ internal static class DownloadTransferFileCleanup
                 if (File.Exists(path) || Directory.Exists(path))
                 {
                     failedCount++;
-                    logger.LogDebugMessage(
-                        "Delete invalid transfer artifact failed; error=still-present.");
+                    logger.LogWarningMessage(
+                        $"Delete invalid transfer artifact failed; artifact={artifact}; error=still-present.");
                     break;
                 }
             }
-            catch (IOException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 failedCount++;
-                logger.LogDebugMessage(
-                    "Delete invalid transfer artifact failed; error=io.");
-                break;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                failedCount++;
-                logger.LogDebugMessage(
-                    "Delete invalid transfer artifact failed; error=access-denied.");
+                logger.LogWarningMessage($"Delete invalid transfer artifact failed; artifact={artifact}.", exception);
                 break;
             }
         }

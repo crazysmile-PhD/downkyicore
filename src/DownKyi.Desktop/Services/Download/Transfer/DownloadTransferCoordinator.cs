@@ -36,11 +36,10 @@ internal sealed class DownloadTransferCoordinator
 
     public async Task<DownloadTransferResult> TransferAsync(
         DownloadTransferRequest request,
-        Func<CancellationToken, Task<IReadOnlyList<string>>> refreshAddressesAsync,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool canRefreshPlayback = false)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(refreshAddressesAsync);
         var addresses = NormalizeAddresses(request.Urls);
         if (addresses.Length == 0)
         {
@@ -54,7 +53,7 @@ internal sealed class DownloadTransferCoordinator
             !_isBandwidthLimited() && !File.Exists(target) && !File.Exists($"{target}.download"))
         {
             var surveyed = await Task.WhenAll(addresses.Take(3).Select(async address =>
-                (Address: address, Observation: await probe.ProbeAsync(address, cancellationToken)
+                (Address: address, Observation: await probe.ProbeAsync(request, address, cancellationToken)
                     .ConfigureAwait(false)))).ConfigureAwait(true);
             var preferred = surveyed
                 .OrderByDescending(static source => source.Observation is DownloadSourceReady ready
@@ -69,7 +68,8 @@ internal sealed class DownloadTransferCoordinator
         var rangeSchedulingPolicy = new BuiltinRangeSchedulingPolicy(_timeProvider);
         var attemptsForAddress = 0;
         var resumeCleanupRetryGrantedForAddress = false;
-        var canRefreshAddresses = true;
+        _logger.LogInformationMessage(
+            $"event=download.transfer.started; {request.DiagnosticContext(addresses[0])}; expectedBytes={request.ExpectedBytes}");
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -89,8 +89,8 @@ internal sealed class DownloadTransferCoordinator
                 return lastResult;
             }
 
-            if (lastResult.FailureKind is DownloadTransferFailureKind.InvalidMedia
-                or DownloadTransferFailureKind.ResumeRejected)
+            var invalidLocalFile = lastResult.FailureKind is DownloadTransferFailureKind.InvalidMedia or DownloadTransferFailureKind.ResumeRejected;
+            if (invalidLocalFile)
             {
                 var cleanup = DownloadTransferFileCleanup.DeleteInvalidArtifacts(
                     Path.Combine(request.Directory, request.FileName),
@@ -104,24 +104,10 @@ internal sealed class DownloadTransferCoordinator
                 }
             }
 
-            DownloadRetryDecision decision;
-            if (lastResult.FailureKind == DownloadTransferFailureKind.ResumeRejected
-                && !resumeCleanupRetryGrantedForAddress
-                && attemptsForAddress < _retryPolicy.MaximumAttempts)
-            {
+            var decision = _retryPolicy.Decide(lastResult, attemptsForAddress, addressIndex + 1 < addresses.Length,
+                canRefreshPlayback, resumeCleanupRetryGrantedForAddress);
+            if (lastResult.FailureKind == DownloadTransferFailureKind.ResumeRejected)
                 resumeCleanupRetryGrantedForAddress = true;
-                decision = new DownloadRetryDecision(
-                    DownloadRetryAction.RetrySameAddress,
-                    TimeSpan.Zero);
-            }
-            else
-            {
-                decision = _retryPolicy.Decide(
-                    lastResult,
-                    attemptsForAddress,
-                    addressIndex + 1 < addresses.Length,
-                    canRefreshAddresses);
-            }
             _logger.LogWarningMessage(FormatFailureDiagnostic(
                 _backend.Name,
                 attemptsForAddress,
@@ -129,7 +115,8 @@ internal sealed class DownloadTransferCoordinator
                 lastResult.FailureKind,
                 lastResult.ErrorCode,
                 decision.Action,
-                decision.Delay));
+                decision.Delay) +
+                $"; {request.DiagnosticContext(currentAddress)}; reason={lastResult.Detail ?? lastResult.ErrorCode}");
             if (decision.Delay > TimeSpan.Zero)
             {
                 await Task.Delay(
@@ -146,10 +133,7 @@ internal sealed class DownloadTransferCoordinator
                     var nextAddressIndex = addressIndex + 1;
                     var sourceChangeFailure = await ClearArtifactsForSourceChangeAsync(
                         request,
-                        currentAddress,
-                        addresses[nextAddressIndex],
-                        deleteArtifacts: lastResult.FailureKind !=
-                            DownloadTransferFailureKind.InvalidMedia,
+                        deleteArtifacts: !invalidLocalFile,
                         cancellationToken: cancellationToken).ConfigureAwait(true);
                     if (sourceChangeFailure != null)
                     {
@@ -160,35 +144,8 @@ internal sealed class DownloadTransferCoordinator
                     attemptsForAddress = 0;
                     resumeCleanupRetryGrantedForAddress = false;
                     break;
-                case DownloadRetryAction.RefreshAddresses:
-                    var refreshedAddresses = NormalizeAddresses(
-                        await refreshAddressesAsync(cancellationToken).ConfigureAwait(true));
-                    if (refreshedAddresses.Length == 0)
-                    {
-                        return lastResult;
-                    }
-
-                    var refreshChangeFailure = await ClearArtifactsForSourceChangeAsync(
-                        request,
-                        currentAddress,
-                        refreshedAddresses[0],
-                        deleteArtifacts: lastResult.FailureKind !=
-                            DownloadTransferFailureKind.InvalidMedia,
-                        cancellationToken: cancellationToken).ConfigureAwait(true);
-                    if (refreshChangeFailure != null)
-                    {
-                        return refreshChangeFailure;
-                    }
-
-                    addresses = refreshedAddresses;
-                    addressIndex = 0;
-                    attemptsForAddress = 0;
-                    resumeCleanupRetryGrantedForAddress = false;
-                    canRefreshAddresses = false;
-                    break;
-                case DownloadRetryAction.Stop:
                 default:
-                    return lastResult;
+                    return lastResult with { RefreshPlayback = decision.Action == DownloadRetryAction.RefreshPlayback };
             }
         }
     }
@@ -209,16 +166,9 @@ internal sealed class DownloadTransferCoordinator
 
     private async Task<DownloadTransferResult?> ClearArtifactsForSourceChangeAsync(
         DownloadTransferRequest request,
-        string currentAddress,
-        string nextAddress,
         bool deleteArtifacts,
         CancellationToken cancellationToken)
     {
-        if (string.Equals(currentAddress, nextAddress, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
         if (deleteArtifacts)
         {
             var cleanup = await DownloadTransferFileCleanup.DeleteInvalidArtifactsAsync(

@@ -26,6 +26,21 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
         return _database.ExecuteTransactionAsync(
             async (connection, transaction, token) =>
             {
+                if (task.Phase == DownloadPhase.Queued)
+                {
+                    using var cleanup = connection.CreateCommand();
+                    cleanup.Transaction = transaction;
+                    cleanup.CommandText = """
+                        INSERT INTO download_staging_cleanup(task_id, output_base_path, staging_token)
+                        SELECT id, file_path, staging_token FROM download_base
+                        WHERE id = @id AND version = @version AND staging_token <> @new_token
+                        """;
+                    cleanup.Parameters.AddWithValue("@id", task.Id.Value);
+                    cleanup.Parameters.AddWithValue("@version", expectedVersion);
+                    cleanup.Parameters.AddWithValue("@new_token", task.Output.StagingToken);
+                    await cleanup.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                }
+
                 var updated = await DownloadTaskSqlWriter.UpdateBaseAsync(
                     connection,
                     transaction,

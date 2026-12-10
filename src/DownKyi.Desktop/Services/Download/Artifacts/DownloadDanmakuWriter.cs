@@ -136,12 +136,18 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
                 }
             }
 
-            if (assFile != null && !DownloadFileIntegrity.Check(assFile).IsUsable ||
-                xmlFile != null && !DownloadFileIntegrity.CheckXml(xmlFile, "i").IsUsable)
+            if (assFile != null && DownloadFileIntegrity.Check(assFile) is { IsUsable: false } assIntegrity)
             {
                 return ArtifactFailure(
                     "download.artifact.danmaku.invalid",
-                    "The requested danmaku output is missing or invalid.");
+                    $"ASS danmaku output validation failed. {assIntegrity.Reason}");
+            }
+
+            if (xmlFile != null && DownloadFileIntegrity.CheckXml(xmlFile, "i") is { IsUsable: false } xmlIntegrity)
+            {
+                return ArtifactFailure(
+                    "download.artifact.danmaku.invalid",
+                    $"XML danmaku output validation failed. {xmlIntegrity.Reason}");
             }
 
             return OperationResult.Success(DownloadArtifactWriteResult.Created(outputFiles));

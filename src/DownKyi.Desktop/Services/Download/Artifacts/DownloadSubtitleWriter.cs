@@ -141,7 +141,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                 {
                     return SubtitleArtifactFailure(
                         "download.artifact.subtitle.invalid",
-                        "A requested subtitle output is missing or invalid.");
+                        $"Subtitle output validation failed. {integrity.Reason}");
                 }
 
                 trackFiles.Add(subRip.TrackId, srtFile);
@@ -182,11 +182,12 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                     defaultSubtitleFile,
                     cancellationToken).ConfigureAwait(false);
                 File.Copy(defaultSubtitleSourceToWrite, defaultSubtitleFile, true);
-                if (!DownloadFileIntegrity.Check(defaultSubtitleFile).IsUsable)
+                var integrity = DownloadFileIntegrity.Check(defaultSubtitleFile);
+                if (!integrity.IsUsable)
                 {
                     return SubtitleArtifactFailure(
                         "download.artifact.subtitle.invalid",
-                        "The default subtitle output is missing or invalid.");
+                        $"Default subtitle output validation failed. {integrity.Reason}");
                 }
             }
             catch (IOException e)

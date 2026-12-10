@@ -170,7 +170,8 @@ public sealed class DownloadAddressResolverTests
     [Fact]
     public async Task TlsFailureRetainsItsStableCode()
     {
-        using var handler = new ProbeHandler((_, _) => throw new HttpRequestException("certificate has expired"));
+        var cause = new HttpRequestException("certificate has expired");
+        using var handler = new ProbeHandler((_, _) => throw cause);
         using var resolver = new DownloadAddressResolver(handler);
 
         var result = await resolver.ResolveAsync(
@@ -178,6 +179,7 @@ public sealed class DownloadAddressResolverTests
 
         var rejected = Assert.IsType<DownloadAddressCandidateRejected>(result);
         Assert.Equal("download.transfer.tls.expired", rejected.ErrorCode);
+        Assert.Same(cause, rejected.Cause);
         Assert.Equal(1, handler.Calls);
     }
 
@@ -195,7 +197,7 @@ public sealed class DownloadAddressResolverTests
         var result = await resolver.ResolveAsync(
             "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
 
-        Assert.IsType<DownloadAddressTimedOut>(result);
+        Assert.Same(transportError, Assert.IsType<DownloadAddressTimedOut>(result).Cause);
         Assert.Equal(1, handler.Calls);
     }
 
@@ -221,14 +223,14 @@ public sealed class DownloadAddressResolverTests
     [Fact]
     public async Task TransportFailureIsReturnedAsTypedOutcome()
     {
-        using var handler = new ProbeHandler((_, _) =>
-            throw new HttpRequestException("fixture connection reset"));
+        var cause = new HttpRequestException(HttpRequestError.ConnectionError, "fixture connection reset");
+        using var handler = new ProbeHandler((_, _) => throw cause);
         using var resolver = new DownloadAddressResolver(handler);
 
         var result = await resolver.ResolveAsync(
             "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
 
-        Assert.IsType<DownloadAddressTransportFailure>(result);
+        Assert.Same(cause, Assert.IsType<DownloadAddressTransportFailure>(result).Cause);
         Assert.Equal(1, handler.Calls);
     }
 

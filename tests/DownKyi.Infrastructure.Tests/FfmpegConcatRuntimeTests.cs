@@ -135,11 +135,11 @@ public sealed class FfmpegConcatRuntimeTests : IDisposable
         Assert.True(File.Exists(first));
         Assert.True(File.Exists(corrupt));
         Assert.True(File.Exists(third));
-        Assert.Contains(
-            logger.Entries,
-            entry => entry.Level == LogLevel.Error
-                     && entry.Message ==
-                     "FFmpeg operation failed. operation=concat-CpuEncoder; exit=1; timedOut=False");
+        var error = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error).Message;
+        Assert.Contains("operation=concat-CpuEncoder; exit=1; timedOut=False; failure=ProcessFailure", error, StringComparison.Ordinal);
+        Assert.Contains("concat failed for '[path]'", error, StringComparison.Ordinal);
+        Assert.Contains("Conversion failed!", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-", error, StringComparison.Ordinal);
     }
 
     public void Dispose()
@@ -183,6 +183,24 @@ public sealed class FfmpegConcatRuntimeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, -2, "No such file or directory")]
+    [InlineData(true, -1094995529, "Invalid data found when processing input")]
+    public async Task NativeProbeReportsTheSegmentAndStructuredError(bool createInvalidFile, int code, string description)
+    {
+        var file = createInvalidFile ? CreateSegment("private-title.flv") : Path.Combine(_testDirectory, "private-title.flv");
+        var runtime = new FfmpegConcatRuntime(new FfmpegProcessRunner(), new AsyncConcurrencyGate(() => 1),
+            NullLogger<FfmpegConcatRuntime>.Instance);
+        var result = await runtime.ConcatAsync([new(4, file, TimeSpan.FromSeconds(2))], Path.Combine(_testDirectory, "result.mp4"),
+            resolveHardwareEncoder: null, allowStreamCopy: true, overwriteDestination: false, cancellationToken: TestContext.Current.CancellationToken);
+        if (result.FailureKind == FfmpegOperationFailureKind.ProcessUnavailable) Assert.Skip("FFprobe is required.");
+        Assert.Equal(FfmpegOperationFailureKind.ProcessFailure, result.FailureKind);
+        Assert.Equal(new FfmpegProbeError(4, code, description), result.ProbeError);
+        Assert.Contains(description, result.FailureReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-title", result.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(createInvalidFile, File.Exists(file));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task FailedInspectionDoesNotTryEncodingOrPublishOutput(bool malformed)
@@ -201,6 +219,8 @@ public sealed class FfmpegConcatRuntimeTests : IDisposable
         Assert.False(result.Succeeded);
         Assert.Equal(malformed ? FfmpegOperationFailureKind.OutputInvalid : FfmpegOperationFailureKind.ProcessFailure,
             result.FailureKind);
+        Assert.Contains(malformed ? "invalid stream list" : "Invalid data found when processing input",
+            result.FailureReason, StringComparison.Ordinal);
         Assert.Equal(["probe-concat-input"], runner.Operations);
         Assert.False(File.Exists(output));
         Assert.True(File.Exists(segment));
@@ -439,7 +459,8 @@ public sealed class FfmpegConcatRuntimeTests : IDisposable
                 false,
                 1,
                 string.Empty,
-                "concat failed",
+                "private-older-output\nconcat failed for '/private-videos/clip.flv'\n" +
+                "source=https://example.invalid/media?token=private-signature\nConversion failed!",
                 false));
         }
     }

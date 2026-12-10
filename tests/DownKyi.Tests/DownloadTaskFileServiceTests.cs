@@ -222,10 +222,6 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             }
 
             var expectedBytes = bytes;
-            if (regeneratedStaging)
-            {
-                await File.WriteAllBytesAsync(stagedFile, [8, 9, 10], token);
-            }
             if (replaceDestination)
             {
                 expectedBytes = [91, 0, 255, 17];
@@ -238,8 +234,14 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
                 var (_, canRun) = await service.ReconcilePublishingAsync(pending, token);
                 Assert.True(canRun);
             }
-            await writer.ResumeAsync(taskId, token);
+            await service.RestartFailedAsync(pending, token);
+            Assert.False(Directory.Exists(context.StagingDirectory));
             await writer.StartAsync(taskId, token);
+            stagedFile = factory.Create(taskId).WorkingBasePath + ".mp4";
+            if (regeneratedStaging)
+            {
+                await File.WriteAllBytesAsync(stagedFile, [8, 9, 10], token);
+            }
             var lists = new DownloadListState();
             lists.AddDownloading(item);
             var finalize = new FinalizeStage(projections, writer,

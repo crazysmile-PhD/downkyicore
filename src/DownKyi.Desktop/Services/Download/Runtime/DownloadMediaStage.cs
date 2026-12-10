@@ -121,9 +121,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var audioTransfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.audio",
-                    result.Error?.Message ?? "Audio transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
             context.AudioFile = audioTransfer.FilePath;
@@ -141,9 +139,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var videoTransfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.video",
-                    result.Error?.Message ?? "Video transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
             context.VideoFile = videoTransfer.FilePath;
@@ -173,40 +169,36 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         _presenter.ShowDownloadingVideo(context);
-        var downloads = orderedDurls
-            .Select(durl => new PendingDurlDownload(durl))
-            .ToArray();
-
-        foreach (var download in downloads)
+        var downloads = new List<DurlDownloadResult>(orderedDurls.Length);
+        for (var index = 0; index < orderedDurls.Length; index++)
         {
             var result = await DownloadMediaFileAsync(
                 context,
-                CreateDurlDownloadDescriptor([download.Durl]),
-                playUrl => SelectDurl(playUrl, download.Durl.Order),
+                CreateDurlDownloadDescriptor([orderedDurls[index]]),
+                playUrl =>
+                {
+                    if (!TryValidateAndOrderDurls(playUrl.Durl, out var refreshed) ||
+                        !refreshed.Select(durl => durl.Order).SequenceEqual(orderedDurls.Select(durl => durl.Order)))
+                    {
+                        return null;
+                    }
+
+                    orderedDurls = refreshed;
+                    return CreateDurlDownloadDescriptor([refreshed[index]]);
+                },
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var transfer))
             {
-                return DownloadStageResult.Failure(
-                    result.Error?.Code ?? "download.media.durl",
-                    result.Error?.Message ?? "A segmented media transfer failed.");
+                return OperationResult.Failure<DownloadStageResult>(result.Error!);
             }
 
-            download.Transfer = transfer;
+            downloads.Add(new DurlDownloadResult(orderedDurls[index], transfer.FilePath, transfer.Key));
         }
 
-        context.DurlDownloads = downloads
-            .Select(download => new DurlDownloadResult(
-                download.Durl,
-                GetCompletedTransfer(download).FilePath,
-                GetCompletedTransfer(download).Key))
-            .ToArray();
+        context.DurlDownloads = downloads;
         context.EnsureActive(cancellationToken);
         return DownloadStageResult.Success(Name);
     }
-
-    private static DownloadedMediaTransfer GetCompletedTransfer(PendingDurlDownload download) =>
-        download.Transfer ?? throw new InvalidOperationException(
-            "A completed DURL transfer must have a transfer reference.");
 
     private async Task<OperationResult<DownloadedMediaTransfer>> DownloadMediaFileAsync(
         DownloadExecutionContext context,
@@ -282,7 +274,6 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
         }
 
-        RequireSecureTransferSchemes(urls);
         var targetFile = Path.Combine(path, fileName);
         var transferRequest = DownloadTransferRequestFactory.Create(
                 context.TaskId,
@@ -295,32 +286,45 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 _stateWriter,
                 () => context.EnsureActive(cancellationToken),
                 cancellationToken);
-        OperationError? refreshFailure = null;
-        var result = await _transferCoordinator.TransferAsync(
-            transferRequest,
-            async token =>
-            {
-                var refresh = await RefreshAddressesAsync(
-                    context,
-                    selectRefreshedMedia,
-                    token).ConfigureAwait(true);
-                if (refresh.TryGetValue(out var refreshedAddresses))
-                {
-                    return refreshedAddresses;
-                }
-
-                refreshFailure = refresh.Error;
-                return [];
-            },
-            cancellationToken).ConfigureAwait(true);
-        if (refreshFailure != null)
+        var result = await _transferCoordinator.TransferAsync(transferRequest, cancellationToken, canRefreshPlayback: true)
+            .ConfigureAwait(true);
+        if (result.RefreshPlayback)
         {
-            return OperationResult.Failure<DownloadedMediaTransfer>(refreshFailure);
+            var refresh = await RefreshMediaAsync(context, selectRefreshedMedia, cancellationToken).ConfigureAwait(true);
+            if (!refresh.TryGetValue(out var refreshedMedia))
+            {
+                var error = refresh.Error!;
+                if (result.Detail is { } cause)
+                {
+                    var detail = DownloadActivityPresenter.FormatRefreshFailure(cause, error.UserDetail ?? error.Code);
+                    error = error with
+                    {
+                        Message = error.UserDetail == null ? $"{detail} {error.Message}" : detail,
+                        UserDetail = detail
+                    };
+                }
+                return OperationResult.Failure<DownloadedMediaTransfer>(error);
+            }
+
+            var cleanup = await DownloadTransferFileCleanup.DeleteInvalidArtifactsAsync(
+                targetFile, context.StagingDirectory, _logger, TimeProvider.System, cancellationToken).ConfigureAwait(true);
+            if (!cleanup.Succeeded)
+            {
+                return CleanupFailure();
+            }
+
+            transferRequest = transferRequest with
+            {
+                Urls = CreateAddresses(refreshedMedia),
+                ExpectedBytes = refreshedMedia.ExpectedSize
+            };
+            result = await _transferCoordinator.TransferAsync(transferRequest, cancellationToken).ConfigureAwait(true);
         }
 
         if (result.Outcome == DownloadTransferOutcome.Succeeded)
         {
-            if (!IsDownloadedMediaFileUsable(targetFile, media.ExpectedSize))
+            var integrity = DownloadFileIntegrity.Check(targetFile, transferRequest.ExpectedBytes);
+            if (!integrity.IsUsable)
             {
                 if (!DownloadTransferFileCleanup.DeleteInvalidArtifacts(
                         targetFile, context.StagingDirectory, _logger).Succeeded)
@@ -328,9 +332,8 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                     return CleanupFailure();
                 }
 
-                return OperationResult.Failure<DownloadedMediaTransfer>(OperationError.Unexpected(
-                    "download.transfer.invalid-media",
-                    "The transfer completed with an invalid media file."));
+                return OperationResult.Failure<DownloadedMediaTransfer>(
+                    new OperationError("download.transfer.invalid-media", integrity.Reason!) { UserDetail = integrity.Reason });
             }
 
             await _stateWriter.CompleteTransferFileAsync(
@@ -345,9 +348,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
             throw new DownloadPausedException();
         }
 
-        return OperationResult.Failure<DownloadedMediaTransfer>(OperationError.Unexpected(
-            result.ErrorCode,
-            "Media transfer did not produce a valid file."));
+        return OperationResult.Failure<DownloadedMediaTransfer>(result.ToOperationError());
     }
 
     private static OperationResult<DownloadedMediaTransfer> CleanupFailure()
@@ -373,42 +374,30 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         PlayUrl? playUrl)
         => DownloadMediaContract.SelectVideo(context, playUrl);
 
-    private async Task<OperationResult<IReadOnlyList<string>>> RefreshAddressesAsync(
+    private async Task<OperationResult<PlayUrlDashVideo>> RefreshMediaAsync(
         DownloadExecutionContext context,
         Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia,
         CancellationToken cancellationToken)
     {
-        var playback = await _playbackResolver.ResolveAsync(
-            context,
-            cancellationToken).ConfigureAwait(true);
+        _logger.LogInformationMessage(
+            $"event=download.playback.refresh; task={DownloadDiagnosticLogger.ShortId(context.TaskId.Value)}; " +
+            $"attempt={DownloadDiagnosticLogger.ShortId(context.Input.StagingToken)}");
+        var playback = await _playbackResolver.ResolveAsync(context, cancellationToken).ConfigureAwait(true);
         if (!playback.TryGetValue(out var playUrl))
         {
-            return OperationResult.Failure<IReadOnlyList<string>>(playback.Error!);
+            return OperationResult.Failure<PlayUrlDashVideo>(playback.Error!);
         }
 
         context.PlayUrl = playUrl;
         var media = selectRefreshedMedia(playUrl);
         if (media == null)
         {
-            return OperationResult.Failure<IReadOnlyList<string>>(
+            return OperationResult.Failure<PlayUrlDashVideo>(
                 DownloadMediaContract.SelectionUnavailable(
                     "The refreshed media stream does not match the finalized selection."));
         }
 
-        var addresses = CreateAddresses(media);
-        RequireSecureTransferSchemes(addresses);
-        return OperationResult.Success<IReadOnlyList<string>>(addresses);
-    }
-
-    private static PlayUrlDashVideo? SelectDurl(PlayUrl playUrl, int order)
-    {
-        if (!TryValidateAndOrderDurls(playUrl.Durl, out var durls))
-        {
-            return null;
-        }
-
-        var durl = durls.FirstOrDefault(candidate => candidate.Order == order);
-        return durl == null ? null : CreateDurlDownloadDescriptor([durl]);
+        return OperationResult.Success(media);
     }
 
     private static bool TryValidateAndOrderDurls(
@@ -438,6 +427,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         addresses.AddRange(media.BackupUrl.Where(url => !string.IsNullOrWhiteSpace(url)));
+        RequireSecureTransferSchemes(addresses);
         return addresses;
     }
 
@@ -465,13 +455,6 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 urls[index] = "https://" + url["http://".Length..];
             }
         }
-    }
-
-    private sealed class PendingDurlDownload(PlayUrlDurl durl)
-    {
-        public PlayUrlDurl Durl { get; } = durl;
-
-        public DownloadedMediaTransfer? Transfer { get; set; }
     }
 
     private sealed record DownloadedMediaTransfer(string Key, string FilePath);

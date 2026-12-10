@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using DownKyi.Application.Media;
+using DownKyi.Infrastructure.Logging;
 
 namespace DownKyi.Infrastructure.FFmpeg;
 
@@ -12,11 +14,13 @@ internal enum FfmpegConcatInputStatus
 
 internal readonly record struct FfmpegConcatInputInspection(
     FfmpegConcatInputStatus Status,
-    FfmpegOperationFailureKind FailureKind = FfmpegOperationFailureKind.None);
+    FfmpegOperationResult? Failure = null);
 
 internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRunner)
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
+    private sealed record ProbeFailure([property: JsonPropertyName("code")] int? Code,
+        [property: JsonPropertyName("string")] string? Description);
     private static readonly string[] StreamFields =
     [
         "codec_name", "codec_type", "profile", "level", "width", "height", "pix_fmt",
@@ -38,26 +42,31 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
         foreach (var segment in segments)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var probe = await processRunner.RunAsync(
-                FfmpegCommandFactory.BuildConcatInputProbe(segment.FilePath),
-                ProbeTimeout, cancellationToken).ConfigureAwait(false);
-            if (!probe.Succeeded)
-            {
-                var failure = probe.ToOperationFailureKind();
-                return new(FfmpegConcatInputStatus.Failed,
-                    failure == FfmpegOperationFailureKind.InputInvalid
-                        ? FfmpegOperationFailureKind.ProcessFailure : failure);
-            }
-
+            var command = FfmpegCommandFactory.BuildConcatInputProbe(segment.FilePath);
+            var probe = await processRunner.RunAsync(command, ProbeTimeout, cancellationToken).ConfigureAwait(false);
             try
             {
                 using var document = JsonDocument.Parse(probe.StandardOutput);
+                if (!probe.Succeeded)
+                {
+                    if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                        document.RootElement.TryGetProperty("error", out var error) &&
+                        error.Deserialize<ProbeFailure>() is { Code: { } number, Description: { Length: > 0 and <= FfmpegDiagnostic.Limit } description })
+                    {
+                        var detail = new SensitiveDataRedactor().Redact(description);
+                        return new(FfmpegConcatInputStatus.Failed,
+                            FfmpegOperationResult.Failure($"FFprobe segment {segment.Order}: {detail} ({number}).",
+                                FfmpegOperationFailureKind.ProcessFailure) with
+                            { ProbeError = new(segment.Order, number, detail) });
+                    }
+                    return FailedProbe(segment.Order, probe, command.Operation);
+                }
                 if (document.RootElement.ValueKind != JsonValueKind.Object ||
                     !document.RootElement.TryGetProperty("streams", out var streams) ||
                     streams.ValueKind != JsonValueKind.Array ||
                     streams.EnumerateArray().Any(stream => stream.ValueKind != JsonValueKind.Object))
                 {
-                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                    return InvalidOutput($"Segment {segment.Order} inspection returned an invalid stream list.");
                 }
 
                 var videos = streams.EnumerateArray()
@@ -66,7 +75,7 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
                     .Where(stream => GetField(stream, "codec_type") == "audio").ToArray();
                 if (videos.Length == 0 || audioMode == FfmpegEmbeddedAudioMode.Required && audios.Length == 0)
                 {
-                    return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                    return InvalidOutput($"Segment {segment.Order} inspection found videoStreams={videos.Length}; audioStreams={audios.Length}; audioMode={audioMode}.");
                 }
 
                 IEnumerable<JsonElement> selectedAudio = audioMode switch
@@ -94,7 +103,8 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
             }
             catch (JsonException)
             {
-                return new(FfmpegConcatInputStatus.Failed, FfmpegOperationFailureKind.OutputInvalid);
+                return probe.Succeeded ? InvalidOutput($"Segment {segment.Order} inspection returned malformed JSON.")
+                    : FailedProbe(segment.Order, probe, command.Operation);
             }
         }
 
@@ -103,4 +113,13 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
 
     private static string GetField(JsonElement element, string field) =>
         element.TryGetProperty(field, out var value) ? value.ToString() : string.Empty;
+
+    private static FfmpegConcatInputInspection InvalidOutput(string reason) =>
+        new(FfmpegConcatInputStatus.Failed, FfmpegOperationResult.Failure(reason, FfmpegOperationFailureKind.OutputInvalid));
+
+    private static FfmpegConcatInputInspection FailedProbe(int segment, FfmpegProcessResult probe, string operation) =>
+        new(FfmpegConcatInputStatus.Failed, FfmpegOperationResult.Failure(
+            $"segment={segment}; {probe.FormatFailureDiagnostic(operation)}",
+            probe.FailureKind == FfmpegOperationFailureKind.InputInvalid
+                ? FfmpegOperationFailureKind.ProcessFailure : probe.FailureKind));
 }

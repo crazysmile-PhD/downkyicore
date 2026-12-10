@@ -25,62 +25,34 @@ internal sealed class FfmpegCommand
     public string? WorkingDirectory { get; }
 }
 
-internal sealed record FfmpegProcessResult(
-    bool Succeeded,
-    int ExitCode,
-    string StandardOutput,
-    string StandardError,
-    bool TimedOut,
-    bool ProcessStarted = true)
+internal sealed class FfmpegProcessResult(
+    bool succeeded, int exitCode, string standardOutput, FfmpegDiagnostic diagnostic, bool timedOut, bool processStarted = true)
 {
-    private static readonly string[] InvalidInputIndicators =
-    [
-        "Invalid data found when processing input",
-        "Error while decoding stream",
-        "matches no streams"
-    ];
-    private static readonly string[] AccessDeniedIndicators = ["Permission denied", "Access is denied"];
-    private static readonly string[] IoFailureIndicators =
-    [
-        "No space left on device", "Disk quota exceeded", "Input/output error", "Read-only file system"
-    ];
-    private static readonly string[] EncoderUnavailableIndicators =
-    [
-        "Error while opening encoder", "Encoder initialization failed", "Encoding hardware device setup failed"
-    ];
+    public FfmpegProcessResult(bool Succeeded, int ExitCode, string StandardOutput, string StandardError,
+        bool TimedOut, bool ProcessStarted = true)
+        : this(Succeeded, ExitCode, StandardOutput, FfmpegDiagnostic.Capture(StandardError), TimedOut, ProcessStarted) { }
 
-    public static FfmpegProcessResult Timeout(string standardOutput, string standardError)
+    public bool Succeeded { get; } = succeeded;
+    public int ExitCode { get; } = exitCode;
+    public string StandardOutput { get; } = standardOutput;
+    public string StandardError { get; } = diagnostic.Detail;
+    public bool TimedOut { get; } = timedOut;
+    public bool ProcessStarted { get; } = processStarted;
+    public FfmpegRuntimeCompatibilityException? CompatibilityError { get; } = diagnostic.CompatibilityError;
+    public FfmpegOperationFailureKind FailureKind { get; } = succeeded ? FfmpegOperationFailureKind.None
+        : !processStarted ? FfmpegOperationFailureKind.ProcessUnavailable
+        : timedOut ? FfmpegOperationFailureKind.Timeout : diagnostic.Kind;
+
+    public string FailureDetail => FailureKind switch
     {
-        return new FfmpegProcessResult(false, -1, standardOutput, standardError, true);
-    }
+        FfmpegOperationFailureKind.Timeout => "FFmpeg timed out.",
+        FfmpegOperationFailureKind.ProcessUnavailable => $"FFmpeg could not start. {StandardError}".TrimEnd(),
+        _ => StandardError.Length > 0 ? StandardError : $"FFmpeg exited with code {ExitCode}."
+    };
 
-    public FfmpegOperationFailureKind ToOperationFailureKind()
-    {
-        if (Succeeded)
-        {
-            return FfmpegOperationFailureKind.None;
-        }
-
-        if (!ProcessStarted)
-        {
-            return FfmpegOperationFailureKind.ProcessUnavailable;
-        }
-
-        if (TimedOut)
-        {
-            return FfmpegOperationFailureKind.Timeout;
-        }
-
-        if (ContainsAny(InvalidInputIndicators)) return FfmpegOperationFailureKind.InputInvalid;
-        if (ContainsAny(AccessDeniedIndicators)) return FfmpegOperationFailureKind.DestinationAccessDenied;
-        if (ContainsAny(IoFailureIndicators)) return FfmpegOperationFailureKind.OutputIoFailure;
-        return ContainsAny(EncoderUnavailableIndicators)
-            ? FfmpegOperationFailureKind.EncoderUnavailable
-            : FfmpegOperationFailureKind.ProcessFailure;
-    }
-
-    private bool ContainsAny(string[] indicators) => indicators.Any(indicator =>
-        StandardError.Contains(indicator, StringComparison.OrdinalIgnoreCase));
+    public string FormatFailureDiagnostic(string operation) =>
+        $"FFmpeg operation failed. operation={operation}; exit={ExitCode}; timedOut={TimedOut}; " +
+        $"failure={FailureKind}; stderr={(StandardError.Length == 0 ? "none" : StandardError)}";
 }
 
 internal interface IFfmpegProcessRunner

@@ -85,6 +85,9 @@ internal sealed class ResolvePlaybackStage : IDownloadPipelineStage
             return DownloadStageResult.Success(Name);
         }
 
+        _logger.LogInformationMessage(
+            $"event=download.playback.resolve; task={DownloadDiagnosticLogger.ShortId(context.TaskId.Value)}; " +
+            $"attempt={DownloadDiagnosticLogger.ShortId(context.Input.StagingToken)}");
         var playback = await _playbackResolver.ResolveAsync(
             context,
             cancellationToken).ConfigureAwait(true);

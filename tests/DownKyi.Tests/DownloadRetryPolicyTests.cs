@@ -1,10 +1,14 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using DownKyi.Infrastructure.Downloads;
+using DownKyi.Infrastructure.Logging;
 using DownKyi.Services.Download;
+using DownKyi.TestInfrastructure;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Tests;
@@ -56,7 +60,6 @@ public sealed class DownloadRetryPolicyTests
                     "https://primary.invalid/media",
                     "https://backup-1.invalid/media",
                     "https://backup-2.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -83,24 +86,18 @@ public sealed class DownloadRetryPolicyTests
                 "download.transfer.insecure-address"),
             DownloadTransferResult.Succeeded());
         var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
 
         var result = await coordinator.TransferAsync(
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>([]);
-            },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken, canRefreshPlayback: true);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
         Assert.Equal(2, backend.Requests.Count);
         Assert.Equal("https://primary.invalid/media", Assert.Single(backend.Requests[0].Urls));
         Assert.Equal("https://backup.invalid/media", Assert.Single(backend.Requests[1].Urls));
-        Assert.Equal(0, refreshCount);
+        Assert.False(result.RefreshPlayback);
     }
 
     [Fact]
@@ -114,24 +111,18 @@ public sealed class DownloadRetryPolicyTests
                 DownloadTransferFailureKind.CandidateRejected,
                 "download.transfer.tls.hostname"));
         var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
 
         var result = await coordinator.TransferAsync(
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>([]);
-            },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken, canRefreshPlayback: true);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
         Assert.Equal(DownloadTransferFailureKind.CandidateRejected, result.FailureKind);
         Assert.Equal("download.transfer.tls.hostname", result.ErrorCode);
         Assert.Equal(2, backend.Requests.Count);
-        Assert.Equal(0, refreshCount);
+        Assert.False(result.RefreshPlayback);
     }
 
     [Fact]
@@ -146,7 +137,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -176,7 +166,6 @@ public sealed class DownloadRetryPolicyTests
                     directory,
                     fileName,
                     "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -227,52 +216,10 @@ public sealed class DownloadRetryPolicyTests
                     fileName,
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
             Assert.Equal(3, backend.Requests.Count);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task CoordinatorPreservesResumeStateWhenRefreshReturnsSameSource()
-    {
-        var directory = CreateTemporaryDirectory("same-source");
-        const string fileName = "media.tmp";
-        var target = Path.Combine(directory, fileName);
-        await File.WriteAllTextAsync(
-            target,
-            "partial",
-            TestContext.Current.CancellationToken);
-        await File.WriteAllTextAsync(
-            $"{target}.download",
-            "resume",
-            TestContext.Current.CancellationToken);
-        var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "download.transfer.http-403"),
-            DownloadTransferResult.Succeeded());
-
-        try
-        {
-            var result = await CreateCoordinator(backend, maximumAttempts: 5).TransferAsync(
-                CreateRequestAt(
-                    directory,
-                    fileName,
-                    "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>(
-                    ["  https://primary.invalid/media  "]),
-                TestContext.Current.CancellationToken);
-
-            Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
-            Assert.True(File.Exists(target));
-            Assert.True(File.Exists($"{target}.download"));
         }
         finally
         {
@@ -299,7 +246,6 @@ public sealed class DownloadRetryPolicyTests
                     fileName,
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferFailureKind.Disk, result.FailureKind);
@@ -383,7 +329,6 @@ public sealed class DownloadRetryPolicyTests
                     "media.tmp",
                     "https://primary.invalid/media",
                     "https://backup.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -443,23 +388,26 @@ public sealed class DownloadRetryPolicyTests
     [Theory]
     [InlineData("sidecar")]
     [InlineData("error-payload")]
+    [InlineData("length")]
     public async Task BuiltinBackendRejectsInvalidCompletedTargetBeforeResolvingAddress(
         string invalidKind)
     {
         using var settings = new TestSettingsStore();
-        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
-            settings.Store,
-            new DownloadDiagnosticLogger(
-                NullLogger<DownloadDiagnosticLogger>.Instance),
-            NullLogger<BuiltinTransferBackend>.Instance);
         var directory = CreateTemporaryDirectory("invalid-completed-target");
-        const string fileName = "media.bin";
+        const string fileName = "private-video-title.bin";
         var target = Path.Combine(directory, fileName);
         var payload = invalidKind == "error-payload"
             ? "<html>expired media response</html>"u8.ToArray()
             : new byte[] { 1, 2, 3, 4 };
         try
         {
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
+                settings.Store,
+                new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
+                loggerFactory.CreateLogger<BuiltinTransferBackend>());
             await File.WriteAllBytesAsync(
                 target,
                 payload,
@@ -475,9 +423,9 @@ public sealed class DownloadRetryPolicyTests
             var request = CreateRequestAt(
                 directory,
                 fileName,
-                "https://unresolvable.invalid/media") with
+                "https://unresolvable.invalid/media?token=private-request-value") with
             {
-                ExpectedBytes = payload.Length,
+                ExpectedBytes = payload.Length + (invalidKind == "length" ? 1 : 0),
                 CancellationToken = TestContext.Current.CancellationToken
             };
 
@@ -486,6 +434,18 @@ public sealed class DownloadRetryPolicyTests
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
             Assert.Equal(DownloadTransferFailureKind.ResumeRejected, result.FailureKind);
             Assert.Equal("download.transfer.resume-rejected", result.ErrorCode);
+
+            var events = await ReadFeedbackEventsAsync(provider, TestContext.Current.CancellationToken);
+            Assert.Contains(invalidKind == "length" ? "CompletedLengthMismatch" : "CompletedIntegrityInvalid",
+                events, StringComparison.Ordinal);
+            Assert.Contains("expectedBytes=", events, StringComparison.Ordinal);
+            Assert.Contains("actualBytes=", events, StringComparison.Ordinal);
+            Assert.Contains("reason=", events, StringComparison.Ordinal);
+            Assert.Contains($"task={DownloadDiagnosticLogger.ShortId(request.TaskId.Value)}", events, StringComparison.Ordinal);
+            Assert.Contains($"transfer={DownloadDiagnosticLogger.ShortId(fileName)}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain(fileName, events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-request-value", events, StringComparison.Ordinal);
+            Assert.DoesNotContain(directory, events, StringComparison.Ordinal);
         }
         finally
         {
@@ -493,59 +453,149 @@ public sealed class DownloadRetryPolicyTests
         }
     }
 
-    [Fact]
-    public async Task CoordinatorRefreshesExpiredAddressesOnlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceSurveyAndTransferExportTheCauseOfNetworkFailures(bool failResolution)
     {
-        var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"),
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"),
-            DownloadTransferResult.Succeeded());
-        var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var settings = new TestSettingsStore();
+        var directory = CreateTemporaryDirectory("transfer-log");
+        const string address = "https://cdn.invalid/media?token=private-signature";
+        try
+        {
+            var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.ServiceUnavailable,
+                Body: "private-response-body", Headers: new Dictionary<string, string> { ["Set-Cookie"] = "private-cookie" }));
+            await using var serverLifetime = server.ConfigureAwait(true);
+            DownloadAddressResolution resolution = failResolution
+                ? new DownloadAddressTransportFailure
+                {
+                    Cause = new HttpRequestException(HttpRequestError.NameResolutionError,
+                        $"Name lookup failed for {address}", new SocketException((int)SocketError.HostNotFound))
+                }
+                : new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "fixture", false));
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
+                new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
+                loggerFactory.CreateLogger<BuiltinTransferBackend>(), _ => new StubAddressResolver(resolution, []));
 
-        var result = await coordinator.TransferAsync(
-            CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            _ =>
+            var request = CreateRequestAt(directory, "private-title", address) with
             {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>(
-                    ["https://refreshed.invalid/media"]);
-            },
-            TestContext.Current.CancellationToken);
+                CancellationToken = cancellationToken
+            };
+            Assert.IsType<DownloadSourceUnavailable>(await backend.ProbeAsync(request, address, cancellationToken));
+            var result = await backend.TransferAsync(request);
 
-        Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
-        Assert.Equal(1, refreshCount);
-        Assert.Equal(
-            "https://refreshed.invalid/media",
-            Assert.Single(backend.Requests[2].Urls));
+            Assert.Equal(DownloadTransferFailureKind.TransientNetwork, result.FailureKind);
+            var events = await ReadFeedbackEventsAsync(provider, cancellationToken);
+            if (failResolution)
+            {
+                Assert.Equal("download.transfer.network", result.ErrorCode);
+                Assert.Contains("phase=survey", events, StringComparison.Ordinal);
+                Assert.Contains("phase=transfer", events, StringComparison.Ordinal);
+                Assert.Contains("Name lookup failed", events, StringComparison.Ordinal);
+                Assert.Contains("HTTP request error: NameResolutionError", events, StringComparison.Ordinal);
+                Assert.Contains("Socket error: HostNotFound", events, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal("download.transfer.http-server-error", result.ErrorCode);
+                Assert.Contains("reason=unexpected-status; httpStatus=503", events, StringComparison.Ordinal);
+                Assert.Contains("HTTP status: 503", events, StringComparison.Ordinal);
+            }
+
+            Assert.Contains($"source={DownloadDiagnosticLogger.ShortId(address)}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
-    [Fact]
-    public async Task CoordinatorDoesNotRefreshExpiredAddressesTwice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PersistentSourceMismatchAndRefreshFailureReachRetryLogAndTaskDetails(bool refreshFails)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var settings = new TestSettingsStore();
+        var directory = CreateTemporaryDirectory("source-length");
+        try
+        {
+            var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.PartialContent, "x",
+                Headers: new Dictionary<string, string> { ["Content-Range"] = "bytes 0-0/5" }));
+            await using var serverLifetime = server.ConfigureAwait(true);
+            var provider = new ApplicationLogProvider(new ApplicationLogOptions(Path.Combine(directory, "logs")));
+            await using var providerLifetime = provider.ConfigureAwait(true);
+            using var factory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+            var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
+                new DownloadDiagnosticLogger(factory.CreateLogger<DownloadDiagnosticLogger>()), factory.CreateLogger<BuiltinTransferBackend>(),
+                _ => new StubAddressResolver(new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "test", false)), []));
+            var coordinator = new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System,
+                factory.CreateLogger<DownloadTransferCoordinator>());
+            var request = CreateRequestAt(directory, "private-title", "https://cdn.invalid/media?token=private-token") with { ExpectedBytes = 4 };
+            var result = await coordinator.TransferAsync(request, token, canRefreshPlayback: true);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(DownloadTransferFailureKind.SourceMismatch, result.FailureKind);
+            Assert.NotNull(result.Detail);
+            Assert.Equal("Expected 4 bytes, but the source reported 5 bytes.", result.Detail);
+            var events = await ReadFeedbackEventsAsync(provider, token);
+            Assert.Contains("validation=ProbeLengthMismatch", events, StringComparison.Ordinal);
+            Assert.Contains("next=RefreshPlayback", events, StringComparison.Ordinal);
+            Assert.Contains($"reason={result.Detail}", events, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-", events, StringComparison.Ordinal);
+
+            var api = new TestBilibiliApiClient
+            {
+                GetStringAsyncHandler = (_, _) => refreshFails
+                    ? Task.FromException<string>(new HttpRequestException("private-token", null, HttpStatusCode.ServiceUnavailable))
+                    : Task.FromResult("""
+                        <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://example.invalid/video"}],"audio":[]}}}</script>
+                        """)
+            };
+            using var fixture = await DownloadPipelineTestSupport.MediaStageFixture.CreateAsync(
+                DownloadPipelineTestSupport.CreateVideoOnlyPlayUrl(), downloadAudio: false, downloadVideo: true, apiClient: api, backendResults: [result, result]);
+            var stage = await fixture.Stage.ExecuteAsync(fixture.Context, token);
+            Assert.Equal(refreshFails ? "download.resolve.playback" : result.ErrorCode, stage.Error?.Code);
+            Assert.Contains(result.Detail, stage.Error!.Message, StringComparison.Ordinal);
+            Assert.Equal(stage.Error.Message, DownloadActivityPresenter.CreateFailure(stage.Error).Detail);
+            if (refreshFails) Assert.Contains("HTTP 503", stage.Error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("private-token", stage.Error.Message, StringComparison.Ordinal);
+            Assert.Equal(refreshFails ? 1 : 2, fixture.Backend.Requests.Count);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task<string> ReadFeedbackEventsAsync(ApplicationLogProvider provider, CancellationToken cancellationToken)
+    {
+        var package = await provider.ExportFeedbackPackageAsync(cancellationToken).ConfigureAwait(true);
+        using var archive = await ZipFile.OpenReadAsync(package, cancellationToken).ConfigureAwait(true);
+        var entry = Assert.Single(archive.Entries, item => item.FullName == "events.jsonl");
+        var stream = await entry.OpenAsync(cancellationToken).ConfigureAwait(true);
+        await using var streamLifetime = stream.ConfigureAwait(true);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CoordinatorOffersPlaybackRefreshOnlyAfterTryingAvailableSources(bool canRefreshPlayback)
     {
         var backend = new RecordingBackend(
-            DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ExpiredAddress,
-                "http-403"));
-        var coordinator = CreateCoordinator(backend, maximumAttempts: 5);
-        var refreshCount = 0;
-
-        var result = await coordinator.TransferAsync(
-            CreateRequest("https://primary.invalid/media"),
-            _ =>
-            {
-                refreshCount++;
-                return Task.FromResult<IReadOnlyList<string>>(
-                    ["https://refreshed.invalid/media"]);
-            },
-            TestContext.Current.CancellationToken);
+            DownloadTransferResult.Failed(DownloadTransferFailureKind.ExpiredAddress, "http-403"));
+        var result = await CreateCoordinator(backend, maximumAttempts: 5).TransferAsync(
+            CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
+            TestContext.Current.CancellationToken, canRefreshPlayback);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
-        Assert.Equal(1, refreshCount);
+        Assert.Equal(canRefreshPlayback, result.RefreshPlayback);
         Assert.Equal(2, backend.Requests.Count);
     }
 
@@ -560,7 +610,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -578,7 +627,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -597,7 +645,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media", "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -622,7 +669,6 @@ public sealed class DownloadRetryPolicyTests
             CreateRequest(
                 "https://primary.invalid/media",
                 "https://backup.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -654,7 +700,6 @@ public sealed class DownloadRetryPolicyTests
                     directory,
                     fileName,
                     "https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -683,7 +728,6 @@ public sealed class DownloadRetryPolicyTests
 
         var result = await coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(DownloadTransferOutcome.Succeeded, result.Outcome);
@@ -704,7 +748,7 @@ public sealed class DownloadRetryPolicyTests
                 TimeSpan.FromMinutes(5)),
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
 
         Assert.Equal(DownloadRetryAction.RetrySameAddress, decision.Action);
         Assert.Equal(TimeSpan.FromSeconds(30), decision.Delay);
@@ -721,7 +765,7 @@ public sealed class DownloadRetryPolicyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             coordinator.TransferAsync(
                 CreateRequest("https://primary.invalid/media"),
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
+
                 cancellation.Token));
         Assert.Equal(0, backend.Attempts);
     }
@@ -741,7 +785,7 @@ public sealed class DownloadRetryPolicyTests
 
         var transfer = coordinator.TransferAsync(
             CreateRequest("https://primary.invalid/media"),
-            static _ => Task.FromResult<IReadOnlyList<string>>([]),
+
             cancellation.Token);
         await backend.FirstAttempt.WaitAsync(
             TestContext.Current.CancellationToken);
@@ -837,7 +881,7 @@ public sealed class DownloadRetryPolicyTests
             result,
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
         Assert.Equal(DownloadRetryAction.Stop, decision.Action);
     }
 
@@ -860,7 +904,7 @@ public sealed class DownloadRetryPolicyTests
             result,
             attemptsForAddress: 1,
             hasNextAddress: true,
-            canRefreshAddresses: true);
+            canRefreshPlayback: true);
         Assert.Equal(DownloadRetryAction.RetrySameAddress, decision.Action);
     }
 
@@ -952,7 +996,6 @@ public sealed class DownloadRetryPolicyTests
 
             var result = await coordinator.TransferAsync(
                 request,
-                static _ => Task.FromResult<IReadOnlyList<string>>([]),
                 TestContext.Current.CancellationToken);
 
             Assert.Equal(DownloadTransferOutcome.Failed, result.Outcome);
@@ -1036,7 +1079,7 @@ public sealed class DownloadRetryPolicyTests
 
     }
 
-    private sealed class StubAddressResolver(
+    internal sealed class StubAddressResolver(
         DownloadAddressResolution result,
         ICollection<string> probedAddresses) : IDownloadAddressResolver
     {

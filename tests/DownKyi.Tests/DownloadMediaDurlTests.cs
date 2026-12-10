@@ -19,6 +19,35 @@ namespace DownKyi.Tests;
 public sealed class DownloadMediaDurlTests
 {
     [Fact]
+    public async Task ReparsedSegmentCanUseTheSameUrlWithANewSizeAfterIdentityMismatch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var initial = CreateDurlPlayUrl();
+        var segment = Assert.Single(initial.Durl);
+        segment.Size = 4;
+        segment.BackupUrl = ["https://example.invalid/old-backup"];
+        var api = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) => Task.FromResult("""
+                {"code":0,"data":{"quality":80,"video_codecid":7,"durl":[
+                    {"order":1,"url":"https://example.invalid/segment","size":3,"length":2000}]}}
+                """)
+        };
+        var mismatch = BuiltinTransferBackend.ClassifyFailure(
+            new BuiltinResumeRejectedException("Resource changed.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.ChunkIdentityMismatch)), reportedCanceled: false);
+        using var fixture = await MediaStageFixture.CreateAsync(initial, downloadAudio: false, downloadVideo: true,
+            apiClient: api, backendResults: [mismatch, DownloadTransferResult.Succeeded()]);
+        var result = await fixture.Stage.ExecuteAsync(fixture.Context, token);
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Equal([4L, 3L], fixture.Backend.Requests.Select(r => r.ExpectedBytes));
+        Assert.All(fixture.Backend.Requests, r => Assert.Equal(segment.SourceAddress, Assert.Single(r.Urls)));
+        var downloaded = Assert.Single(fixture.Context.DurlDownloads);
+        Assert.Equal(3, new FileInfo(downloaded.FilePath).Length);
+        Assert.Equal(2000, downloaded.Durl.Length);
+    }
+
+    [Fact]
     public async Task MediaStageRejectsDuplicateDurlOrdersBeforeAnyTransfer()
     {
         var playUrl = new PlayUrl

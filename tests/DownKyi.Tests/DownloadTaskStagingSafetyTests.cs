@@ -16,32 +16,35 @@ public sealed class DownloadTaskStagingSafetyTests : IDisposable
         var outputBase = Path.Combine(_directory, "output");
         var taskId = new DownloadTaskId("completed-task");
         var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
-        staging.GetDirectory(taskId, outputBase, Guid.NewGuid().ToString("N"));
+        var token = Guid.NewGuid().ToString("N");
+        staging.GetDirectory(taskId, outputBase, token);
 
-        Assert.True(staging.CleanupTask(taskId));
+        Assert.True(staging.CleanupTask(taskId, outputBase, token));
 
         Assert.False(Directory.Exists(Path.Combine(_directory, ".downkyi")));
     }
 
-    [Fact]
-    public void ParentCleanupWaitsForOtherTaskInSameOutputDirectory()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CleanupPreservesAnotherAttemptInTheSameOutputDirectory(bool sameTask)
     {
         var outputBase = Path.Combine(_directory, "output");
         var firstTask = new DownloadTaskId("first-task");
-        var secondTask = new DownloadTaskId("second-task");
+        var secondTask = sameTask ? firstTask : new DownloadTaskId("second-task");
         var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
-        var firstDirectory = staging.GetDirectory(
-            firstTask, outputBase, Guid.NewGuid().ToString("N"));
-        var secondDirectory = staging.GetDirectory(
-            secondTask, outputBase, Guid.NewGuid().ToString("N"));
+        var firstToken = Guid.NewGuid().ToString("N");
+        var secondToken = Guid.NewGuid().ToString("N");
+        var firstDirectory = staging.GetDirectory(firstTask, outputBase, firstToken);
+        var secondDirectory = staging.GetDirectory(secondTask, outputBase, secondToken);
 
-        Assert.True(staging.CleanupTask(firstTask));
+        Assert.True(staging.CleanupTask(firstTask, outputBase, firstToken));
 
         Assert.False(Directory.Exists(firstDirectory));
         Assert.True(Directory.Exists(secondDirectory));
         Assert.True(Directory.Exists(Path.Combine(_directory, ".downkyi", "staging")));
 
-        Assert.True(staging.CleanupTask(secondTask));
+        Assert.True(staging.CleanupTask(secondTask, outputBase, secondToken));
         Assert.False(Directory.Exists(Path.Combine(_directory, ".downkyi")));
     }
 
@@ -51,11 +54,12 @@ public sealed class DownloadTaskStagingSafetyTests : IDisposable
         var outputBase = Path.Combine(_directory, "output");
         var taskId = new DownloadTaskId("completed-task");
         var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
-        staging.GetDirectory(taskId, outputBase, Guid.NewGuid().ToString("N"));
+        var token = Guid.NewGuid().ToString("N");
+        staging.GetDirectory(taskId, outputBase, token);
         var unknownFile = Path.Combine(_directory, ".downkyi", "keep.txt");
         File.WriteAllText(unknownFile, "keep");
 
-        Assert.True(staging.CleanupTask(taskId));
+        Assert.True(staging.CleanupTask(taskId, outputBase, token));
 
         Assert.True(File.Exists(unknownFile));
         Assert.False(Directory.Exists(Path.Combine(_directory, ".downkyi", "staging")));
@@ -108,11 +112,12 @@ public sealed class DownloadTaskStagingSafetyTests : IDisposable
         File.WriteAllBytes(sentinel, [91, 0, 255, 17]);
         var taskId = new DownloadTaskId("linked-child");
         var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
-        var taskDirectory = staging.GetDirectory(taskId, outputBase, Guid.NewGuid().ToString("N"));
+        var token = Guid.NewGuid().ToString("N");
+        var taskDirectory = staging.GetDirectory(taskId, outputBase, token);
         Directory.CreateDirectory(taskDirectory);
         Directory.CreateSymbolicLink(Path.Combine(taskDirectory, "link"), outside);
 
-        staging.CleanupTask(taskId);
+        staging.CleanupTask(taskId, outputBase, token);
 
         Assert.Equal(new byte[] { 91, 0, 255, 17 }, File.ReadAllBytes(sentinel));
         staging.CleanupCurrentSession();
@@ -128,11 +133,12 @@ public sealed class DownloadTaskStagingSafetyTests : IDisposable
         File.WriteAllBytes(sentinel, [91, 0, 255, 17]);
         var taskId = new DownloadTaskId("linked-staging");
         var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
-        var taskDirectory = staging.GetDirectory(taskId, outputBase, Guid.NewGuid().ToString("N"));
+        var token = Guid.NewGuid().ToString("N");
+        var taskDirectory = staging.GetDirectory(taskId, outputBase, token);
         Directory.Delete(taskDirectory);
         Directory.CreateSymbolicLink(taskDirectory, outside);
 
-        staging.CleanupTask(taskId);
+        staging.CleanupTask(taskId, outputBase, token);
 
         Assert.Equal(new byte[] { 91, 0, 255, 17 }, File.ReadAllBytes(sentinel));
         staging.CleanupCurrentSession();

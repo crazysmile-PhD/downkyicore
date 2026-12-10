@@ -51,7 +51,7 @@ public sealed class DownloadTransferSessionTests
             }
         };
         var result = await Coordinator(backend, clock).TransferAsync(request,
-            static _ => Task.FromResult<IReadOnlyList<string>>([]), TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(healthy ? DownloadTransferOutcome.Succeeded : DownloadTransferOutcome.Failed, result.Outcome);
         if (!healthy)
@@ -103,7 +103,7 @@ public sealed class DownloadTransferSessionTests
             }
         };
         var transfer = Coordinator(backend, new TestClock()).TransferAsync(request,
-            static _ => throw new InvalidOperationException("Pause cannot refresh sources."), TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken);
         Assert.Equal(DownloadTransferOutcome.Paused, (await transfer.ConfigureAwait(true)).Outcome);
 
         Assert.True(stopped);
@@ -163,7 +163,7 @@ public sealed class DownloadTransferSessionTests
                 PublishProgress = progress => updates.Add(progress.DownloadedBytes)
             };
             var transfer = Coordinator(backend, clock).TransferAsync(request,
-                static _ => throw new InvalidOperationException("Backup must finish without refresh."),
+
                 TestContext.Current.CancellationToken);
             Assert.Equal(DownloadTransferOutcome.Succeeded, (await transfer.ConfigureAwait(true)).Outcome);
             expiredLease!.PublishProgress(new DownloadProgress(75, 75000, 100000));
@@ -195,7 +195,7 @@ public sealed class DownloadTransferSessionTests
         });
         var request = Request(Path.GetTempPath()) with { EnsureActive = () => ticks.Writer.TryWrite(true) };
         var transfer = Coordinator(backend, clock, limited).TransferAsync(request,
-            static _ => throw new InvalidOperationException("No refresh expected."), TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken);
         await TickAsync(ticks);
         for (var index = 0; index < 5; index++)
         {
@@ -233,7 +233,7 @@ public sealed class DownloadTransferSessionTests
         };
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Coordinator(backend, new TestClock()).TransferAsync(request,
-                static _ => Task.FromResult<IReadOnlyList<string>>([]), TestContext.Current.CancellationToken));
+            TestContext.Current.CancellationToken));
         Assert.Equal("Task already canceled.", exception.Message);
         Assert.True(stopped);
         Assert.False(persisted);
@@ -269,7 +269,7 @@ public sealed class DownloadTransferSessionTests
             PersistProgressAsync = (_, _) => { persisted = true; return Task.CompletedTask; }
         };
         var transfer = Coordinator(backend, new TestClock()).TransferAsync(request,
-            static _ => throw new InvalidOperationException("No refresh after cancellation."), lifetime.Token);
+            lifetime.Token);
         await started.Task.ConfigureAwait(true);
         if (pause)
         {
@@ -295,13 +295,13 @@ public sealed class DownloadTransferSessionTests
             var backend = new SurveyBackend();
             var coordinator = Coordinator(backend, new TestClock());
             var request = Request(directory);
-            await coordinator.TransferAsync(request, static _ => Task.FromResult<IReadOnlyList<string>>([]),
+            await coordinator.TransferAsync(request,
                 TestContext.Current.CancellationToken);
             Assert.Equal("https://backup.invalid/media", backend.Chosen);
             Assert.Equal(2, backend.Probes);
             await File.WriteAllTextAsync(Path.Combine(directory, "media.download"), "checkpoint",
                 TestContext.Current.CancellationToken);
-            await coordinator.TransferAsync(request, static _ => Task.FromResult<IReadOnlyList<string>>([]),
+            await coordinator.TransferAsync(request,
                 TestContext.Current.CancellationToken);
             Assert.Equal("https://primary.invalid/media", backend.Chosen);
             Assert.Equal(2, backend.Probes);
@@ -337,7 +337,7 @@ public sealed class DownloadTransferSessionTests
         public int Probes => _probes;
         public string? Chosen { get; private set; }
         public string Name => "survey-test";
-        public Task<DownloadSourceObservation> ProbeAsync(string address, CancellationToken cancellationToken)
+        public Task<DownloadSourceObservation> ProbeAsync(DownloadTransferRequest transfer, string address, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _probes);
             return Task.FromResult<DownloadSourceObservation>(new DownloadSourceReady(

@@ -38,6 +38,7 @@ public sealed class FfmpegProcessorMergeTests : IDisposable
 
         Assert.False(result.Succeeded);
         Assert.Equal(FfmpegOperationFailureKind.ProcessFailure, result.FailureKind);
+        Assert.Equal("mux failed", result.FailureReason);
         Assert.Equal(1, runner.CallCount);
         Assert.True(File.Exists(audio));
         Assert.True(File.Exists(video));

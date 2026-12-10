@@ -56,10 +56,9 @@ internal sealed class FfmpegConcatRuntime
             {
                 var inspection = await new FfmpegConcatInputInspector(_processRunner)
                     .InspectAsync(orderedSegments, embeddedAudioMode, cancellationToken).ConfigureAwait(false);
-                if (inspection.Status == FfmpegConcatInputStatus.Failed)
+                if (inspection.Failure is { } failure)
                 {
-                    return FfmpegOperationResult.Failure(
-                        "A media segment could not be inspected.", inspection.FailureKind);
+                    return failure;
                 }
 
                 canStreamCopy = inspection.Status == FfmpegConcatInputStatus.Compatible;
@@ -74,14 +73,9 @@ internal sealed class FfmpegConcatRuntime
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var operationFailureKind = FfmpegOperationFailureKind.ProcessFailure;
-            FfmpegConcatStrategy[] strategies = (canStreamCopy, hardwareEncoder != null) switch
-            {
-                (true, _) => [FfmpegConcatStrategy.StreamCopy],
-                (false, true) => [FfmpegConcatStrategy.HardwareEncoder, FfmpegConcatStrategy.CpuEncoder],
-                _ => [FfmpegConcatStrategy.CpuEncoder]
-            };
-            foreach (var strategy in strategies)
+            var strategy = canStreamCopy ? FfmpegConcatStrategy.StreamCopy
+                : hardwareEncoder != null ? FfmpegConcatStrategy.HardwareEncoder : FfmpegConcatStrategy.CpuEncoder;
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var temporaryOutput = Path.Combine(
@@ -100,23 +94,21 @@ internal sealed class FfmpegConcatRuntime
                     var processResult = await _processRunner
                         .RunAsync(command, ConcatTimeout, cancellationToken)
                         .ConfigureAwait(false);
-                    LogProcessResult(command, processResult);
                     if (!processResult.Succeeded)
                     {
-                        operationFailureKind = processResult.ToOperationFailureKind();
-                        if (operationFailureKind != FfmpegOperationFailureKind.EncoderUnavailable)
+                        _logger.LogErrorMessage(processResult.FormatFailureDiagnostic(command.Operation));
+                        if (strategy == FfmpegConcatStrategy.HardwareEncoder && processResult.FailureKind == FfmpegOperationFailureKind.EncoderUnavailable)
                         {
-                            break;
+                            strategy = FfmpegConcatStrategy.CpuEncoder;
+                            continue;
                         }
-
-                        continue;
+                        return FfmpegOperationResult.Failure(processResult.FailureDetail, processResult.FailureKind);
                     }
 
+                    _logger.LogInformationMessage($"FFmpeg operation completed. operation={command.Operation}; exit={processResult.ExitCode}");
                     if (!File.Exists(temporaryOutput) || new FileInfo(temporaryOutput).Length == 0)
                     {
-                        _logger.LogInformationMessage("FFmpeg did not produce a non-empty output.");
-                        operationFailureKind = FfmpegOperationFailureKind.OutputInvalid;
-                        break;
+                        return FfmpegOperationResult.Failure("FFmpeg did not produce a non-empty output.", FfmpegOperationFailureKind.OutputInvalid);
                     }
 
                     File.Move(temporaryOutput, outputFile, overwrite: overwriteDestination);
@@ -132,24 +124,20 @@ internal sealed class FfmpegConcatRuntime
                 }
             }
 
-            return FfmpegOperationResult.Failure(
-                "All FFmpeg concat strategies failed or produced an empty output.",
-                operationFailureKind);
         }
         catch (IOException e)
         {
             _logger.LogErrorMessage("FFmpeg concat output could not be finalized.", e);
-            return FfmpegOperationResult.Failure(
-                "FFmpeg output could not be finalized.",
-                !overwriteDestination && File.Exists(outputFile)
-                    ? FfmpegOperationFailureKind.DestinationConflict
-                    : FfmpegOperationFailureKind.OutputIoFailure);
+            var conflict = !overwriteDestination && File.Exists(outputFile);
+            return FfmpegOperationResult.Failure(conflict ? "The destination file already exists."
+                : $"Could not write the output file (0x{e.HResult:X8}).",
+                conflict ? FfmpegOperationFailureKind.DestinationConflict : FfmpegOperationFailureKind.OutputIoFailure);
         }
         catch (UnauthorizedAccessException e)
         {
             _logger.LogErrorMessage("FFmpeg concat output finalization was denied.", e);
             return FfmpegOperationResult.Failure(
-                "FFmpeg output could not be finalized.",
+                "Permission to write the output file was denied.",
                 FfmpegOperationFailureKind.DestinationAccessDenied);
         }
         finally
@@ -165,20 +153,6 @@ internal sealed class FfmpegConcatRuntime
         if (segment.ExpectedDuration is { } duration && duration > TimeSpan.Zero)
         {
             yield return "duration " + duration.TotalSeconds.ToString("0.#######", CultureInfo.InvariantCulture);
-        }
-    }
-
-    private void LogProcessResult(FfmpegCommand command, FfmpegProcessResult result)
-    {
-        var error = string.IsNullOrWhiteSpace(result.StandardError)
-            ? "none"
-            : result.StandardError.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "unknown";
-        _logger.LogInformationMessage(
-            $"FFmpeg operation completed. operation={command.Operation}; exitCode={result.ExitCode}; timedOut={result.TimedOut}; error={error}");
-        if (!result.Succeeded)
-        {
-            _logger.LogErrorMessage(
-                $"FFmpeg operation failed. operation={command.Operation}; exit={result.ExitCode}; timedOut={result.TimedOut}");
         }
     }
 

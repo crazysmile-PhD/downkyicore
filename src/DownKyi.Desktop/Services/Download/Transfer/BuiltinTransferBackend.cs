@@ -14,6 +14,7 @@ using DownKyi.Infrastructure.Bilibili;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Utils;
 using Microsoft.Extensions.Logging;
+using static DownKyi.Services.Download.DownloadDiagnosticLogger;
 
 namespace DownKyi.Services.Download;
 
@@ -82,6 +83,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
 
         var network = _settingsStore.Current.Network;
         var targetFile = Path.Combine(request.Directory, request.FileName);
+        var diagnosticContext = request.DiagnosticContext(request.Urls[0]);
         var progressUpdater = new DownloadProgressUiUpdater(
             _clock,
             DownloadProgressUiUpdater.DefaultMinimumInterval);
@@ -111,7 +113,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                     _clock.GetElapsedTime(last, now) >= DownloadDiagnosticLogger.SpeedLogInterval)
                 {
                     lastSpeedLogTimestamp = now;
-                    _diagnosticLogger.LogSpeed(Name, request.FileName, received, total, speed);
+                    _diagnosticLogger.LogSpeed(Name, request.TaskId.Value, received, total, speed);
                 }
             }
         }
@@ -131,34 +133,25 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             using var resolver = _addressResolverFactory(proxyAddress)
                 ?? throw new InvalidOperationException(
                     "The download address resolver factory returned no resolver.");
-            var resolution = await resolver.ResolveAsync(
+            var resolution = await ResolveAddressAsync(
+                resolver,
                 request.Urls[0],
                 network.UserAgent,
-                _cookieProvider.GetCookieHeader(),
+                "transfer",
+                diagnosticContext,
                 request.CancellationToken).ConfigureAwait(true);
-            DownloadAddressAccepted accepted;
-            switch (resolution)
+            if (resolution is DownloadAddressFailure failure)
             {
-                case DownloadAddressAccepted value:
-                    accepted = value;
-                    break;
-                case DownloadAddressCandidateRejected rejected:
-                    return DownloadTransferResult.Failed(
-                        DownloadTransferFailureKind.CandidateRejected,
-                        rejected.ErrorCode);
-                case DownloadAddressTimedOut:
-                    return DownloadTransferResult.Failed(
-                        DownloadTransferFailureKind.TransientNetwork,
-                        "download.transfer.timeout");
-                case DownloadAddressTransportFailure:
-                    return DownloadTransferResult.Failed(
-                        DownloadTransferFailureKind.TransientNetwork,
-                        "download.transfer.network");
-                default:
-                    throw new InvalidOperationException(
-                        "The download address resolver returned an unknown outcome.");
+                return DownloadTransferResult.Failed(
+                    failure is DownloadAddressCandidateRejected ? DownloadTransferFailureKind.CandidateRejected : DownloadTransferFailureKind.TransientNetwork,
+                    failure.ErrorCode) with
+                {
+                    Detail = failure is DownloadAddressTimedOut ? DictionaryResource.GetString("DownloadAddressTimeout",
+                        "The source did not respond while resolving the download address.") : DescribeFailure(failure.Cause)
+                };
             }
 
+            var accepted = (DownloadAddressAccepted)resolution;
             var resolvedAddress = accepted.Address;
             var headers = accepted.Headers;
             using var handler = CreateHttpHandler(network, proxyAddress);
@@ -177,7 +170,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 bandwidthLimiter: bandwidthLease,
                 planCreated: chunkCount => _diagnosticLogger.LogBuiltInTaskStart(
                     Name,
-                    request.FileName,
+                    request.TaskId.Value,
                     request.Urls.Count,
                     chunkCount,
                     network.Split,
@@ -185,19 +178,10 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var result = await downloader.DownloadAsync(
                 targetFile,
                 request.ExpectedBytes,
-                request.CancellationToken).ConfigureAwait(true);
-            if (IsDownloadedMediaFileUsable(
-                    targetFile,
-                    request.ExpectedBytes,
-                    result.ReceivedBytes,
-                    result.TotalBytes))
-            {
-                return DownloadTransferResult.Succeeded();
-            }
-
-            return DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.InvalidMedia,
-                "download.transfer.invalid-media");
+                request.CancellationToken, diagnosticContext).ConfigureAwait(true);
+            var integrity = DownloadFileIntegrity.Check(targetFile, request.ExpectedBytes, result.ReceivedBytes, result.TotalBytes);
+            return integrity.IsUsable ? DownloadTransferResult.Succeeded() :
+                DownloadTransferResult.Failed(DownloadTransferFailureKind.InvalidMedia, "download.transfer.invalid-media") with { Detail = integrity.Reason };
         }
         catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
         {
@@ -214,10 +198,30 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             or UnauthorizedAccessException
             or AggregateException)
         {
+            var rejection = FindException<BuiltinResumeRejectedException>(exception);
+            var failure = ClassifyFailure(exception, reportedCanceled: false);
             _logger.LogWarningMessage(
-                $"Built-in transfer failed; type={exception.GetType().Name}.");
-            return ClassifyFailure(exception, reportedCanceled: false);
+                $"Built-in transfer failed; type={exception.GetType().Name}; {diagnosticContext}; reason={failure.Detail ?? failure.ErrorCode}" +
+                (rejection == null ? "." : $"; {rejection.FormatDiagnostic()}"),
+                rejection == null ? exception : null);
+            return failure;
         }
+    }
+
+    private async Task<DownloadAddressResolution> ResolveAddressAsync(
+        IDownloadAddressResolver resolver, string address, string userAgent, string phase, string diagnosticContext,
+        CancellationToken cancellationToken)
+    {
+        var resolution = await resolver.ResolveAsync(address, userAgent, _cookieProvider.GetCookieHeader(),
+            cancellationToken).ConfigureAwait(false);
+        if (resolution is DownloadAddressFailure failure)
+        {
+            _logger.LogWarningMessage(
+                $"Download address resolution failed; phase={phase}; {diagnosticContext}; error={failure.ErrorCode}",
+                failure.Cause);
+        }
+
+        return resolution;
     }
 
     internal static DownloadTransferResult ClassifyFailure(
@@ -238,32 +242,39 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 "download.transfer.network");
         }
 
-        if (FindException<BuiltinResumeRejectedException>(exception) != null)
+        if (FindException<BuiltinResumeRejectedException>(exception) is { } rejection)
         {
             return DownloadTransferResult.Failed(
-                DownloadTransferFailureKind.ResumeRejected,
-                "download.transfer.resume-rejected");
+                rejection.Diagnostic.RequiresPlaybackRefresh ? DownloadTransferFailureKind.SourceMismatch : DownloadTransferFailureKind.ResumeRejected,
+                "download.transfer.resume-rejected") with
+            { Detail = rejection.Diagnostic.Describe(rejection.Message) };
         }
 
         if (FindException<BuiltinHttpStatusException>(exception) is { } statusException)
         {
-            return ClassifyHttpStatus(statusException.StatusCode, statusException.RetryAfter);
+            return ClassifyHttpStatus(statusException.StatusCode, statusException.RetryAfter) with { Detail = DescribeFailure(statusException) };
         }
 
         if (FindException<HttpRequestException>(exception) is { } httpException)
         {
-            return ClassifyHttpStatus(httpException.StatusCode, retryAfter: null);
+            return ClassifyHttpStatus(httpException.StatusCode, retryAfter: null) with { Detail = DescribeFailure(httpException) };
         }
 
         if (FindException<TimeoutException>(exception) != null
             || FindException<OperationCanceledException>(exception) != null
-            || FindException<SocketException>(exception) != null
-            || FindException<HttpIOException>(exception) != null
             || reportedCanceled)
         {
             return DownloadTransferResult.Failed(
                 DownloadTransferFailureKind.TransientNetwork,
-                "download.transfer.timeout");
+                "download.transfer.timeout") with
+            { Detail = DictionaryResource.GetString("DownloadTransferTimeout", "Timed out waiting for data from the source.") };
+        }
+
+        if (FindException<SocketException>(exception) != null || FindException<HttpIOException>(exception) != null)
+        {
+            return DownloadTransferResult.Failed(DownloadTransferFailureKind.TransientNetwork, "download.transfer.network")
+                with
+            { Detail = DescribeFailure(exception) };
         }
 
         if (FindException<UnauthorizedAccessException>(exception) != null
@@ -274,7 +285,8 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
         {
             return DownloadTransferResult.Failed(
                 DownloadTransferFailureKind.Disk,
-                "download.transfer.disk");
+                "download.transfer.disk") with
+            { Detail = DescribeFailure(exception) };
         }
 
         return DownloadTransferResult.Failed(
@@ -365,41 +377,6 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 "The built-in download proxy address is invalid.",
                 exception);
         }
-    }
-
-    private static TException? FindException<TException>(Exception? exception)
-        where TException : Exception
-    {
-        while (exception != null)
-        {
-            if (exception is TException match)
-            {
-                return match;
-            }
-
-            exception = exception.InnerException;
-        }
-
-        return null;
-    }
-
-    private bool IsDownloadedMediaFileUsable(
-        string? file,
-        long expectedBytes = 0,
-        long receivedBytes = 0,
-        long totalBytesToReceive = 0)
-    {
-        var result = DownloadFileIntegrity.Check(
-            file,
-            expectedBytes,
-            receivedBytes,
-            totalBytesToReceive);
-        if (!result.IsUsable)
-        {
-            _logger.LogInformationMessage(result.Reason ?? "Downloaded media file is not usable.");
-        }
-
-        return result.IsUsable;
     }
 
     private sealed class BuiltinDownloadSpeedSampler(TimeProvider timeProvider)

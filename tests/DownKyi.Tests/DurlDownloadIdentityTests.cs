@@ -221,24 +221,25 @@ public sealed class DurlDownloadIdentityTests
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task BangumiPlaybackStageDoesNotMisclassifyOrdinaryApiFailure()
+    [Theory]
+    [InlineData(null, "Bilibili returned incomplete or unrecognized video data.")]
+    [InlineData(-412, "Bilibili API (-412)")]
+    public async Task BangumiPlaybackStageReportsApiFailureSeparatelyFromAnUnavailableSelection(int? code, string detail)
     {
         var expected = new BilibiliApiResponseException(
             "test-playback",
-            "Synthetic malformed playback response.");
+            "Synthetic malformed playback response with a private-token.", code: code);
         var client = new TestBilibiliApiClient
         {
             GetStringAsyncHandler = (_, _) => Task.FromException<string>(expected)
         };
         using var fixture = await PlaybackStageFixture.CreateAsync(client).ConfigureAwait(true);
 
-        var actual = await Assert.ThrowsAsync<BilibiliApiResponseException>(() =>
-            fixture.Stage.ExecuteAsync(
-                fixture.Context,
-                TestContext.Current.CancellationToken));
-
-        Assert.Same(expected, actual);
+        var result = await fixture.Stage.ExecuteAsync(fixture.Context, TestContext.Current.CancellationToken);
+        Assert.Equal("download.resolve.playback", result.Error?.Code);
+        Assert.Equal(OperationErrorKind.Unexpected, result.Error?.Kind);
+        Assert.Equal(detail, result.Error?.UserDetail);
+        Assert.DoesNotContain("private-token", result.Error!.Message, StringComparison.Ordinal);
         Assert.Null(fixture.Context.PlayUrl);
     }
 

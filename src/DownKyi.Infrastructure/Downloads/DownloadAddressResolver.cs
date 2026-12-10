@@ -107,27 +107,23 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
                     request,
                     probeCancellation.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
             {
-                return new DownloadAddressTimedOut();
+                return new DownloadAddressTimedOut { Cause = exception };
             }
-            catch (TimeoutException)
+            catch (TimeoutException exception)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return new DownloadAddressTimedOut();
+                return new DownloadAddressTimedOut { Cause = exception };
             }
             catch (HttpRequestException exception) when (
                 TlsFailureClassifier.TryClassify(exception, out var tlsErrorCode))
             {
-                return new DownloadAddressCandidateRejected(tlsErrorCode);
+                return new DownloadAddressCandidateRejected(tlsErrorCode) { Cause = exception };
             }
-            catch (HttpRequestException)
+            catch (Exception exception) when (exception is HttpRequestException or IOException)
             {
-                return new DownloadAddressTransportFailure();
-            }
-            catch (IOException)
-            {
-                return new DownloadAddressTransportFailure();
+                return new DownloadAddressTransportFailure { Cause = exception };
             }
 
             using (response)
@@ -293,12 +289,19 @@ public sealed record DownloadAddressAccepted(
     Uri Address,
     DownloadRequestHeaders Headers) : DownloadAddressResolution;
 
-public sealed record DownloadAddressCandidateRejected(
-    string ErrorCode) : DownloadAddressResolution;
+public abstract record DownloadAddressFailure : DownloadAddressResolution
+{
+    private protected DownloadAddressFailure(string errorCode) => ErrorCode = errorCode;
 
-public sealed record DownloadAddressTimedOut : DownloadAddressResolution;
+    public string ErrorCode { get; init; }
+    public Exception? Cause { get; internal init; }
+}
 
-public sealed record DownloadAddressTransportFailure : DownloadAddressResolution;
+public sealed record DownloadAddressCandidateRejected(string ErrorCode) : DownloadAddressFailure(ErrorCode);
+
+public sealed record DownloadAddressTimedOut() : DownloadAddressFailure("download.transfer.timeout");
+
+public sealed record DownloadAddressTransportFailure() : DownloadAddressFailure("download.transfer.network");
 
 public sealed record DownloadRequestHeaders(
     IReadOnlyList<string> Headers,
