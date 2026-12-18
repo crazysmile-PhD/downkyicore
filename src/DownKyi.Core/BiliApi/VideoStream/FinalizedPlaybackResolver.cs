@@ -11,6 +11,15 @@ internal static class FinalizedPlaybackResolver
         out PlayUrl? selected)
     {
         ArgumentNullException.ThrowIfNull(primary);
+        return TrySelect(supplement is null ? [primary] : [primary, supplement], selection, out selected);
+    }
+
+    public static bool TrySelect(
+        IReadOnlyList<PlayUrl> sources,
+        FinalizedPlaybackSelection selection,
+        out PlayUrl? selected)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(selection);
         if (selection.RequireVideo ? selection.VideoQuality <= 0 : selection.AudioId is not > 0)
         {
@@ -18,7 +27,6 @@ internal static class FinalizedPlaybackResolver
             return false;
         }
 
-        PlayUrl[] sources = supplement is null ? [primary] : [primary, supplement];
         selected = sources
             .Select(source => SelectFromSource(source, selection))
             .FirstOrDefault(candidate => candidate is not null)
@@ -104,10 +112,10 @@ internal static class FinalizedPlaybackResolver
     }
 
     private static PlayUrl? SelectExactDashAcrossSources(
-        PlayUrl[] sources,
+        IReadOnlyList<PlayUrl> sources,
         FinalizedPlaybackSelection selection)
     {
-        if (sources.Length < 2
+        if (sources.Count < 2
             || !selection.RequireVideo
             || selection.AudioId is null
             || selection.StreamKind == PlayUrlStreamKind.Durl)

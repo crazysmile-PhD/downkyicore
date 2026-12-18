@@ -258,7 +258,7 @@ public sealed class VideoPagePlaybackMapperTests : IDisposable
             CreateSettings(requestedQuality, isVip: true));
 
         Assert.Equal(122, page.VideoQuality!.Quality);
-        Assert.Equal("大视界 4K", page.VideoQuality.QualityFormat);
+        Assert.Equal("大视界 4K · SDR 增强", page.VideoQuality.QualityFormat);
         Assert.Equal("H.264/AVC", page.VideoQuality.SelectedVideoCodec);
         Assert.Equal(expectedKind, page.VideoQualityMatch!.Kind);
         Assert.False(page.VideoQualityMatch.RequiresLowerQualityConfirmation);

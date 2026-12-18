@@ -25,6 +25,8 @@ public static class PlaybackQualityCatalog
 {
     public const int MaximumProbeQuality = 127;
     public const int Maximum720PQuality = 74;
+    public const int LargeViewQuality = 122;
+    public const int RestoredQuality = 100;
 
     private static readonly ImmutableArray<QualityOption> Resolutions =
     [
@@ -33,10 +35,11 @@ public static class PlaybackQualityCatalog
         new("720P 高清", 64),
         new("720P 60帧", 74),
         new("1080P 高清", 80),
+        new("智能修复", RestoredQuality),
         new("1080P 高码率", 112),
         new("1080P 60帧", 116),
         new("4K 超清", 120),
-        new("大视界 4K", 122),
+        new("大视界 4K · SDR 增强", LargeViewQuality),
         new("HDR 真彩", 125),
         new("杜比视界", 126),
         new("超高清 8K", 127)
@@ -88,7 +91,18 @@ public static class PlaybackQualityCatalog
         IEnumerable<int> availableQualities,
         int requestedQuality)
     {
-        return SelectQuality(Resolutions, availableQualities, requestedQuality);
+        ArgumentNullException.ThrowIfNull(availableQualities);
+        if (requestedQuality == RestoredQuality)
+        {
+            return availableQualities.Contains(RestoredQuality)
+                ? new PlaybackQualityMatch(requestedQuality, RestoredQuality, PlaybackQualityMatchKind.Exact)
+                : new PlaybackQualityMatch(requestedQuality, null, PlaybackQualityMatchKind.Unavailable);
+        }
+
+        return SelectQuality(Resolutions,
+            availableQualities.Where(quality => quality != RestoredQuality
+                && (requestedQuality > LargeViewQuality || quality is not (125 or 126))),
+            requestedQuality);
     }
 
     public static PlaybackQualityMatch SelectAudioQuality(

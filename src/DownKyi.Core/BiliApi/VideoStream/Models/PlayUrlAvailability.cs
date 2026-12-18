@@ -76,7 +76,13 @@ public sealed record PlayUrlAvailability(
             return primaryAvailability;
         }
 
-        var supplementAvailability = From(supplement);
+        return Combine(primaryAvailability, From(supplement));
+    }
+
+    public static PlayUrlAvailability Combine(PlayUrlAvailability primaryAvailability, PlayUrlAvailability supplementAvailability)
+    {
+        ArgumentNullException.ThrowIfNull(primaryAvailability);
+        ArgumentNullException.ThrowIfNull(supplementAvailability);
         return new PlayUrlAvailability(
             primaryAvailability.Video
                 .Concat(supplementAvailability.Video)

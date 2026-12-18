@@ -9,9 +9,38 @@ public sealed record PlaybackDiscoveryRequest(
     bool RequireVideo,
     bool RequireAudio)
 {
+    public int GetProbeQuality(PlayUrlAvailability? availability)
+    {
+        return NeedsDirectLargeViewProbe(availability)
+            ? PlaybackQualityCatalog.LargeViewQuality
+            : PlaybackQualityCatalog.MaximumProbeQuality;
+    }
+
+    public bool NeedsLargeViewFallbackProbe(PlayUrlAvailability availability, int alreadyProbedQuality)
+    {
+        ArgumentNullException.ThrowIfNull(availability);
+        if (!RequireVideo
+            || PreferredVideoQuality is not (125 or 126 or 127)
+            || alreadyProbedQuality == PlaybackQualityCatalog.LargeViewQuality)
+        {
+            return false;
+        }
+
+        var match = PlaybackQualityCatalog.SelectVideoQuality(
+            availability.Video.Select(video => video.Quality), PreferredVideoQuality);
+        return match.Kind == PlaybackQualityMatchKind.Unavailable
+            || (match.Kind == PlaybackQualityMatchKind.Lower
+                && match.SelectedQuality < PlaybackQualityCatalog.LargeViewQuality);
+    }
+
     public bool NeedsApiSupplement(PlayUrlAvailability availability)
     {
         ArgumentNullException.ThrowIfNull(availability);
+
+        if (NeedsDirectLargeViewProbe(availability))
+        {
+            return true;
+        }
 
         var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
             availability.Video.Select(video => video.Quality),
@@ -41,4 +70,9 @@ public sealed record PlaybackDiscoveryRequest(
             PreferredVideoQuality);
         return !RequireVideo || !combinedStreamMatch.SatisfiesWithoutConfirmation;
     }
+
+    private bool NeedsDirectLargeViewProbe(PlayUrlAvailability? availability) =>
+        RequireVideo
+        && PreferredVideoQuality == PlaybackQualityCatalog.LargeViewQuality
+        && (availability is null || !availability.Video.Any(video => video.Quality == PreferredVideoQuality));
 }
