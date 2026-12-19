@@ -1,5 +1,6 @@
 using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.BiliUtils;
+using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Presentation;
@@ -13,6 +14,28 @@ public sealed class VideoPagePlaybackMapperTests : IDisposable
         Path.GetTempPath(),
         "downkyi-video-page-playback-mapper-tests",
         Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void DownloadSnapshotRetainsCompletedQualityProbes()
+    {
+        var page = new VideoPage
+        {
+            PlaybackAvailability = new PlayUrlAvailability(
+                [new PlayUrlVideoAvailability(120, 12, PlayUrlStreamKind.Dash, "4K")],
+                [])
+            {
+                ProbedVideoQualities = [80, 112, 116]
+            }
+        };
+        var snapshot = VideoDownloadSnapshot.Capture(
+            new VideoInfoView(),
+            [new VideoSection { VideoPages = [page] }]);
+        var availability = Assert.Single(Assert.Single(snapshot.Sections).VideoPages).PlaybackAvailability;
+
+        Assert.NotNull(availability);
+        Assert.Equal([80, 112, 116], availability.ProbedVideoQualities);
+        Assert.False(new PlaybackDiscoveryRequest(80, 30280, true, false).NeedsApiSupplement(availability));
+    }
 
     [Fact]
     public void AudioOnlyPlaybackRemainsSelectableWithoutVideoQuality()

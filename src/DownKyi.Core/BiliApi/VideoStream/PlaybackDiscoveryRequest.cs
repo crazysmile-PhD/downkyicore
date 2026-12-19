@@ -9,11 +9,34 @@ public sealed record PlaybackDiscoveryRequest(
     bool RequireVideo,
     bool RequireAudio)
 {
+    internal int? GetNextOrderedVideoProbe(PlayUrlAvailability? availability)
+    {
+        if (!RequireVideo)
+        {
+            return null;
+        }
+
+        foreach (var quality in PlaybackQualityCatalog.GetOrderedUpgradeProbeQualities(PreferredVideoQuality))
+        {
+            if (availability?.Video.Any(video => video.Quality == quality) == true)
+            {
+                break;
+            }
+
+            if (availability?.ProbedVideoQualities.Contains(quality) != true)
+            {
+                return quality;
+            }
+        }
+
+        return null;
+    }
+
     public int GetProbeQuality(PlayUrlAvailability? availability)
     {
-        return NeedsDirectLargeViewProbe(availability)
+        return GetNextOrderedVideoProbe(availability) ?? (NeedsDirectLargeViewProbe(availability)
             ? PlaybackQualityCatalog.LargeViewQuality
-            : PlaybackQualityCatalog.MaximumProbeQuality;
+            : PlaybackQualityCatalog.MaximumProbeQuality);
     }
 
     public bool NeedsLargeViewFallbackProbe(PlayUrlAvailability availability, int alreadyProbedQuality)
@@ -37,6 +60,11 @@ public sealed record PlaybackDiscoveryRequest(
     {
         ArgumentNullException.ThrowIfNull(availability);
 
+        if (GetNextOrderedVideoProbe(availability) is not null)
+        {
+            return true;
+        }
+
         if (NeedsDirectLargeViewProbe(availability))
         {
             return true;
@@ -45,12 +73,21 @@ public sealed record PlaybackDiscoveryRequest(
         var videoMatch = PlaybackQualityCatalog.SelectVideoQuality(
             availability.Video.Select(video => video.Quality),
             PreferredVideoQuality);
-        if (RequireVideo && !videoMatch.SatisfiesWithoutConfirmation)
+        if (RequireVideo && !videoMatch.SatisfiesWithoutConfirmation
+            && PlaybackQualityCatalog.GetOrderedUpgradeProbeQualities(PreferredVideoQuality).Count == 0
+            && !(PreferredVideoQuality == PlaybackQualityCatalog.LargeViewQuality
+                && availability.ProbedVideoQualities.Contains(PlaybackQualityCatalog.LargeViewQuality)))
         {
             return true;
         }
 
-        if (!RequireAudio)
+        return NeedsMaximumAudioProbe(availability);
+    }
+
+    internal bool NeedsMaximumAudioProbe(PlayUrlAvailability availability)
+    {
+        ArgumentNullException.ThrowIfNull(availability);
+        if (!RequireAudio || availability.ProbedVideoQualities.Contains(PlaybackQualityCatalog.MaximumProbeQuality))
         {
             return false;
         }
@@ -74,5 +111,6 @@ public sealed record PlaybackDiscoveryRequest(
     private bool NeedsDirectLargeViewProbe(PlayUrlAvailability? availability) =>
         RequireVideo
         && PreferredVideoQuality == PlaybackQualityCatalog.LargeViewQuality
+        && availability?.ProbedVideoQualities.Contains(PlaybackQualityCatalog.LargeViewQuality) != true
         && (availability is null || !availability.Video.Any(video => video.Quality == PreferredVideoQuality));
 }

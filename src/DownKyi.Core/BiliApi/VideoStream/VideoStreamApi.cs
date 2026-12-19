@@ -94,6 +94,7 @@ public static partial class VideoStreamApi
         }
 
         var probeQuality = request.GetProbeQuality(webpageAvailability);
+        var orderedProbe = request.GetNextOrderedVideoProbe(webpageAvailability) == probeQuality;
         PlayUrl? api = null;
         try
         {
@@ -111,12 +112,13 @@ public static partial class VideoStreamApi
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (webpage != null
+            && !orderedProbe
             && probeQuality != PlaybackQualityCatalog.LargeViewQuality &&
             IsRecoverableSupplementFailure(exception, cancellationToken))
         {
             return await CompleteVideoDiscoveryAsync(
                 client, keyProvider, timeProvider, avid, bvid, cid, request,
-                webpage, supplement: null, probeQuality, cancellationToken).ConfigureAwait(false);
+                webpage, supplement: null, probeQuality, probeSucceeded: false, cancellationToken).ConfigureAwait(false);
         }
 
         var primary = webpage ?? api;
@@ -127,7 +129,7 @@ public static partial class VideoStreamApi
 
         return await CompleteVideoDiscoveryAsync(
             client, keyProvider, timeProvider, avid, bvid, cid, request,
-            primary, webpage is null ? null : api, probeQuality, cancellationToken).ConfigureAwait(false);
+            primary, webpage is null ? null : api, probeQuality, api is not null, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<PlayUrl> CompleteVideoDiscoveryAsync(
@@ -141,9 +143,28 @@ public static partial class VideoStreamApi
         PlayUrl primary,
         PlayUrl? supplement,
         int probeQuality,
+        bool probeSucceeded,
         CancellationToken cancellationToken)
     {
         var availability = PlayUrlAvailability.Combine(primary, supplement);
+        if (probeSucceeded)
+        {
+            availability = availability.WithVideoQualityProbe(probeQuality);
+        }
+
+        while (request.GetNextOrderedVideoProbe(availability) is { } nextQuality)
+        {
+            var additional = await WbiRequestExecutor.ExecuteAsync(
+                keyProvider,
+                (keys, unixTimeSeconds) => client.GetVideoPlayUrlAsync(
+                    keys, unixTimeSeconds, avid, bvid, cid, nextQuality, cancellationToken),
+                timeProvider,
+                cancellationToken).ConfigureAwait(false)
+                ?? throw new PlaybackResourceUnavailableException(nameof(GetVideoPlaybackDiscoveryAsync));
+            availability = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(additional))
+                .WithVideoQualityProbe(nextQuality);
+        }
+
         if (request.NeedsLargeViewFallbackProbe(availability, probeQuality))
         {
             var largeView = await WbiRequestExecutor.ExecuteAsync(
@@ -154,7 +175,22 @@ public static partial class VideoStreamApi
                 timeProvider,
                 cancellationToken).ConfigureAwait(false)
                 ?? throw new PlaybackResourceUnavailableException(nameof(GetVideoPlaybackDiscoveryAsync));
-            availability = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(largeView));
+            availability = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(largeView))
+                .WithVideoQualityProbe(PlaybackQualityCatalog.LargeViewQuality);
+        }
+
+        if (request.NeedsMaximumAudioProbe(availability))
+        {
+            var audio = await WbiRequestExecutor.ExecuteAsync(
+                keyProvider,
+                (keys, unixTimeSeconds) => client.GetVideoPlayUrlAsync(
+                    keys, unixTimeSeconds, avid, bvid, cid,
+                    PlaybackQualityCatalog.MaximumProbeQuality, cancellationToken),
+                timeProvider,
+                cancellationToken).ConfigureAwait(false)
+                ?? throw new PlaybackResourceUnavailableException(nameof(GetVideoPlaybackDiscoveryAsync));
+            availability = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(audio))
+                .WithVideoQualityProbe(PlaybackQualityCatalog.MaximumProbeQuality);
         }
 
         primary.Availability = availability;
@@ -208,18 +244,13 @@ public static partial class VideoStreamApi
         }
 
         PlayUrl[] sources = webpage is null || api is null ? [primary] : [webpage, api];
-        if (NeedsFinalizedAudioSupplement(sources, selection))
-        {
-            var audioSource = await client.GetVideoPlayUrlAsync(
-                keys, unixTimeSeconds, avid, bvid, cid,
-                PlaybackQualityCatalog.MaximumProbeQuality, cancellationToken).ConfigureAwait(false);
-            if (audioSource is not null)
-            {
-                sources = [.. sources, audioSource];
-            }
-        }
+        var supplemented = await SupplementFinalizedAudioAsync(
+            sources,
+            selection,
+            quality => client.GetVideoPlayUrlAsync(
+                keys, unixTimeSeconds, avid, bvid, cid, quality, cancellationToken)).ConfigureAwait(false);
 
-        return FinalizedPlaybackResolver.TrySelect(sources, selection, out var selected)
+        return FinalizedPlaybackResolver.TrySelect(supplemented, selection, out var selected)
             ? selected
             : throw SelectionUnavailable(selection);
     }
@@ -435,12 +466,16 @@ public static partial class VideoStreamApi
 
         BangumiPlayUrlV2Origin response;
         PlayUrl playUrl;
+        var orderedProbe = discoveryRequest is not null
+            && discoveryRequest.GetNextOrderedVideoProbe(
+                embeddedPlayUrl is null ? null : PlayUrlAvailability.From(embeddedPlayUrl)) == quality;
         try
         {
             (response, playUrl) = await RequestBangumiPlaybackAsync(
                 client, avid, bvid, cid, episodeId, quality, referer, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (discoveryRequest is not null && embeddedPlayUrl != null
+            && !orderedProbe
             && quality != PlaybackQualityCatalog.LargeViewQuality
             && IsRecoverableSupplementFailure(exception, cancellationToken))
         {
@@ -462,11 +497,16 @@ public static partial class VideoStreamApi
             client, avid, bvid, cid, episodeId, referer, embeddedPlayUrl, playUrl,
             selection, quality, response.Result?.PlayCheck?.PlayDetail, apiFallbackReason,
             cancellationToken).ConfigureAwait(false);
-        return discoveryRequest is null
-            ? completed
-            : await CompleteBangumiDiscoveryAsync(
-                client, avid, bvid, cid, episodeId, referer, discoveryRequest,
-                completed, quality, cancellationToken).ConfigureAwait(false);
+        if (discoveryRequest is null)
+        {
+            return completed;
+        }
+
+        completed.Availability = (completed.Availability ?? PlayUrlAvailability.From(completed))
+            .WithVideoQualityProbe(quality);
+        return await CompleteBangumiDiscoveryAsync(
+            client, avid, bvid, cid, episodeId, referer, discoveryRequest,
+            completed, quality, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<PlayUrl> CompleteBangumiApiPlaybackAsync(
@@ -487,19 +527,25 @@ public static partial class VideoStreamApi
         var primary = embeddedPlayUrl ?? playUrl;
         var supplement = embeddedPlayUrl == null ? null : playUrl;
         PlayUrl[] sources = supplement is null ? [primary] : [primary, supplement];
-        if (selection is not null && NeedsFinalizedAudioSupplement(sources, selection))
+        if (selection is not null)
         {
-            var (_, audioSource) = await RequestBangumiPlaybackAsync(
-                client, avid, bvid, cid, episodeId, PlaybackQualityCatalog.MaximumProbeQuality,
-                referer, cancellationToken).ConfigureAwait(false);
-            PlaybackSourceProvenance.Mark(audioSource, PlayUrlResolutionSource.Api);
-            sources = [.. sources, audioSource];
-            if (FinalizedPlaybackResolver.TrySelect(sources, selection, out var selected))
+            var supplemented = await SupplementFinalizedAudioAsync(
+                sources,
+                selection,
+                async probeQuality =>
+                {
+                    var (_, audioSource) = await RequestBangumiPlaybackAsync(
+                        client, avid, bvid, cid, episodeId, probeQuality,
+                        referer, cancellationToken).ConfigureAwait(false);
+                    return PlaybackSourceProvenance.Mark(audioSource, PlayUrlResolutionSource.Api);
+                }).ConfigureAwait(false);
+            if (supplemented.Count > sources.Length
+                && FinalizedPlaybackResolver.TrySelect(supplemented, selection, out var selected))
             {
                 return AttachBangumiDiagnostics(
                     selected!, quality, playDetail,
-                    PlayUrlResolutionSource.Api, "large-view-audio-supplement-selected",
-                    sources.Select(source => PlayUrlProtectionDiagnostics.From(
+                    PlayUrlResolutionSource.Api, "audio-supplement-selected",
+                    supplemented.Select(source => PlayUrlProtectionDiagnostics.From(
                         source, ReferenceEquals(source, embeddedPlayUrl)
                             ? PlayUrlResolutionSource.WebPage : PlayUrlResolutionSource.Api)).ToArray());
             }
@@ -549,16 +595,45 @@ public static partial class VideoStreamApi
         CancellationToken cancellationToken)
     {
         var availability = result.Availability ?? PlayUrlAvailability.From(result);
-        if (!request.NeedsLargeViewFallbackProbe(availability, probeQuality))
+        while (request.GetNextOrderedVideoProbe(availability) is { } nextQuality)
         {
-            return result;
+            var (_, additional) = await RequestBangumiPlaybackAsync(
+                client, avid, bvid, cid, episodeId, nextQuality, referer, cancellationToken).ConfigureAwait(false);
+            availability = MergeBangumiDiscoveryProbe(result, availability, additional, nextQuality, "ordered-quality-probed");
         }
 
-        var (_, largeView) = await RequestBangumiPlaybackAsync(
-            client, avid, bvid, cid, episodeId, PlaybackQualityCatalog.LargeViewQuality,
-            referer, cancellationToken).ConfigureAwait(false);
-        PlaybackSourceProvenance.Mark(largeView, PlayUrlResolutionSource.Api);
-        var combined = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(largeView));
+        if (request.NeedsLargeViewFallbackProbe(availability, probeQuality))
+        {
+            var (_, largeView) = await RequestBangumiPlaybackAsync(
+                client, avid, bvid, cid, episodeId, PlaybackQualityCatalog.LargeViewQuality,
+                referer, cancellationToken).ConfigureAwait(false);
+            availability = MergeBangumiDiscoveryProbe(
+                result, availability, largeView, PlaybackQualityCatalog.LargeViewQuality, "large-view-probed");
+        }
+
+        if (request.NeedsMaximumAudioProbe(availability))
+        {
+            var (_, audio) = await RequestBangumiPlaybackAsync(
+                client, avid, bvid, cid, episodeId, PlaybackQualityCatalog.MaximumProbeQuality,
+                referer, cancellationToken).ConfigureAwait(false);
+            availability = MergeBangumiDiscoveryProbe(
+                result, availability, audio, PlaybackQualityCatalog.MaximumProbeQuality, "audio-probed");
+        }
+
+        result.Availability = availability;
+        return result;
+    }
+
+    private static PlayUrlAvailability MergeBangumiDiscoveryProbe(
+        PlayUrl result,
+        PlayUrlAvailability availability,
+        PlayUrl additional,
+        int quality,
+        string outcome)
+    {
+        PlaybackSourceProvenance.Mark(additional, PlayUrlResolutionSource.Api);
+        var combined = PlayUrlAvailability.Combine(availability, PlayUrlAvailability.From(additional))
+            .WithVideoQualityProbe(quality);
         result.Availability = combined;
         if (result.Diagnostics is { } diagnostics)
         {
@@ -568,12 +643,12 @@ public static partial class VideoStreamApi
                 Source = addedMedia && diagnostics.Source == PlayUrlResolutionSource.WebPage
                     ? PlayUrlResolutionSource.Mixed : diagnostics.Source,
                 Fnval = addedMedia ? BangumiFnval : diagnostics.Fnval,
-                Outcome = $"{diagnostics.Outcome}:large-view-probed",
-                Protection = [.. diagnostics.Protection, PlayUrlProtectionDiagnostics.From(largeView, PlayUrlResolutionSource.Api)]
+                Outcome = $"{diagnostics.Outcome}:{outcome}",
+                Protection = [.. diagnostics.Protection, PlayUrlProtectionDiagnostics.From(additional, PlayUrlResolutionSource.Api)]
             };
         }
 
-        return result;
+        return combined;
     }
 
     private static int GetBangumiProbeQuality(
@@ -590,7 +665,6 @@ public static partial class VideoStreamApi
         FinalizedPlaybackSelection selection)
     {
         if (!selection.RequireVideo
-            || selection.VideoQuality != PlaybackQualityCatalog.LargeViewQuality
             || selection.StreamKind != PlayUrlStreamKind.Dash
             || selection.AudioId is null
             || FinalizedPlaybackResolver.TrySelect(sources, selection, out _))
@@ -599,6 +673,35 @@ public static partial class VideoStreamApi
         }
 
         return FinalizedPlaybackResolver.TrySelect(sources, selection with { AudioId = null }, out _);
+    }
+
+    private static async Task<IReadOnlyList<PlayUrl>> SupplementFinalizedAudioAsync(
+        IReadOnlyList<PlayUrl> sources,
+        FinalizedPlaybackSelection selection,
+        Func<int, Task<PlayUrl?>> request)
+    {
+        if (!NeedsFinalizedAudioSupplement(sources, selection))
+        {
+            return sources;
+        }
+
+        var supplemented = sources.ToList();
+        foreach (var quality in PlaybackQualityCatalog.GetAudioSupplementProbeQualities(selection.VideoQuality))
+        {
+            var audioSource = await request(quality).ConfigureAwait(false);
+            if (audioSource is null)
+            {
+                continue;
+            }
+
+            supplemented.Add(audioSource);
+            if (FinalizedPlaybackResolver.TrySelect(supplemented, selection, out _))
+            {
+                break;
+            }
+        }
+
+        return supplemented;
     }
 
     private static bool IsRecoverableSupplementFailure(
