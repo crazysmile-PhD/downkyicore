@@ -115,6 +115,7 @@ internal partial class VideoViewModel : ViewModelBase
         var audioQuality = videoSettings.AudioQuality;
         SelectedAudioQuality = AudioQualityList.FirstOrDefault(t => t.Id == audioQuality) ?? AudioQualityList[0];
         AutoAcceptLowerQuality = videoSettings.AutoAcceptLowerQuality;
+        ShowDownloadSettings = videoSettings.ShowDownloadSettings;
 
         var isTranscodingFlvToMp4 = videoSettings.IsTranscodingFlvToMp4;
         IsTranscodingFlvToMp4 = isTranscodingFlvToMp4 == AllowStatus.Yes;

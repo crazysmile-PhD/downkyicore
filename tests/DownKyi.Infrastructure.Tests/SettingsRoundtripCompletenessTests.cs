@@ -19,6 +19,35 @@ public sealed class SettingsRoundtripCompletenessTests
     };
 
     [Fact]
+    public async Task OlderSettingsWithoutDownloadWindowPropertyKeepWindowEnabled()
+    {
+        var directory = CreateTestDirectory();
+        var path = Path.Combine(directory, "settings.json");
+        try
+        {
+            using (var store = new SettingsStore(path))
+            {
+                store.Update(current => current with
+                {
+                    Video = current.Video with { ShowDownloadSettings = false }
+                });
+                await store.FlushAsync(TestContext.Current.CancellationToken);
+            }
+
+            var json = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!;
+            Assert.True(json["Video"]!.AsObject().Remove("ShowDownloadSettings"));
+            await File.WriteAllTextAsync(path, json.ToJsonString(), TestContext.Current.CancellationToken);
+
+            using var reopened = new SettingsStore(path);
+            Assert.True(reopened.Current.Video.ShowDownloadSettings);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public async Task EveryApplicationSettingsLeafSurvivesCreateApplyAndPersistenceRoundtrip()
     {
         var baselineDirectory = CreateTestDirectory();

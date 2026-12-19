@@ -74,6 +74,7 @@ public sealed record VideoApplicationSettings(
 {
     public bool EmbedCover { get; init; } = true;
     public bool AutoAcceptLowerQuality { get; init; }
+    public bool ShowDownloadSettings { get; init; } = true;
 }
 
 public sealed record VideoContentApplicationSettings(
