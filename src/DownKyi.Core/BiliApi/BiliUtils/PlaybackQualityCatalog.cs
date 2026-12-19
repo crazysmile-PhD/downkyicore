@@ -25,6 +25,10 @@ public static class PlaybackQualityCatalog
 {
     public const int MaximumProbeQuality = 127;
     public const int Maximum720PQuality = 74;
+    public const int FullHdQuality = 80;
+    public const int UltraHdQuality = 120;
+    public const int LargeViewQuality = 122;
+    public const int RestoredQuality = 100;
 
     private static readonly ImmutableArray<QualityOption> Resolutions =
     [
@@ -32,11 +36,12 @@ public static class PlaybackQualityCatalog
         new("480P 清晰", 32),
         new("720P 高清", 64),
         new("720P 60帧", 74),
-        new("1080P 高清", 80),
+        new("1080P 高清", FullHdQuality),
+        new("智能修复", RestoredQuality),
         new("1080P 高码率", 112),
         new("1080P 60帧", 116),
-        new("4K 超清", 120),
-        new("大视界 4K", 122),
+        new("4K 超清", UltraHdQuality),
+        new("大视界 4K · SDR 增强", LargeViewQuality),
         new("HDR 真彩", 125),
         new("杜比视界", 126),
         new("超高清 8K", 127)
@@ -88,7 +93,49 @@ public static class PlaybackQualityCatalog
         IEnumerable<int> availableQualities,
         int requestedQuality)
     {
-        return SelectQuality(Resolutions, availableQualities, requestedQuality);
+        ArgumentNullException.ThrowIfNull(availableQualities);
+        if (requestedQuality == RestoredQuality)
+        {
+            return availableQualities.Contains(RestoredQuality)
+                ? new PlaybackQualityMatch(requestedQuality, RestoredQuality, PlaybackQualityMatchKind.Exact)
+                : new PlaybackQualityMatch(requestedQuality, null, PlaybackQualityMatchKind.Unavailable);
+        }
+
+        return SelectQuality(Resolutions,
+            availableQualities.Where(quality => quality != RestoredQuality
+                && (requestedQuality > LargeViewQuality || quality is not (125 or 126))),
+            requestedQuality);
+    }
+
+    internal static IReadOnlyList<int> GetOrderedUpgradeProbeQualities(int requestedQuality)
+    {
+        if (requestedQuality < FullHdQuality || requestedQuality > UltraHdQuality
+            || requestedQuality == RestoredQuality
+            || !Resolutions.Any(option => option.Id == requestedQuality))
+        {
+            return [];
+        }
+
+        return Resolutions
+            .SkipWhile(option => option.Id != requestedQuality)
+            .Where(option => option.Id != RestoredQuality && option.Id is not (125 or 126))
+            .Select(option => option.Id)
+            .ToArray();
+    }
+
+    internal static IReadOnlyList<int> GetAudioSupplementProbeQualities(int selectedQuality)
+    {
+        var ordered = GetOrderedUpgradeProbeQualities(FullHdQuality);
+        if (!ordered.Contains(selectedQuality))
+        {
+            return [];
+        }
+
+        return new[] { MaximumProbeQuality }
+            .Concat(ordered.TakeWhile(quality => quality != selectedQuality))
+            .Where(quality => quality != selectedQuality)
+            .Distinct()
+            .ToArray();
     }
 
     public static PlaybackQualityMatch SelectAudioQuality(

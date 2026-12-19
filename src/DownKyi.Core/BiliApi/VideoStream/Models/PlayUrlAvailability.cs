@@ -18,6 +18,13 @@ public sealed record PlayUrlAvailability(
 {
     public bool HasPlayableMedia => Video.Count > 0 || Audio.Count > 0;
 
+    public IReadOnlyList<int> ProbedVideoQualities { get; init; } = [];
+
+    public PlayUrlAvailability WithVideoQualityProbe(int quality) => this with
+    {
+        ProbedVideoQualities = ProbedVideoQualities.Append(quality).Distinct().ToArray()
+    };
+
     public static PlayUrlAvailability From(PlayUrl playUrl)
     {
         ArgumentNullException.ThrowIfNull(playUrl);
@@ -76,7 +83,13 @@ public sealed record PlayUrlAvailability(
             return primaryAvailability;
         }
 
-        var supplementAvailability = From(supplement);
+        return Combine(primaryAvailability, From(supplement));
+    }
+
+    public static PlayUrlAvailability Combine(PlayUrlAvailability primaryAvailability, PlayUrlAvailability supplementAvailability)
+    {
+        ArgumentNullException.ThrowIfNull(primaryAvailability);
+        ArgumentNullException.ThrowIfNull(supplementAvailability);
         return new PlayUrlAvailability(
             primaryAvailability.Video
                 .Concat(supplementAvailability.Video)
@@ -89,7 +102,13 @@ public sealed record PlayUrlAvailability(
                 .Concat(supplementAvailability.Audio)
                 .Distinct()
                 .OrderByDescending(id => id)
-                .ToArray());
+                .ToArray())
+        {
+            ProbedVideoQualities = primaryAvailability.ProbedVideoQualities
+                .Concat(supplementAvailability.ProbedVideoQualities)
+                .Distinct()
+                .ToArray()
+        };
     }
 
     public static bool HasUsableAddress(PlayUrlDashVideo? media)

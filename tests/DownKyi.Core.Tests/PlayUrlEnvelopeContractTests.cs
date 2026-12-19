@@ -1,5 +1,6 @@
 using DownKyi.Application.Bilibili;
 using DownKyi.Core.BiliApi;
+using DownKyi.Core.BiliApi.BiliUtils;
 using DownKyi.Core.BiliApi.Sign;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
@@ -12,6 +13,7 @@ public sealed class PlayUrlEnvelopeContractTests
     private const string ImgKey = "12345678901234567890123456789012";
     private const string SubKey = "abcdefghijklmnopqrstuvwxyzABCDEF";
     private static readonly WbiKeys Keys = new(ImgKey, SubKey);
+    private static readonly int[] Ordered1080Qualities = [80, 112, 116];
     private static readonly IWbiKeyProvider KeyProvider = new StaticWbiKeyProvider(Keys);
     private static readonly TimeProvider WbiTimeProvider = new FixedTimeProvider(
         DateTimeOffset.FromUnixTimeSeconds(1702204169));
@@ -290,6 +292,628 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
+    public async Task OrdinaryLargeViewDiscoveryAndFinalizationRequestExact122WhenWebpageOnlyAdvertisesIt()
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(request.RequestAddress.StartsWith("https://www.bilibili.com/video/", StringComparison.Ordinal)
+                ? """
+                  <script>window.__playinfo__={"code":0,"data":{"accept_quality":[127,122,120],"dash":{"video":[{"id":127,"codecid":13,"base_url":"https://web.invalid/video-127"},{"id":120,"codecid":12,"base_url":"https://web.invalid/video-120"}],"audio":[]}}}</script>
+                  """
+                : request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                    ? """
+                      {"code":0,"data":{"dash":{"video":[{"id":122,"codecid":12,"base_url":"https://api.invalid/video-122"}],"audio":[]}}}
+                      """
+                    : """
+                      {"code":0,"data":{"dash":{"video":[{"id":120,"codecid":12,"base_url":"https://api.invalid/video-120"}],"audio":[]}}}
+                      """);
+        });
+
+        var discovered = await client.GetVideoPlaybackDiscoveryAsync(
+            KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1,
+            new PlaybackDiscoveryRequest(122, 30280, RequireVideo: true, RequireAudio: false),
+            TestContext.Current.CancellationToken);
+        var selected = await client.GetVideoFinalizedPlaybackAsync(
+            Keys, 1702204169, 1, "BV1fixture", 2, 1,
+            new FinalizedPlaybackSelection(122, 12, null, PlayUrlStreamKind.Dash, true),
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains(discovered!.Availability!.Video, video => video.Quality == 122);
+        Assert.Equal(122, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(4, requests.Count);
+        Assert.Contains("qn=122", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=122", requests[3].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BangumiLargeViewDiscoveryAndFinalizationRequestExact122WhenWebpageOnlyAdvertisesIt()
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(request.RequestAddress.StartsWith("https://www.bilibili.com/bangumi/", StringComparison.Ordinal)
+                ? """
+                  <script>const playurlSSRData = {"code":0,"result":{"video_info":{"accept_quality":[127,122,120],"dash":{"video":[{"id":127,"codecid":13,"base_url":"https://web.invalid/video-127"},{"id":120,"codecid":12,"base_url":"https://web.invalid/video-120"}],"audio":[]}}}};</script>
+                  """
+                : request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                    ? """
+                      {"code":0,"result":{"video_info":{"dash":{"video":[{"id":122,"codecid":12,"base_url":"https://api.invalid/video-122"}],"audio":[]}}}}
+                      """
+                    : """
+                      {"code":0,"result":{"video_info":{"dash":{"video":[{"id":120,"codecid":12,"base_url":"https://api.invalid/video-120"}],"audio":[]}}}}
+                      """);
+        });
+
+        var discovered = await client.GetBangumiPlaybackDiscoveryAsync(
+            1, "BV1fixture", 2, 3489,
+            new PlaybackDiscoveryRequest(122, 30280, RequireVideo: true, RequireAudio: false),
+            TestContext.Current.CancellationToken);
+        var selected = await client.GetBangumiFinalizedPlaybackAsync(
+            1, "BV1fixture", 2, 3489,
+            new FinalizedPlaybackSelection(122, 12, null, PlayUrlStreamKind.Dash, true),
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains(discovered!.Availability!.Video, video => video.Quality == 122);
+        Assert.Equal(122, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(4, requests.Count);
+        Assert.Contains("qn=122", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=122", requests[3].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BangumiLargeViewAdvertisementWithoutReturnedStreamDoesNotInventAvailability()
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(request.RequestAddress.StartsWith("https://www.bilibili.com/bangumi/", StringComparison.Ordinal)
+                ? """
+                  <script>const playurlSSRData = {"code":0,"result":{"video_info":{"accept_quality":[122,120],"dash":{"video":[{"id":120,"codecid":12,"base_url":"https://web.invalid/video-120"}],"audio":[]}}}};</script>
+                  """
+                : """
+                  {"code":0,"result":{"video_info":{"accept_quality":[122,120],"dash":{"video":[{"id":120,"codecid":12,"base_url":"https://api.invalid/video-120"}],"audio":[]}}}}
+                  """);
+        });
+
+        var discoveryRequest = new PlaybackDiscoveryRequest(122, 30280, RequireVideo: true, RequireAudio: false);
+        var discovered = await client.GetBangumiPlaybackDiscoveryAsync(
+            1, "BV1fixture", 2, 3489,
+            discoveryRequest,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("qn=122", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain(discovered!.Availability!.Video, video => video.Quality == 122);
+        Assert.Contains(discovered.Availability.Video, video => video.Quality == 120);
+        Assert.False(discoveryRequest.NeedsApiSupplement(discovered.Availability));
+    }
+
+    [Theory]
+    [InlineData(false, 125)]
+    [InlineData(false, 126)]
+    [InlineData(false, 127)]
+    [InlineData(true, 125)]
+    [InlineData(true, 126)]
+    [InlineData(true, 127)]
+    public async Task HigherQualityFallbackProbesLargeViewBeforeOrdinary4K(bool bangumi, int preferred)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi)
+                : FallbackApi(bangumi, request.RequestAddress.Contains("qn=122", StringComparison.Ordinal) ? 122 : 120));
+        });
+        var discoveryRequest = new PlaybackDiscoveryRequest(preferred, 30280, RequireVideo: true, RequireAudio: true);
+
+        var discovered = await DiscoverFallbackAsync(client, bangumi, discoveryRequest);
+
+        Assert.Equal(3, requests.Count);
+        Assert.Contains("qn=127", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=122", requests[2].RequestAddress, StringComparison.Ordinal);
+        Assert.Equal([122, 120, 80], discovered!.Availability!.Video.Select(video => video.Quality).ToArray());
+        Assert.Equal([30280, 30232], discovered.Availability.Audio);
+        if (bangumi)
+        {
+            Assert.Equal(PlayUrlResolutionSource.Mixed, discovered.Diagnostics!.Source);
+            Assert.EndsWith(":large-view-probed", discovered.Diagnostics.Outcome, StringComparison.Ordinal);
+        }
+        var match = PlaybackQualityCatalog.SelectVideoQuality(
+            discovered.Availability.Video.Select(video => video.Quality), preferred);
+        Assert.Equal(122, match.SelectedQuality);
+        Assert.Equal(PlaybackQualityMatchKind.Lower, match.Kind);
+
+        var selection = new FinalizedPlaybackSelection(122, 12, 30280, PlayUrlStreamKind.Dash, true);
+        var selected = bangumi
+            ? await client.GetBangumiFinalizedPlaybackAsync(1, "BV1fixture", 2, 3489, selection, TestContext.Current.CancellationToken)
+            : await client.GetVideoFinalizedPlaybackAsync(Keys, 1702204169, 1, "BV1fixture", 2, 1, selection, TestContext.Current.CancellationToken);
+        Assert.Equal(122, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(30280, Assert.Single(selected.Dash.Audio).Id);
+        Assert.Contains("qn=122", requests[^1].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeViewFallbackRetainsAudioOnlyAvailableFromHigherQualityProbe(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            if (IsPlaybackPage(request))
+            {
+                return Task.FromResult(FallbackPage(bangumi).Replace("30280", "30232", StringComparison.Ordinal));
+            }
+
+            return Task.FromResult(request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                ? FallbackApi(bangumi, 122)
+                : FallbackApi(bangumi, 120).Replace("30232", "30280", StringComparison.Ordinal));
+        });
+        var discovery = new PlaybackDiscoveryRequest(127, 30280, true, true);
+        var discovered = await DiscoverFallbackAsync(client, bangumi, discovery);
+        Assert.Contains(30280, discovered!.Availability!.Audio);
+        Assert.Contains(discovered.Availability.Video, video => video.Quality == 122);
+
+        var selection = new FinalizedPlaybackSelection(122, 12, 30280, PlayUrlStreamKind.Dash, true);
+        var selected = bangumi
+            ? await client.GetBangumiFinalizedPlaybackAsync(1, "BV1fixture", 2, 3489, selection, TestContext.Current.CancellationToken)
+            : await client.GetVideoFinalizedPlaybackAsync(Keys, 1702204169, 1, "BV1fixture", 2, 1, selection, TestContext.Current.CancellationToken);
+
+        Assert.Equal(122, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(30280, Assert.Single(selected.Dash.Audio).Id);
+        Assert.Equal(6, requests.Count);
+        Assert.Contains("qn=122", requests[4].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=127", requests[5].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HigherQualityFallbackUsesOrdinary4KOnlyAfterLargeViewReturnsNoStream(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request) ? FallbackPage(bangumi) : FallbackApi(bangumi, 120));
+        });
+
+        var result = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30280, true, true));
+
+        Assert.Equal(3, requests.Count);
+        Assert.Contains("qn=122", requests[2].RequestAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain(result!.Availability!.Video, video => video.Quality == 122);
+        var match = PlaybackQualityCatalog.SelectVideoQuality(result.Availability.Video.Select(video => video.Quality), 127);
+        Assert.Equal(120, match.SelectedQuality);
+        Assert.True(match.RequiresLowerQualityConfirmation);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeViewProbeFailureDoesNotTreatUnknownAvailabilityAsMissing(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi)
+                : request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                    ? """{"code":-10403,"message":"temporary failure"}"""
+                    : FallbackApi(bangumi, 120));
+        });
+
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() =>
+            DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30280, true, true)));
+
+        Assert.Contains(requests, request => request.RequestAddress.Contains("qn=122", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HigherProbeFailureStillChecksLargeViewBeforeLowering(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi)
+                : request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                    ? FallbackApi(bangumi, 122)
+                    : """{"code":-10403,"message":"temporary failure"}""");
+        });
+
+        var result = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30280, true, true));
+
+        Assert.Equal(4, requests.Count);
+        Assert.Contains("qn=122", requests[^1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains(result!.Availability!.Video, video => video.Quality == 122);
+        Assert.Contains(30280, result.Availability.Audio);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HigherFallbackDoesNotProbeLargeViewWhenHdrIsAlreadyAvailable(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request) ? FallbackPage(bangumi) : FallbackApi(bangumi, 125));
+        });
+
+        var result = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30280, true, true));
+
+        Assert.Equal(2, requests.Count);
+        Assert.DoesNotContain(requests, request => request.RequestAddress.Contains("qn=122", StringComparison.Ordinal));
+        Assert.Contains(result!.Availability!.Video, video => video.Quality == 125);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HigherFallbackWithoutWebpageStillChecksLargeView(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? "<html></html>"
+                : FallbackApi(bangumi, request.RequestAddress.Contains("qn=122", StringComparison.Ordinal) ? 122 : 120));
+        });
+
+        var result = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30280, true, false));
+
+        Assert.Equal(3, requests.Count);
+        Assert.Contains("qn=127", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=122", requests[2].RequestAddress, StringComparison.Ordinal);
+        Assert.Equal([122, 120], result!.Availability!.Video.Select(video => video.Quality).ToArray());
+        if (bangumi)
+        {
+            Assert.Equal(PlayUrlResolutionSource.Api, result.Diagnostics!.Source);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingLargeViewFallbackProbeDoesNotContinueToLowerQuality(bool bangumi)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient(async (request, _) =>
+        {
+            requests.Add(request);
+            if (request.RequestAddress.Contains("qn=122", StringComparison.Ordinal))
+            {
+                await caller.CancelAsync().ConfigureAwait(false);
+                caller.Token.ThrowIfCancellationRequested();
+            }
+
+            return IsPlaybackPage(request) ? FallbackPage(bangumi) : FallbackApi(bangumi, 120);
+        });
+        var discovery = new PlaybackDiscoveryRequest(127, 30280, true, true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bangumi
+            ? client.GetBangumiPlaybackDiscoveryAsync(1, "BV1fixture", 2, 3489, discovery, caller.Token)
+            : client.GetVideoPlaybackDiscoveryAsync(KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1, discovery, caller.Token));
+
+        Assert.Equal(3, requests.Count);
+        Assert.Contains("qn=122", requests[^1].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AudioOnlyDiscoveryDoesNotProbeLargeView(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request) ? FallbackPage(bangumi) : FallbackApi(bangumi, 120));
+        });
+
+        var result = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(127, 30251, false, true));
+
+        Assert.Equal(2, requests.Count);
+        Assert.DoesNotContain(requests, request => request.RequestAddress.Contains("qn=122", StringComparison.Ordinal));
+        Assert.Contains(30280, result!.Availability!.Audio);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectLargeViewProbeFailureDoesNotSilentlyReturnLowerQuality(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi)
+                : """{"code":-10403,"message":"temporary failure"}""");
+        });
+
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() =>
+            DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(122, 30280, true, true)));
+
+        Assert.Contains(requests, request => request.RequestAddress.Contains("qn=122", StringComparison.Ordinal));
+    }
+
+    private static bool IsPlaybackPage(BilibiliHttpRequest request) =>
+        request.RequestAddress.StartsWith("https://www.bilibili.com/", StringComparison.Ordinal);
+
+    private static string FallbackPage(bool bangumi) => bangumi
+        ? """
+          <script>const playurlSSRData = {"code":0,"result":{"video_info":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://web.invalid/video-80"}],"audio":[{"id":30280,"base_url":"https://web.invalid/audio"}]}}}};</script>
+          """
+        : """
+          <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://web.invalid/video-80"}],"audio":[{"id":30280,"base_url":"https://web.invalid/audio"}]}}}</script>
+          """;
+
+    private static string FallbackApi(bool bangumi, int quality)
+    {
+        var payload = """
+            {"dash":{"video":[{"id":QUALITY,"codecid":12,"base_url":"https://api.invalid/video"}],"audio":[{"id":30232,"base_url":"https://api.invalid/audio"}]}}
+            """.Replace("QUALITY", quality.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        return bangumi ? $"{{\"code\":0,\"result\":{{\"video_info\":{payload}}}}}" : $"{{\"code\":0,\"data\":{payload}}}";
+    }
+
+    private static Task<PlayUrl?> DiscoverFallbackAsync(
+        IBilibiliApiClient client,
+        bool bangumi,
+        PlaybackDiscoveryRequest request) => bangumi
+        ? client.GetBangumiPlaybackDiscoveryAsync(1, "BV1fixture", 2, 3489, request, TestContext.Current.CancellationToken)
+        : client.GetVideoPlaybackDiscoveryAsync(KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1, request, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(false, 80)]
+    [InlineData(false, 112)]
+    [InlineData(false, 116)]
+    [InlineData(false, 120)]
+    [InlineData(true, 80)]
+    [InlineData(true, 112)]
+    [InlineData(true, 116)]
+    [InlineData(true, 120)]
+    public async Task DiscoveryProbesEachEarlier1080QualityBeforeSelecting4K(bool bangumi, int availableQuality)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            if (IsPlaybackPage(request))
+            {
+                return Task.FromResult(FallbackPage(bangumi).Replace("video-80", "video-120", StringComparison.Ordinal)
+                    .Replace("\"id\":80", "\"id\":120", StringComparison.Ordinal));
+            }
+
+            var selected = request.RequestAddress.Contains($"qn={availableQuality}", StringComparison.Ordinal)
+                ? availableQuality : 120;
+            return Task.FromResult(FallbackApi(bangumi, selected));
+        });
+        var discovery = new PlaybackDiscoveryRequest(80, 30280, true, false);
+
+        var result = await DiscoverFallbackAsync(client, bangumi, discovery);
+
+        var expectedProbes = Ordered1080Qualities.TakeWhile(quality => quality != availableQuality)
+            .Concat(availableQuality == 120 ? [] : [availableQuality]).ToArray();
+        Assert.Equal(expectedProbes.Length + 1, requests.Count);
+        for (var index = 0; index < expectedProbes.Length; index++)
+        {
+            Assert.Contains($"qn={expectedProbes[index]}", requests[index + 1].RequestAddress, StringComparison.Ordinal);
+        }
+        Assert.Equal(availableQuality, PlaybackQualityCatalog.SelectVideoQuality(
+            result!.Availability!.Video.Select(video => video.Quality), 80).SelectedQuality);
+        Assert.False(discovery.NeedsApiSupplement(result.Availability));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscoveryStopsProbingOnceAnExistingIntermediateStreamIsNext(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi).Replace("\"id\":80", "\"id\":112", StringComparison.Ordinal)
+                : FallbackApi(bangumi, 120));
+        });
+
+        var discovered = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(80, 30280, true, false));
+
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("qn=80", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Equal(112, PlaybackQualityCatalog.SelectVideoQuality(
+            discovered!.Availability!.Video.Select(video => video.Quality), 80).SelectedQuality);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedIntermediateProbeDoesNotSkipToHigherQuality(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi).Replace("\"id\":80", "\"id\":120", StringComparison.Ordinal)
+                : request.RequestAddress.Contains("qn=112", StringComparison.Ordinal)
+                    ? """{"code":-10403,"message":"temporary failure"}"""
+                    : FallbackApi(bangumi, 120));
+        });
+
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() =>
+            DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(80, 30280, true, false)));
+
+        Assert.Contains(requests, request => request.RequestAddress.Contains("qn=112", StringComparison.Ordinal));
+        Assert.DoesNotContain(requests, request => request.RequestAddress.Contains("qn=116", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingIntermediateProbeDoesNotContinueToHigherQuality(bool bangumi)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient(async (request, _) =>
+        {
+            requests.Add(request);
+            if (request.RequestAddress.Contains("qn=112", StringComparison.Ordinal))
+            {
+                await caller.CancelAsync().ConfigureAwait(false);
+                caller.Token.ThrowIfCancellationRequested();
+            }
+
+            return IsPlaybackPage(request)
+                ? FallbackPage(bangumi).Replace("\"id\":80", "\"id\":120", StringComparison.Ordinal)
+                : FallbackApi(bangumi, 120);
+        });
+        var discovery = new PlaybackDiscoveryRequest(80, 30280, true, false);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bangumi
+            ? client.GetBangumiPlaybackDiscoveryAsync(1, "BV1fixture", 2, 3489, discovery, caller.Token)
+            : client.GetVideoPlaybackDiscoveryAsync(KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1, discovery, caller.Token));
+
+        Assert.Contains("qn=112", requests[^1].RequestAddress, StringComparison.Ordinal);
+        Assert.DoesNotContain(requests, request => request.RequestAddress.Contains("qn=116", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectLargeViewDiscoverySkipsAudioProbeWhenPreferredAudioIsPresent(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi)
+                : FallbackApi(bangumi, 122));
+        });
+
+        var discovered = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(122, 30280, true, true));
+
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("qn=122", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains(30280, discovered!.Availability!.Audio);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectLargeViewDiscoverySupplementsMissingPreferredAudio(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            if (IsPlaybackPage(request))
+            {
+                return Task.FromResult(FallbackPage(bangumi).Replace("30280", "30232", StringComparison.Ordinal));
+            }
+
+            return Task.FromResult(request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                ? FallbackApi(bangumi, 122)
+                : FallbackApi(bangumi, 120).Replace("30232", "30280", StringComparison.Ordinal));
+        });
+        var request = new PlaybackDiscoveryRequest(122, 30280, true, true);
+
+        var discovered = await DiscoverFallbackAsync(client, bangumi, request);
+
+        Assert.Equal(3, requests.Count);
+        Assert.Contains("qn=122", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=127", requests[2].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains(discovered!.Availability!.Video, video => video.Quality == 122);
+        Assert.Contains(30280, discovered.Availability.Audio);
+        Assert.False(request.NeedsApiSupplement(discovered.Availability));
+
+        var selection = new FinalizedPlaybackSelection(122, 12, 30280, PlayUrlStreamKind.Dash, true);
+        var selected = bangumi
+            ? await client.GetBangumiFinalizedPlaybackAsync(1, "BV1fixture", 2, 3489, selection, TestContext.Current.CancellationToken)
+            : await client.GetVideoFinalizedPlaybackAsync(Keys, 1702204169, 1, "BV1fixture", 2, 1, selection, TestContext.Current.CancellationToken);
+        Assert.Equal(122, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(30280, Assert.Single(selected.Dash.Audio).Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectLargeViewAudioProbeFailureDoesNotConfirmAnAudioDowngrade(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(IsPlaybackPage(request)
+                ? FallbackPage(bangumi).Replace("30280", "30232", StringComparison.Ordinal)
+                : request.RequestAddress.Contains("qn=122", StringComparison.Ordinal)
+                    ? FallbackApi(bangumi, 122)
+                    : """{"code":-10403,"message":"temporary failure"}""");
+        });
+
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() =>
+            DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(122, 30280, true, true)));
+
+        Assert.Contains(requests, request => request.RequestAddress.Contains("qn=127", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinalizedUpgradeRetainsAudioFromEarlierQualityProbe(bool bangumi)
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            if (IsPlaybackPage(request))
+            {
+                return Task.FromResult(FallbackPage(bangumi).Replace("\"id\":80", "\"id\":120", StringComparison.Ordinal)
+                    .Replace("30280", "30232", StringComparison.Ordinal));
+            }
+
+            if (request.RequestAddress.Contains("qn=80", StringComparison.Ordinal))
+            {
+                return Task.FromResult(FallbackApi(bangumi, 120).Replace("30232", "30280", StringComparison.Ordinal));
+            }
+
+            return Task.FromResult(FallbackApi(bangumi,
+                request.RequestAddress.Contains("qn=112", StringComparison.Ordinal) ? 112 : 120));
+        });
+        var discovered = await DiscoverFallbackAsync(client, bangumi, new PlaybackDiscoveryRequest(80, 30280, true, true));
+        Assert.Contains(30280, discovered!.Availability!.Audio);
+        Assert.Equal(3, requests.Count);
+
+        var selection = new FinalizedPlaybackSelection(112, 12, 30280, PlayUrlStreamKind.Dash, true);
+        var selected = bangumi
+            ? await client.GetBangumiFinalizedPlaybackAsync(1, "BV1fixture", 2, 3489, selection, TestContext.Current.CancellationToken)
+            : await client.GetVideoFinalizedPlaybackAsync(Keys, 1702204169, 1, "BV1fixture", 2, 1, selection, TestContext.Current.CancellationToken);
+
+        Assert.Equal(112, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(30280, Assert.Single(selected.Dash.Audio).Id);
+        Assert.Equal(7, requests.Count);
+        Assert.Contains("qn=127", requests[5].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=80", requests[6].RequestAddress, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OrdinaryDiscoverySupplementsLowerWebpageQualityBeforeConfirmingFallback()
     {
         var requests = new List<BilibiliHttpRequest>();
@@ -312,21 +936,19 @@ public sealed class PlayUrlEnvelopeContractTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(2, requests.Count);
-        Assert.Contains("qn=127", requests[1].RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("qn=80", requests[1].RequestAddress, StringComparison.Ordinal);
         Assert.Equal([80, 64], discovered!.Availability!.Video.Select(video => video.Quality).ToArray());
         Assert.Equal(PlayUrlResolutionSource.WebPage, Assert.Single(discovered.Dash.Video).ResolutionSource);
     }
 
-    [Theory]
-    [InlineData(80)]
-    [InlineData(112)]
-    public async Task OrdinaryDiscoverySkipsApiWhenSelectedWebpageVideoIsSufficient(int webpageQuality)
+    [Fact]
+    public async Task OrdinaryDiscoverySkipsApiWhenSelectedWebpageVideoIsSufficient()
     {
         var requests = 0;
         var provider = new RecordingWbiKeyProvider(Keys);
         var webpage = """
             <script>window.__playinfo__={"code":0,"data":{"dash":{"video":[{"id":VIDEO_QUALITY,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}</script>
-            """.Replace("VIDEO_QUALITY", webpageQuality.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            """.Replace("VIDEO_QUALITY", "80",
                 StringComparison.Ordinal);
         var client = new StubBilibiliApiClient((_, _) =>
         {
@@ -372,7 +994,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task OrdinaryDiscoveryRetainsUsableLowerWebpageWhenSupplementHasNoMedia()
+    public async Task OrdinaryDiscoveryDoesNotTreatEmptyProbeAsConfirmedAbsence()
     {
         var requests = 0;
         var client = new StubBilibiliApiClient((request, _) =>
@@ -388,17 +1010,16 @@ public sealed class PlayUrlEnvelopeContractTests
                   """);
         });
 
-        var discovered = await client.GetVideoPlaybackDiscoveryAsync(
+        await Assert.ThrowsAsync<PlaybackResourceUnavailableException>(() => client.GetVideoPlaybackDiscoveryAsync(
             KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1,
             new PlaybackDiscoveryRequest(80, 30280, RequireVideo: true, RequireAudio: false),
-            cancellationToken: TestContext.Current.CancellationToken);
+            cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(2, requests);
-        Assert.Equal(64, Assert.Single(PlayUrlAvailability.From(discovered!).Video).Quality);
     }
 
     [Fact]
-    public async Task OrdinaryDiscoveryRetainsUsableLowerWebpageWhenApiRejectsSupplement()
+    public async Task OrdinaryDiscoveryDoesNotTreatRejectedProbeAsConfirmedAbsence()
     {
         var requests = 0;
         var client = new StubBilibiliApiClient((request, _) =>
@@ -414,16 +1035,12 @@ public sealed class PlayUrlEnvelopeContractTests
                   """);
         });
 
-        var discovered = await client.GetVideoPlaybackDiscoveryAsync(
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() => client.GetVideoPlaybackDiscoveryAsync(
             KeyProvider, WbiTimeProvider, 1, "BV1fixture", 2, 1,
             new PlaybackDiscoveryRequest(80, 30280, RequireVideo: true, RequireAudio: false),
-            cancellationToken: TestContext.Current.CancellationToken);
+            cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(3, requests);
-        Assert.Equal(64, Assert.Single(PlayUrlAvailability.From(discovered!).Video).Quality);
-        Assert.Equal(
-            PlayUrlResolutionSource.WebPage,
-            Assert.Single(discovered!.Dash.Video).ResolutionSource);
     }
 
     [Fact]
@@ -543,7 +1160,7 @@ public sealed class PlayUrlEnvelopeContractTests
     }
 
     [Fact]
-    public async Task BangumiDiscoveryRetainsLowerEmbeddedPlaybackWhenApiRejectsSupplement()
+    public async Task BangumiDiscoveryDoesNotTreatRejectedProbeAsConfirmedAbsence()
     {
         var requests = 0;
         var client = new StubBilibiliApiClient((_, _) =>
@@ -558,16 +1175,47 @@ public sealed class PlayUrlEnvelopeContractTests
                   """);
         });
 
-        var discovered = await client.GetBangumiPlaybackDiscoveryAsync(
+        await Assert.ThrowsAsync<BilibiliApiResponseException>(() => client.GetBangumiPlaybackDiscoveryAsync(
             1, "BV1fixture", 2, 3489,
             new PlaybackDiscoveryRequest(80, 30280, RequireVideo: true, RequireAudio: false),
-            cancellationToken: TestContext.Current.CancellationToken);
+            cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(3, requests);
-        Assert.Equal(64, Assert.Single(discovered!.Availability!.Video).Quality);
-        Assert.Equal(PlayUrlResolutionSource.WebPage, discovered.Diagnostics?.Source);
-        Assert.Equal("embedded-availability-api-supplement-unavailable:BilibiliApiResponseException:api-code:-10403",
-            discovered.Diagnostics?.Outcome);
+    }
+
+    [Fact]
+    public async Task BangumiRestoredPreferenceRequestsAndSelectsRestoredDashStream()
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(requests.Count % 2 == 1
+                ? """
+                  <script>const playurlSSRData = {"code":0,"result":{"video_info":{"dash":{"video":[{"id":112,"codecid":7,"base_url":"https://web.invalid/video"}],"audio":[]}}}};</script>
+                  """
+                : """
+                  {"code":0,"result":{"video_info":{"dash":{"video":[{"id":100,"codecid":7,"base_url":"https://api.invalid/restored"}],"audio":[]}}}}
+                  """);
+        });
+
+        var discovery = await client.GetBangumiPlaybackDiscoveryAsync(
+            1, "BV1fixture", 2, 3489,
+            new PlaybackDiscoveryRequest(100, 30280, RequireVideo: true, RequireAudio: false),
+            TestContext.Current.CancellationToken);
+        var selected = await client.GetBangumiFinalizedPlaybackAsync(
+            1, "BV1fixture", 2, 3489,
+            new FinalizedPlaybackSelection(100, 7, null, PlayUrlStreamKind.Dash, true),
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains(discovery!.Availability!.Video, video => video.Quality == 100);
+        Assert.Equal(100, Assert.Single(selected!.Dash.Video).Id);
+        Assert.Equal(12240, selected.Diagnostics!.Fnval);
+        Assert.All(new[] { requests[1], requests[3] }, request =>
+        {
+            Assert.Contains("qn=100", request.RequestAddress, StringComparison.Ordinal);
+            Assert.Contains("fnval=12240", request.RequestAddress, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
@@ -1132,7 +1780,7 @@ public sealed class PlayUrlEnvelopeContractTests
                 streamKind,
                 cancellationToken: TestContext.Current.CancellationToken));
 
-        Assert.Equal(2, requests.Count);
+        Assert.Equal(audioId == 30251 ? 4 : 2, requests.Count);
         Assert.Equal(quality, exception.Quality);
         Assert.Equal(videoCodecId, exception.VideoCodecId);
         Assert.Equal(audioId, exception.AudioId);

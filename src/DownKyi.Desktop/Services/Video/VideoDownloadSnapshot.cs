@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using DownKyi.Core.BiliApi.Models;
-using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Presentation;
 
 namespace DownKyi.Services.Video;
@@ -56,7 +55,12 @@ internal sealed record VideoDownloadSnapshot(VideoInfoView Video, IList<VideoSec
         {
             PlaybackAddress = page.PlaybackAddress,
             PlaybackAvailability = page.PlaybackAvailability is { } availability
-                ? new PlayUrlAvailability(availability.Video.ToArray(), availability.Audio.ToArray())
+                ? availability with
+                {
+                    Video = availability.Video.ToArray(),
+                    Audio = availability.Audio.ToArray(),
+                    ProbedVideoQualities = availability.ProbedVideoQualities.ToArray()
+                }
                 : null,
             Avid = page.Avid,
             Bvid = page.Bvid,
