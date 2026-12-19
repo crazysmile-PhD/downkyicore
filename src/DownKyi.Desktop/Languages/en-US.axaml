@@ -299,6 +299,8 @@
     <system:String x:Key="FirstVideoCodecs">Preferred video codec:</system:String>
     <system:String x:Key="FirstVideoQuality">Preferred video quality:</system:String>
     <system:String x:Key="FirstAudioQuality">Preferred audio quality:</system:String>
+    <system:String x:Key="ShowDownloadSettings">Show download settings when downloading</system:String>
+    <system:String x:Key="ShowDownloadSettingsTip">When off, saved download settings are used. Unavailable preferred subtitles do not automatically require confirmation.</system:String>
     <system:String x:Key="AutoAcceptLowerQuality">Automatically use the highest available video or audio quality when it is lower than the preferred quality</system:String>
     <system:String x:Key="IsTranscodingFlvToMp4">Convert downloaded FLV videos to MP4</system:String>
     <system:String x:Key="EmbedCover">Embed cover in video</system:String>

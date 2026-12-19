@@ -60,6 +60,44 @@ public sealed class VideoSettingsPersistenceTests
     }
 
     [AvaloniaFact]
+    public async Task DownloadSettingsSwitchDefaultsOnAndPersists()
+    {
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        DesktopTestResources.EnsureProductThemeResources();
+        var settingsPath = Path.Combine(Path.GetTempPath(), $"downkyi-download-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var store = new SettingsStore(settingsPath);
+            using var navigation = new AvaloniaNavigationService(
+                _ => throw new InvalidOperationException("Navigation is not expected."), action => action());
+            var interactions = new DesktopInteractionContext(
+                new RecordingNotificationService(), navigation, new DialogStub());
+            using var viewModel = new VideoViewModel(interactions, new SelectedFolderFilePicker("D:/DownKyi"),
+                store, NullLogger<VideoViewModel>.Instance);
+            var context = new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsVideo,
+                AppRoute.Settings, null, new AppNavigationParameters());
+            viewModel.OnNavigatedTo(context);
+            var view = new ViewVideo { DataContext = viewModel };
+            var checkBox = Assert.IsType<CheckBox>(view.FindControl<CheckBox>("NameShowDownloadSettings"));
+            Assert.True(checkBox.IsChecked);
+            Assert.True(store.Current.Video.ShowDownloadSettings);
+            Assert.Same(viewModel.ShowDownloadSettingsCommand, checkBox.Command);
+
+            checkBox.IsChecked = false;
+            checkBox.Command!.Execute(null);
+            Assert.False(store.Current.Video.ShowDownloadSettings);
+            await store.FlushAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+            using var reopened = new SettingsStore(settingsPath);
+            Assert.False(reopened.Current.Video.ShowDownloadSettings);
+        }
+        finally
+        {
+            File.Delete(settingsPath);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task EmbeddedCoverSwitchPersistsWithoutChangingCoverDownloadSelection()
     {
         DesktopTestResources.EnsureDownloadProjectionResources();

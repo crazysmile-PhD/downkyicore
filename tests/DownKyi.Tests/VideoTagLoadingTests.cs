@@ -255,6 +255,42 @@ public sealed class VideoTagLoadingTests : IDisposable
     }
 
     [Fact]
+    public async Task QuickDownloadUsesSavedContentAndSubtitlePreferenceWithoutDialog()
+    {
+        using var context = CreateContext(generateMetadata: false);
+        context.ConfigureQuickDownload(_directory, SubtitleLanguagePreference.English);
+
+        var result = await context.Service.SelectDownloadAsync(
+            cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(DownloadSelectionOutcome.Accepted, result.Outcome);
+        var selection = Assert.IsType<DownloadAddSelection>(result.Selection);
+        Assert.Equal(_directory, selection.Directory);
+        Assert.True(selection.RequestedContent.Audio);
+        Assert.False(selection.RequestedContent.Video);
+        Assert.True(selection.RequestedContent.Danmaku);
+        Assert.True(selection.RequestedContent.Subtitle);
+        Assert.False(selection.RequestedContent.Cover);
+        Assert.Equal(SubtitleLanguagePreference.English, selection.RequestedContent.PreferredSubtitleLanguage);
+        Assert.Equal(SubtitleTypePreference.Ai, selection.RequestedContent.PreferredSubtitleType);
+        Assert.Null(selection.RequestedContent.SelectedSubtitleTrackIds);
+        Assert.Empty(context.Dialogs.Requests);
+    }
+
+    [Fact]
+    public async Task QuickDownloadWithLegacySubtitleSettingRequestsConfirmation()
+    {
+        using var context = CreateContext(generateMetadata: false);
+        context.ConfigureQuickDownload(_directory, SubtitleLanguagePreference.Unspecified);
+
+        var result = await context.Service.SelectDownloadAsync(
+            cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(DownloadSelectionOutcome.Canceled, result.Outcome);
+        Assert.Single(context.Dialogs.Requests);
+    }
+
+    [Fact]
     public async Task SubtitleDiscoveryFailureIsTypedForDialogRetry()
     {
         var client = new TestBilibiliApiClient
@@ -1718,6 +1754,28 @@ public sealed class VideoTagLoadingTests : IDisposable
         public RecordingLogger<DownloadMovieMetadataBuilder> Logger { get; }
 
         public RecordingDialogService Dialogs { get; }
+
+        public void ConfigureQuickDownload(string directory, SubtitleLanguagePreference language)
+        {
+            _settings.Update(settings => settings with
+            {
+                Video = settings.Video with
+                {
+                    ShowDownloadSettings = false,
+                    SaveVideoRootPath = directory,
+                    Content = settings.Video.Content with
+                    {
+                        DownloadAudio = true,
+                        DownloadVideo = false,
+                        DownloadDanmaku = true,
+                        DownloadSubtitle = true,
+                        DownloadCover = false,
+                        PreferredSubtitleLanguage = language,
+                        PreferredSubtitleType = SubtitleTypePreference.Ai
+                    }
+                }
+            });
+        }
 
         public void SetPreferredVideoQuality(int quality)
         {

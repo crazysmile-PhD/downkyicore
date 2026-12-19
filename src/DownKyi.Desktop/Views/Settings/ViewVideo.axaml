@@ -109,6 +109,21 @@
                 </ComboBox>
             </Grid>
             <CheckBox
+                Name="NameShowDownloadSettings"
+                Margin="0,4,0,0"
+                HorizontalAlignment="Left"
+                Command="{Binding ShowDownloadSettingsCommand}"
+                FontSize="{DynamicResource DownKyiFontSizeBody}"
+                Foreground="{DynamicResource SpaceInk}"
+                IsChecked="{Binding ShowDownloadSettings, Mode=TwoWay}">
+                <TextBlock Text="{DynamicResource ShowDownloadSettings}" TextWrapping="Wrap" />
+            </CheckBox>
+            <TextBlock
+                Margin="24,2,0,8"
+                Foreground="{DynamicResource SpaceMuted}"
+                Text="{DynamicResource ShowDownloadSettingsTip}"
+                TextWrapping="Wrap" />
+            <CheckBox
                 Name="NameAutoAcceptLowerQuality"
                 Margin="0,4,0,0"
                 HorizontalAlignment="Left"

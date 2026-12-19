@@ -299,6 +299,8 @@
     <system:String x:Key="FirstVideoCodecs">優先下載的影片編碼：</system:String>
     <system:String x:Key="FirstVideoQuality">優先下載的影片畫質：</system:String>
     <system:String x:Key="FirstAudioQuality">優先下載的影片音質：</system:String>
+    <system:String x:Key="ShowDownloadSettings">下載時顯示設定視窗</system:String>
+    <system:String x:Key="ShowDownloadSettingsTip">關閉後使用已儲存的下載設定；所選字幕無法取得時不會自動進入待確認。</system:String>
     <system:String x:Key="AutoAcceptLowerQuality">可用畫質或音質低於首選時，自動使用可用的最高品質</system:String>
     <system:String x:Key="IsTranscodingFlvToMp4">下載 FLV 影片後轉換為 MP4</system:String>
     <system:String x:Key="EmbedCover">影片內嵌封面</system:String>

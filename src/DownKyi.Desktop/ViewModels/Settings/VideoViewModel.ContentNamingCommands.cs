@@ -11,6 +11,15 @@ namespace DownKyi.ViewModels.Settings;
 
 internal partial class VideoViewModel
 {
+    private RelayCommand? _showDownloadSettingsCommand;
+
+    public RelayCommand ShowDownloadSettingsCommand =>
+        _showDownloadSettingsCommand ??= new RelayCommand(() =>
+        {
+            var updated = UpdateVideo(settings => settings with { ShowDownloadSettings = ShowDownloadSettings });
+            PublishTip(updated.ShowDownloadSettings == ShowDownloadSettings);
+        });
+
     private DownKyiAsyncDelegateCommand? _changeSaveVideoDirectoryCommand;
 
     public DownKyiAsyncDelegateCommand ChangeSaveVideoDirectoryCommand =>

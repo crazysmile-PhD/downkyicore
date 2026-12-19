@@ -87,17 +87,36 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var result = await _dialogService.ShowAsync(
-            DownloadSettingsDialog.CreateRequestForPage(subtitlePage is null ? null :
-                new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid)),
-            cancellationToken).ConfigureAwait(true);
-        if (DownloadSettingsDialog.DecodeResult(result) is not { } dialogSelection)
+        var videoSettings = _settingsStore.Current.Video;
+        var content = videoSettings.Content;
+        string directory;
+        DownloadContentSelection requestedContent;
+        if (videoSettings.ShowDownloadSettings ||
+            (content.DownloadSubtitle && content.PreferredSubtitleLanguage == SubtitleLanguagePreference.Unspecified))
         {
-            return DownloadSelectionResult.Canceled;
-        }
+            var result = await _dialogService.ShowAsync(
+                DownloadSettingsDialog.CreateRequestForPage(subtitlePage is null ? null :
+                    new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid)),
+                cancellationToken).ConfigureAwait(true);
+            if (DownloadSettingsDialog.DecodeResult(result) is not { } dialogSelection)
+            {
+                return DownloadSelectionResult.Canceled;
+            }
 
-        var directory = dialogSelection.Directory;
-        var requestedContent = dialogSelection.RequestedContent;
+            directory = dialogSelection.Directory;
+            requestedContent = dialogSelection.RequestedContent;
+        }
+        else
+        {
+            directory = videoSettings.SaveVideoRootPath;
+            requestedContent = new DownloadContentSelection(
+                content.DownloadAudio, content.DownloadVideo, content.DownloadDanmaku,
+                content.DownloadSubtitle, content.DownloadCover)
+            {
+                PreferredSubtitleLanguage = content.PreferredSubtitleLanguage,
+                PreferredSubtitleType = content.PreferredSubtitleType
+            };
+        }
         if (string.IsNullOrEmpty(directory))
         {
             return DownloadSelectionResult.Unavailable;

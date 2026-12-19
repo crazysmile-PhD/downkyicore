@@ -10,6 +10,14 @@ internal partial class VideoViewModel
 {
     #region 页面属性申明
 
+    private bool _showDownloadSettings;
+
+    public bool ShowDownloadSettings
+    {
+        get => _showDownloadSettings;
+        set => SetProperty(ref _showDownloadSettings, value);
+    }
+
     private IReadOnlyList<Quality> _videoCodecs = Array.Empty<Quality>();
 
     public IReadOnlyList<Quality> VideoCodecs
