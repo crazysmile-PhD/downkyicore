@@ -173,7 +173,11 @@ internal sealed class MuxStage : IDownloadPipelineStage
         string muxCode,
         string muxMessage)
     {
-        if (result.FailureStage == FfmpegOperationFailureStage.Cover)
+        if (result.CompatibilityKind != null)
+        {
+            muxCode = "download.ffmpeg.compatibility";
+        }
+        else if (result.FailureStage == FfmpegOperationFailureStage.Cover)
         {
             muxCode = result.FailureKind == FfmpegOperationFailureKind.InputInvalid
                 ? "download.cover.convert" : "download.cover.process";

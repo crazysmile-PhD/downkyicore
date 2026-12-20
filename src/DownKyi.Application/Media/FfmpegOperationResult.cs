@@ -4,6 +4,14 @@ public sealed record FfmpegConcatSegment(int Order, string FilePath, TimeSpan? E
 
 public sealed record FfmpegProbeError(int Segment, int Code, string Description);
 
+public enum FfmpegRuntimeCompatibilityKind
+{
+    SystemLibrary,
+    Libva,
+    Glibc,
+    MacLibrary
+}
+
 public enum FfmpegOperationFailureKind
 {
     None,
@@ -84,6 +92,8 @@ public sealed record FfmpegOperationResult
     public string? FailureReason { get; }
 
     public FfmpegProbeError? ProbeError { get; init; }
+
+    public FfmpegRuntimeCompatibilityKind? CompatibilityKind { get; init; }
 
     public FfmpegOperationFailureKind FailureKind { get; }
 

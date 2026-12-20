@@ -121,5 +121,6 @@ internal sealed class FfmpegConcatInputInspector(IFfmpegProcessRunner processRun
         new(FfmpegConcatInputStatus.Failed, FfmpegOperationResult.Failure(
             $"segment={segment}; {probe.FormatFailureDiagnostic(operation)}",
             probe.FailureKind == FfmpegOperationFailureKind.InputInvalid
-                ? FfmpegOperationFailureKind.ProcessFailure : probe.FailureKind));
+                ? FfmpegOperationFailureKind.ProcessFailure : probe.FailureKind) with
+        { CompatibilityKind = probe.CompatibilityError?.Kind });
 }
