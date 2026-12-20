@@ -55,6 +55,8 @@
                                     HorizontalAlignment="Left"
                                     VerticalAlignment="Center"
                                     Background="{DynamicResource SpaceHover}"
+                                    BorderBrush="{DynamicResource SpaceRule}"
+                                    BorderThickness="1"
                                     CornerRadius="0">
                                     <Image
                                         Width="32"

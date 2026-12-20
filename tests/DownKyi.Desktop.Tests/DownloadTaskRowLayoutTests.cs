@@ -16,6 +16,7 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class DownloadTaskRowLayoutTests
 {
+    private static readonly double[] ScalingFactors = [1.0, 1.25, 1.5];
     private static readonly ThemeVariant[] Themes =
     [
         ThemeVariant.Light,
@@ -242,14 +243,19 @@ public sealed class DownloadTaskRowLayoutTests
                     SolidColor(chrome.Background));
             }
 
-            var hoverPoint = container.TranslatePoint(new Point(8, 8), window)
-                ?? throw new InvalidOperationException("Could not translate task-row hover point.");
-            window.MouseMove(hoverPoint);
-            window.UpdateLayout();
-            Assert.True(container.IsPointerOver);
-            Assert.Equal(
-                ResourceColor(application, "SpaceHover", theme),
-                SolidColor(row.Background));
+            foreach (var scale in ScalingFactors)
+            {
+                window.SetRenderScaling(scale);
+                window.UpdateLayout();
+                var hoverPoint = container.TranslatePoint(new Point(8, 8), window)
+                    ?? throw new InvalidOperationException("Could not translate task-row hover point.");
+                window.MouseMove(hoverPoint);
+                window.UpdateLayout();
+                Assert.True(container.IsPointerOver);
+                Assert.Equal(ResourceColor(application, "SpaceHover", theme), SolidColor(row.Background));
+                Assert.Equal(new Thickness(1), iconFrame.BorderThickness);
+                Assert.NotEqual(SolidColor(row.Background), SolidColor(iconFrame.BorderBrush));
+            }
         }
         finally
         {
