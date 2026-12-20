@@ -44,10 +44,12 @@
         <ControlTheme x:Key="IndexParseButton" TargetType="Button" BasedOn="{StaticResource IndexButton}">
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Background" Value="{DynamicResource SpaceInk}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
             <Setter Property="Foreground" Value="{DynamicResource SpacePaper}" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Style Selector="^:pointerover">
                 <Setter Property="Background" Value="{DynamicResource SpaceAccent}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
                 <Setter Property="Foreground" Value="{DynamicResource SpaceCarbon}" />
             </Style>
             <Style Selector="^:focus-visible">

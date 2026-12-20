@@ -17,6 +17,7 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class IndexVisualStateTests
 {
+    private static readonly double[] ScalingFactors = [1.0, 1.25, 1.5];
     private static readonly Size[] ResizeSequence =
     [
         new(800, 550), new(960, 700), new(960, 1000), new(800, 1200),
@@ -204,6 +205,68 @@ public sealed class IndexVisualStateTests
             {
                 application.RequestedThemeVariant = originalTheme;
                 window.Close();
+                application.Styles.Remove(fluentTheme);
+            }
+        });
+    }
+
+    [AvaloniaFact]
+    public Task SearchButtonKeepsItsEdgeFilledAcrossThemesAndScaling()
+    {
+        return AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var application = DesktopTestResources.EnsureProductThemeResources();
+            var originalTheme = application.RequestedThemeVariant;
+            var fluentTheme = new FluentTheme();
+            application.Styles.Insert(0, fluentTheme);
+            try
+            {
+                foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                {
+                    application.RequestedThemeVariant = theme;
+                    foreach (var scale in ScalingFactors)
+                    {
+                        var view = new ViewIndex
+                        {
+                            DataContext = new StartupIndexViewModel(
+                                new UserApplicationSettings(42, string.Empty, false, false, string.Empty, string.Empty),
+                                _ => { },
+                                _ => { })
+                        };
+                        var window = new Window { Content = view, Width = 840, Height = 620 };
+                        try
+                        {
+                            window.SetRenderScaling(scale);
+                            window.Show();
+                            window.UpdateLayout();
+                            var input = Assert.IsType<TextBox>(view.FindControl<TextBox>("NameInputUrl"));
+                            var button = Assert.IsType<Button>(view.FindControl<Button>("IndexParseButton"));
+                            var surface = Assert.Single(button.GetVisualDescendants().OfType<Border>(),
+                                border => border.Name == "IndexButtonSurface");
+                            var inputEnd = input.TranslatePoint(new Point(input.Bounds.Width, 0), window);
+                            var buttonStart = button.TranslatePoint(default, window);
+                            Assert.NotNull(inputEnd);
+                            Assert.NotNull(buttonStart);
+                            Assert.Equal(inputEnd.Value.X, buttonStart.Value.X, 5);
+                            Assert.Equal(SolidColor(surface.Background), SolidColor(surface.BorderBrush));
+                            var hoverPoint = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+                            Assert.NotNull(hoverPoint);
+                            window.MouseMove(hoverPoint.Value);
+                            window.UpdateLayout();
+                            Assert.True(button.IsPointerOver);
+                            Assert.Equal(ResourceColor(application, "SpaceAccent", theme), SolidColor(surface.Background));
+                            Assert.Equal(SolidColor(surface.Background), SolidColor(surface.BorderBrush));
+                        }
+                        finally
+                        {
+                            window.Close();
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                application.RequestedThemeVariant = originalTheme;
                 application.Styles.Remove(fluentTheme);
             }
         });
