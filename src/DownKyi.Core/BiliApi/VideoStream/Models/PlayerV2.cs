@@ -16,5 +16,19 @@ public class PlayerV2 : BaseModel
 
     [JsonProperty("cid")] public long Cid { get; set; }
 
+    [JsonProperty("interaction")] public PlayerInteraction? Interaction { get; set; }
+
+    [JsonProperty("options")] public PlayerOptions? Options { get; set; }
+
     [JsonProperty("subtitle")] public SubtitleInfo Subtitle { get; set; } = new();
+}
+
+public sealed class PlayerOptions
+{
+    [JsonProperty("is_360")] public bool Is360 { get; set; }
+}
+
+public sealed class PlayerInteraction
+{
+    [JsonProperty("graph_version")] public long GraphVersion { get; set; }
 }

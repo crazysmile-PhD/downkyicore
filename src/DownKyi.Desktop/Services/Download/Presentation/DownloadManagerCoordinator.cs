@@ -387,7 +387,10 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             return DownloadArtifactOpenResult.NoPublishedArtifactRecord;
         }
 
-        return artifacts.TryGetValue("media", out var path) && File.Exists(path)
+        var path = artifacts.TryGetValue(DownloadTaskFileService.InteractivePackageKey, out var package)
+            ? Path.Combine(package, "index.html")
+            : artifacts.GetValueOrDefault("media");
+        return path != null && File.Exists(path)
             ? await _platformLauncher.OpenFileAsync(path, cancellationToken).ConfigureAwait(true)
                 ? DownloadArtifactOpenResult.Opened : DownloadArtifactOpenResult.OpenFailed
             : DownloadArtifactOpenResult.NotFound;
@@ -412,6 +415,12 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
 
         foreach (var candidate in artifacts.Values)
         {
+            if (Directory.Exists(candidate))
+            {
+                return await _platformLauncher.OpenFolderAsync(candidate, cancellationToken).ConfigureAwait(true)
+                    ? DownloadArtifactOpenResult.Opened
+                    : DownloadArtifactOpenResult.OpenFailed;
+            }
             if (!File.Exists(candidate))
             {
                 continue;

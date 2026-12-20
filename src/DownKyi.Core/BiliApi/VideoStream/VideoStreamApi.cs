@@ -255,6 +255,39 @@ public static partial class VideoStreamApi
             : throw SelectionUnavailable(selection);
     }
 
+    public static async Task<PlayUrl?> GetInteractiveVideoFinalizedPlaybackAsync(
+        this IBilibiliApiClient client,
+        WbiKeys keys,
+        long unixTimeSeconds,
+        long avid,
+        string bvid,
+        long cid,
+        FinalizedPlaybackSelection selection,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (!selection.IsActionable)
+        {
+            throw SelectionUnavailable(selection);
+        }
+
+        var api = await client.GetVideoPlayUrlAsync(
+            keys, unixTimeSeconds, avid, bvid, cid, selection.ProbeQuality, cancellationToken)
+            .ConfigureAwait(false);
+        if (api == null)
+        {
+            return null;
+        }
+
+        var supplemented = await SupplementFinalizedAudioAsync(
+            [api], selection,
+            quality => client.GetVideoPlayUrlAsync(
+                keys, unixTimeSeconds, avid, bvid, cid, quality, cancellationToken)).ConfigureAwait(false);
+        return FinalizedPlaybackResolver.TrySelect(supplemented, selection, out var selected)
+            ? selected
+            : throw SelectionUnavailable(selection);
+    }
+
     internal static string BuildVideoPlayPageUrl(long avid, string bvid, int p)
     {
         const string baseUrl = "https://www.bilibili.com/video";

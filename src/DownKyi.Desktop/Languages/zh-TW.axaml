@@ -3,6 +3,7 @@
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
     <system:String x:Key="AppName">嗶哩下載姬</system:String>
     <system:String x:Key="Unknown">未知</system:String>
+    <system:String x:Key="InteractiveDownloadNotice">互動影片將儲存為包含所有片段和離線播放網頁的資料夾。部分互動類型及彈幕、字幕、封面和中繼資料暫不支援。</system:String>
     <system:String x:Key="InterfaceLanguage">介面語言</system:String>
     <system:String x:Key="RestartToApplyLanguage">語言設定已儲存，請重新啟動 DownKyi 以套用。</system:String>
     <system:String x:Key="LanguageRestartHint">重新啟動程式後會套用所選語言。</system:String>

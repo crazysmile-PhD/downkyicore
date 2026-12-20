@@ -10,6 +10,35 @@ namespace DownKyi.Tests;
 public sealed class DownloadSetterSelectionTests
 {
     [Fact]
+    public async Task InteractiveDownloadDefaultsToMediaWithoutChangingOrdinaryPreferences()
+    {
+        using var settings = new TestSettingsStore();
+        var original = settings.Store.Current.Video.Content;
+        var interaction = new TestDesktopInteractionContext();
+        var viewModel = new DownloadSetterViewModel(interaction.Notifications, new StubFilePickerService(),
+            settings.Store, new UnusedSubtitleTrackLoader(), NullLogger<DownloadSetterViewModel>.Instance)
+        {
+            Directory = Path.GetTempPath()
+        };
+        await using var lifetime = viewModel.ConfigureAwait(true);
+        viewModel.OnDialogOpened(DownloadSettingsDialog.CreateRequestForPage(new(1, "BV1fixture", 10, true)));
+        Assert.True(viewModel.IsInteractive);
+        Assert.True(viewModel.DownloadAudio);
+        Assert.True(viewModel.DownloadVideo);
+        Assert.False(viewModel.DownloadDanmaku);
+        Assert.False(viewModel.DownloadSubtitle);
+        Assert.False(viewModel.DownloadCover);
+        AppDialogResult? result = null;
+        viewModel.CloseRequested += (_, value) => result = value;
+        viewModel.DownloadCommand.Execute(null);
+        var selection = DownloadSettingsDialog.DecodeResult(Assert.IsType<AppDialogResult>(result));
+        Assert.True(selection.HasValue);
+        Assert.True(selection.Value.RequestedContent.Video);
+        Assert.False(selection.Value.RequestedContent.Danmaku);
+        Assert.Equal(original, settings.Store.Current.Video.Content);
+    }
+
+    [Fact]
     public async Task DownloadCommandReturnsSelectedAndDefaultSubtitleTrackIds()
     {
         using var settings = new TestSettingsStore();

@@ -12,6 +12,7 @@ internal sealed record VideoDownloadSnapshot(VideoInfoView Video, IList<VideoSec
         var copy = new VideoInfoView
         {
             Bvid = video.Bvid,
+            IsInteractive = video.IsInteractive,
             CollectionTitle = video.CollectionTitle,
             CoverUrl = video.CoverUrl,
             UpperMid = video.UpperMid,
@@ -64,6 +65,7 @@ internal sealed record VideoDownloadSnapshot(VideoInfoView Video, IList<VideoSec
                 : null,
             Avid = page.Avid,
             Bvid = page.Bvid,
+            IsInteractive = page.IsInteractive,
             Cid = page.Cid,
             EpisodeId = page.EpisodeId,
             SourceEpisodeId = page.SourceEpisodeId,

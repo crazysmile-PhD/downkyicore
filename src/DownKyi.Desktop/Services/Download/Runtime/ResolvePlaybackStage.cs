@@ -136,7 +136,7 @@ internal sealed class ResolvePlaybackStage : IDownloadPipelineStage
         out string? transferKey,
         out string? filePath)
     {
-        var keyPrefix = string.Create(CultureInfo.InvariantCulture, $"{streamId}_");
+        var keyPrefix = string.Create(CultureInfo.InvariantCulture, $"{context.TransferKeyPrefix}{streamId}_");
         foreach (var key in context.Input.CompletedTransferKeys)
         {
             if (!key.StartsWith(keyPrefix, StringComparison.Ordinal) ||

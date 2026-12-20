@@ -116,6 +116,12 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 var limits = _settingsStore.Current.Network;
                 return limits.MaxOverallDownloadLimit > 0 || limits.MaxDownloadLimit > 0;
             });
+        var mediaStage = new DownloadMediaStage(
+            _projectionStore, _stateWriter, _artifactInvalidator, transferCoordinator,
+            playbackResolver, presenter, _loggerFactory.CreateLogger<DownloadMediaStage>());
+        var muxStage = new MuxStage(presenter, _ffmpegProcessor, _stateWriter);
+        var interactive = new InteractiveDownloadStage(_client, _wbiKeyProvider, _projectionStore,
+            playbackResolver, mediaStage, muxStage, _fileService, _stateWriter, completionProjector);
         IDownloadPipelineStage[] stages =
         [
             new ResolvePlaybackStage(
@@ -123,19 +129,9 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 presenter,
                 playbackResolver,
                 _loggerFactory.CreateLogger<ResolvePlaybackStage>()),
-            new DownloadMediaStage(
-                _projectionStore,
-                _stateWriter,
-                _artifactInvalidator,
-                transferCoordinator,
-                playbackResolver,
-                presenter,
-                _loggerFactory.CreateLogger<DownloadMediaStage>()),
+            mediaStage,
             new DownloadArtifactsStage(artifactWriter, presenter),
-            new MuxStage(
-                presenter,
-                _ffmpegProcessor,
-                _stateWriter),
+            muxStage,
             new ValidateStage(),
             new FinalizeStage(
                 _projectionStore,
@@ -151,7 +147,8 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 _stateWriter,
                 _fileService,
                 shutdownRecovery,
-                _loggerFactory.CreateLogger<DownloadPipeline>());
+                _loggerFactory.CreateLogger<DownloadPipeline>(),
+                interactive);
         return new DownloadOrchestrator(
             pipeline,
             _stateWriter,

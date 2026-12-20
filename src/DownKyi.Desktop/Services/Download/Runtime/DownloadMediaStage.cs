@@ -231,7 +231,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         var fileName = Guid.NewGuid().ToString("N");
-        var key = DownloadTransferKey.Create(media.Id, media.Codecs);
+        var key = context.TransferKeyPrefix + DownloadTransferKey.Create(media.Id, media.Codecs);
         var snapshot = _projectionStore.GetRequiredSnapshot(context.TaskId);
         if (snapshot.Plan.TransferFiles.TryGetValue(key, out var existingFileName))
         {

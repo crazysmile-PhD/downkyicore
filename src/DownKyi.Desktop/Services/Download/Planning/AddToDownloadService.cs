@@ -91,12 +91,12 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         var content = videoSettings.Content;
         string directory;
         DownloadContentSelection requestedContent;
-        if (videoSettings.ShowDownloadSettings ||
+        if (subtitlePage?.IsInteractive == true || videoSettings.ShowDownloadSettings ||
             (content.DownloadSubtitle && content.PreferredSubtitleLanguage == SubtitleLanguagePreference.Unspecified))
         {
             var result = await _dialogService.ShowAsync(
                 DownloadSettingsDialog.CreateRequestForPage(subtitlePage is null ? null :
-                    new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid)),
+                    new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid, subtitlePage.IsInteractive)),
                 cancellationToken).ConfigureAwait(true);
             if (DownloadSettingsDialog.DecodeResult(result) is not { } dialogSelection)
             {
@@ -192,7 +192,7 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                     continue;
                 }
 
-                if (settings.Video.Content.GenerateMovieMetadata
+                if (!download.Video.IsInteractive && settings.Video.Content.GenerateMovieMetadata
                     && download.Item.DownloadBase.NeedDownloadContent.Video)
                 {
                     download.Item.Metadata = await _metadataBuilder

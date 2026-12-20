@@ -19,7 +19,7 @@ internal static class DownloadSettingsDialog
     }
 
     internal sealed record SubtitleTrack(long TrackId, string Language, string DisplayLanguage, int Type, string Url);
-    internal sealed record SubtitlePage(long Avid, string Bvid, long Cid);
+    internal sealed record SubtitlePage(long Avid, string Bvid, long Cid, bool IsInteractive = false);
     internal sealed record SubtitleTrackDiscovery(
         SubtitleTrackDiscoveryStatus Status,
         IReadOnlyList<SubtitleTrack> Tracks);

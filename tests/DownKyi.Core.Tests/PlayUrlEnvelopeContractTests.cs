@@ -177,6 +177,29 @@ public sealed class PlayUrlEnvelopeContractTests
         Assert.Equal(80, Assert.Single(payload?.Dash.Video ?? []).Id);
     }
 
+    [Fact]
+    public async Task InteractivePlaybackUsesRequestedCidRatherThanPageEmbeddedMedia()
+    {
+        var requests = new List<BilibiliHttpRequest>();
+        var client = new StubBilibiliApiClient((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult("""
+                {"code":0,"data":{"dash":{"video":[{"id":80,"codecid":7,"base_url":"https://api.invalid/branch"}],"audio":[]}}}
+                """);
+        });
+
+        var selected = await client.GetInteractiveVideoFinalizedPlaybackAsync(
+            Keys, 1702204169, 1, "BV1fixture", 200,
+            new FinalizedPlaybackSelection(80, 7, null, PlayUrlStreamKind.Dash, true),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("https://api.invalid/branch", Assert.Single(selected!.Dash.Video).BaseAddress);
+        var request = Assert.Single(requests);
+        Assert.Contains("/x/player/wbi/playurl?", request.RequestAddress, StringComparison.Ordinal);
+        Assert.Contains("cid=200", request.RequestAddress, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(112, 7)]
     [InlineData(80, 12)]

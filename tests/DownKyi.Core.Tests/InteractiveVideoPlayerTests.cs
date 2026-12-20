@@ -1,0 +1,145 @@
+using DownKyi.Core.BiliApi.Video;
+
+namespace DownKyi.Core.Tests;
+
+public sealed class InteractiveVideoPlayerTests
+{
+    [Fact]
+    public void EmbedsEscapedChoicesAndLocalMediaReferences()
+    {
+        var graph = CreateGraph("</script><script>alert(1)</script>");
+        var html = InteractiveVideoPlayer.CreateHtml(graph, new Dictionary<long, string>
+        {
+            [10] = "视频/开 场.mp4",
+            [20] = "视频/结束.mp4"
+        });
+        Assert.Contains("%E5%BC%80%20%E5%9C%BA.mp4", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("</script><script>alert(1)</script>", html, StringComparison.Ordinal);
+        Assert.Contains("textContent=choice.text", html, StringComparison.Ordinal);
+        Assert.Contains("openNode(choice.target,true)", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("../outside.mp4")]
+    [InlineData("https://example.com/video.mp4")]
+    [InlineData("C:/video.mp4")]
+    public void RejectsPathsOutsideThePlayerFolder(string path)
+    {
+        Assert.Throws<ArgumentException>(() => InteractiveVideoPlayer.CreateHtml(CreateGraph("go"),
+            new Dictionary<long, string> { [10] = path, [20] = "ending.mp4" }));
+    }
+
+    [Fact]
+    public void RejectsConditionalChoicesInsteadOfPresentingWrongStory()
+    {
+        var graph = CreateGraph("go", "x > 0");
+        Assert.Throws<NotSupportedException>(() => InteractiveVideoPlayer.CreateHtml(graph,
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" }));
+    }
+
+    [Fact]
+    public void PositionedChoicesKeepTheirLocationAndDestination()
+    {
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(2, -1, 1,
+                    [new InteractiveVideoChoice(2, 20, "go", "", "", false, false, 480, 270)], 1920, 1080)], false),
+            [2] = new(2, 20, "end", true, [], false)
+        });
+        var html = InteractiveVideoPlayer.CreateHtml(graph, new Dictionary<long, string>
+        { [10] = "start.mp4", [20] = "ending.mp4" });
+        Assert.Contains("\"x\":25,\"y\":25", html, StringComparison.Ordinal);
+        Assert.Contains("overlay.append(button)", html, StringComparison.Ordinal);
+        Assert.Contains("choices.append(choiceButton(choice))", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PositionedChoicesWithoutDimensionsAreRejected()
+    {
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(2, -1, 1,
+                    [new InteractiveVideoChoice(2, 20, "go", "", "", false, false, 10, 10)])], false),
+            [2] = new(2, 20, "end", true, [], false)
+        });
+        Assert.Throws<NotSupportedException>(() => InteractiveVideoPlayer.CreateHtml(graph,
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" }));
+    }
+
+    [Fact]
+    public void CompilesVariablesConditionsActionsAndTimedDefault()
+    {
+        var variables = new[] { new InteractiveVideoVariable("$score", 0, 1, true, "score", 0) };
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(1, 3000, 1,
+                    [new InteractiveVideoChoice(2, 20, "go", "$score < 2 && ($score + 1) == 1", "$score=$score+1", false, true)])], true, variables),
+            [2] = new(2, 20, "end", true, [], true, variables)
+        });
+        var html = InteractiveVideoPlayer.CreateHtml(graph, new Dictionary<long, string>
+        { [10] = "start.mp4", [20] = "ending.mp4" });
+        Assert.Contains("\"isDefault\":true", html, StringComparison.Ordinal);
+        Assert.Contains("\"duration\":3000", html, StringComparison.Ordinal);
+        Assert.Contains("\"$score\",\"=\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("eval(", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("$score > 0; alert(1)")]
+    [InlineData("$unknown > 0")]
+    [InlineData("$score.constructor")]
+    public void RejectsUnknownOrUnsafeExpressions(string condition)
+    {
+        var variables = new[] { new InteractiveVideoVariable("$score", 0, 1, false, "", 0) };
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(1, -1, 1,
+                    [new InteractiveVideoChoice(2, 20, "go", condition, "", false, false)])], true, variables),
+            [2] = new(2, 20, "end", true, [], true, variables)
+        });
+        Assert.Throws<NotSupportedException>(() => InteractiveVideoPlayer.CreateHtml(graph,
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" }));
+    }
+
+    [Fact]
+    public void RejectsTimedQuestionWithoutDefault()
+    {
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(1, 1000, 1,
+                    [new InteractiveVideoChoice(2, 20, "go", "", "", false, false)])], false),
+            [2] = new(2, 20, "end", true, [], false)
+        });
+        Assert.Throws<NotSupportedException>(() => InteractiveVideoPlayer.CreateHtml(graph,
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" }));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, true)]
+    public void PreservesStoryRestrictions(bool noBacktracking, bool noTutorial, bool allowBacktracking, bool allowProgress)
+    {
+        var original = CreateGraph("go");
+        var nodes = original.Nodes.ToDictionary(pair => pair.Key, pair => pair.Value);
+        nodes[2] = nodes[2] with { NoBacktracking = noBacktracking, NoTutorial = noTutorial };
+        var html = InteractiveVideoPlayer.CreateHtml(original with { Nodes = nodes },
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" });
+        Assert.Contains($"\"allowBacktracking\":{(allowBacktracking ? "true" : "false")}", html, StringComparison.Ordinal);
+        Assert.Contains($"\"allowProgress\":{(allowProgress ? "true" : "false")}", html, StringComparison.Ordinal);
+    }
+
+    private static InteractiveVideoGraph CreateGraph(string text, string condition = "") => new(
+        1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(1, -1, 1,
+                    [new InteractiveVideoChoice(2, 20, text, condition, "", false, false)])], false),
+            [2] = new(2, 20, "end", true, [], false)
+        });
+}

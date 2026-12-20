@@ -8,6 +8,26 @@ namespace DownKyi.Tests;
 public sealed class VideoInfoServiceTests
 {
     [Fact]
+    public void InteractiveVideoUsesOnlyItsInitialCidAsTheDownloadTask()
+    {
+        using var settings = new TestSettingsStore();
+        var client = new TestBilibiliApiClient();
+        var service = new VideoInfoService(new VideoView
+        {
+            Aid = 42,
+            Bvid = "BV1interactive",
+            Cid = 84,
+            Title = "Interactive fixture",
+            Rights = new VideoRights { IsSteinGate = 1 },
+            Pages = [new CoreVideoPage { Cid = 84, Page = 1 }, new CoreVideoPage { Cid = 85, Page = 2 }]
+        }, settings.Store, new VideoTagProvider(client), new TestWbiKeyProvider(), client);
+
+        Assert.True(service.GetVideoView(TestContext.Current.CancellationToken)!.IsInteractive);
+        Assert.Equal(84, Assert.Single(service.GetVideoPages(TestContext.Current.CancellationToken)!).Cid);
+        Assert.Null(service.GetVideoSections(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void VideoPagesUseDurationFromDetailMetadata()
     {
         using var settings = new TestSettingsStore();

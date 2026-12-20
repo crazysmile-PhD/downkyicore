@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,7 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
     private readonly DownloadTaskFileService _fileService;
     private readonly DownloadTaskShutdownRecovery _shutdownRecovery;
     private readonly ILogger _logger;
+    private readonly InteractiveDownloadStage? _interactive;
 
     public DownloadPipeline(
         DownloadExecutionContextFactory contextFactory,
@@ -24,7 +26,8 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
         DownloadTaskStateWriter stateWriter,
         DownloadTaskFileService fileService,
         DownloadTaskShutdownRecovery shutdownRecovery,
-        ILogger logger)
+        ILogger logger,
+        InteractiveDownloadStage? interactive = null)
     {
         _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         _stages = stages ?? throw new ArgumentNullException(nameof(stages));
@@ -33,6 +36,7 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
         _shutdownRecovery = shutdownRecovery
             ?? throw new ArgumentNullException(nameof(shutdownRecovery));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _interactive = interactive;
     }
 
     public async Task ExecuteAsync(
@@ -55,10 +59,13 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
 
             using var attempt = _logger.BeginOperationScope(DownloadDiagnosticLogger.ShortId(context.Input.StagingToken),
                 DownloadDiagnosticLogger.ShortId(taskId.Value));
-            var (stageResult, failedStage) = await ExecuteStagesAsync(
-                _stages,
-                context,
-                cancellationToken).ConfigureAwait(true);
+            var (stageResult, failedStage) = context.Input.StreamType == PlayStreamType.InteractiveVideo
+                ? new DownloadStageRunResult(
+                    _interactive == null
+                        ? DownloadStageResult.Failure("download.interactive.unavailable", "互动影片下载暂不可用。", OperationErrorKind.Validation)
+                        : await _interactive.ExecuteAsync(context, cancellationToken).ConfigureAwait(true),
+                    nameof(InteractiveDownloadStage))
+                : await ExecuteStagesAsync(_stages, context, cancellationToken).ConfigureAwait(true);
             if (stageResult.IsSuccess)
             {
                 return;

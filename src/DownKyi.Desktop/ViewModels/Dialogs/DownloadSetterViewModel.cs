@@ -40,6 +40,13 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
     private bool _isDialogOpen;
     private bool _isSubtitleLoading;
     private DownloadSettingsDialog.SubtitleTrackDiscoveryStatus _subtitleDiscoveryStatus;
+    private bool _isInteractive;
+
+    public bool IsInteractive
+    {
+        get => _isInteractive;
+        private set => SetProperty(ref _isInteractive, value);
+    }
 
     public bool IsSubtitleLoading
     {
@@ -274,6 +281,17 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
         _isDialogOpen = true;
         _stopSubtitleLoad = null;
         _subtitlePage = DownloadSettingsDialog.ReadSubtitlePage(request);
+        IsInteractive = _subtitlePage?.IsInteractive == true;
+        if (IsInteractive)
+        {
+            DownloadVideo = true;
+            DownloadAudio = true;
+            DownloadDanmaku = false;
+            DownloadSubtitle = false;
+            DownloadCover = false;
+            _subtitlePage = null;
+            UpdateDownloadAll();
+        }
         ApplySubtitleDiscovery(DownloadSettingsDialog.ReadSubtitleDiscovery(request));
         StartSubtitleTrackLoad();
     }
@@ -547,7 +565,7 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
                 {
                     SaveVideoRootPath = Directory,
                     HistoryVideoRootPaths = DirectoryList.ToImmutableArray(),
-                    Content = content with
+                    Content = IsInteractive ? content : content with
                     {
                         DownloadAudio = DownloadAudio,
                         DownloadVideo = DownloadVideo,

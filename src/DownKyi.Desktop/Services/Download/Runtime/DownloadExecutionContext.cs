@@ -29,6 +29,12 @@ internal sealed class DownloadExecutionContext
 
     public PlayUrl? PlayUrl { get; set; }
 
+    public bool IsInteractiveSegment { get; init; }
+
+    public string TransferKeyPrefix => IsInteractiveSegment
+        ? $"interactive-{Input.Metadata.Media.Cid.ToString(System.Globalization.CultureInfo.InvariantCulture)}-"
+        : string.Empty;
+
     public string? DownloadDirectory { get; set; }
 
     public string? StagingDirectory { get; set; }

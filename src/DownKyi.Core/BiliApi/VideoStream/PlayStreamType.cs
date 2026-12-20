@@ -6,4 +6,5 @@ public enum PlayStreamType
     Video = 1,
     Bangumi,
     Cheese,
+    InteractiveVideo,
 }

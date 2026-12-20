@@ -19,6 +19,96 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task InteractivePackagePublicationRecoversOnlyUnchangedDirectory(bool changePublishedFile)
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var databasePath = Path.Combine(_directory, "download.db");
+        var outputBase = Path.Combine(_directory, "output");
+        var taskId = new DownloadTaskId("interactive-package-publication");
+        var downloadBase = new DownloadBase { Id = taskId.Value, FilePath = outputBase };
+        var item = new DownloadingItem
+        {
+            DownloadBase = downloadBase,
+            Downloading = new Downloading
+            {
+                Id = taskId.Value,
+                DownloadBase = downloadBase,
+                DownloadStatus = DownloadStatus.WaitForDownload
+            }
+        };
+        using var store = CreateStore(databasePath);
+        await store.InitializeAsync(token);
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, new SystemClock());
+        using var projections = new DownloadTaskProjectionStore(tasks, history, new SystemClock());
+        using var settings = new DownKyi.Infrastructure.Settings.SettingsStore(Path.Combine(_directory, "settings.json"));
+        var writer = new DownloadTaskStateWriter(tasks);
+        var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
+        try
+        {
+            await projections.AddDownloadingAsync(item, token);
+            await writer.StartAsync(taskId, token);
+            var context = new DownloadExecutionContextFactory(projections, settings, staging).Create(taskId);
+            var package = Path.Combine(context.StagingDirectory!, "story");
+            Directory.CreateDirectory(Path.Combine(package, "videos"));
+            await File.WriteAllTextAsync(Path.Combine(package, "index.html"), "player", token);
+            await File.WriteAllBytesAsync(Path.Combine(package, "videos", "10.mp4"), [1, 2, 3], token);
+            context.MarkArtifactsValidated();
+            var service = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance, staging, writer, history);
+            using (var connection = CreateConnection(databasePath))
+            {
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TRIGGER fail_package_ack BEFORE UPDATE OF publishing_key ON download_base
+                    WHEN OLD.publishing_key IS NOT NULL AND NEW.publishing_key IS NULL
+                    BEGIN SELECT RAISE(ABORT, 'injected acknowledgement failure'); END;
+                    """;
+                await command.ExecuteNonQueryAsync(token);
+            }
+
+            await Assert.ThrowsAnyAsync<Exception>(() => service.PublishInteractivePackageAsync(context, package, token));
+            var destination = Path.Combine(_directory, "story");
+            Assert.False(Directory.Exists(package));
+            Assert.True(File.Exists(Path.Combine(destination, "index.html")));
+            Assert.True(File.Exists(Path.Combine(destination, "videos", "10.mp4")));
+            var pending = projections.GetRequiredSnapshot(taskId);
+            Assert.NotNull(pending.Output.PublishingArtifact);
+
+            using (var connection = CreateConnection(databasePath))
+            {
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = "DROP TRIGGER fail_package_ack;";
+                await command.ExecuteNonQueryAsync(token);
+            }
+            if (changePublishedFile)
+            {
+                await File.WriteAllBytesAsync(Path.Combine(destination, "videos", "10.mp4"), [9, 9, 9], token);
+            }
+            var (reconciled, canRun) = await service.ReconcilePublishingAsync(pending, token);
+            Assert.Equal(!changePublishedFile, canRun);
+            if (changePublishedFile)
+            {
+                Assert.NotNull(reconciled.Output.PublishingArtifact);
+                Assert.Empty(reconciled.Output.PublishedArtifacts);
+            }
+            else
+            {
+                Assert.Null(reconciled.Output.PublishingArtifact);
+                Assert.Equal(destination, reconciled.Output.PublishedArtifacts[DownloadTaskFileService.InteractivePackageKey]);
+            }
+        }
+        finally
+        {
+            staging.CleanupCurrentSession();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task PendingPublishReopensAndReconcilesOnlyMatchingDestination(
         bool replaceDestination)
     {

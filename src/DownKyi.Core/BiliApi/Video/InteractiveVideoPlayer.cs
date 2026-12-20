@@ -1,0 +1,180 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace DownKyi.Core.BiliApi.Video;
+
+public static class InteractiveVideoPlayer
+{
+    public static string CreateHtml(InteractiveVideoGraph graph, IReadOnlyDictionary<long, string> mediaPaths, bool is360 = false)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(mediaPaths);
+        if (!graph.Nodes.TryGetValue(graph.StartEdgeId, out var root))
+            throw new ArgumentException("The graph does not contain its initial node.", nameof(graph));
+
+        var variables = root.Variables ?? [];
+        var names = ValidateInitialVariables(root, variables);
+
+        var nodes = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var node in graph.Nodes.Values)
+        {
+            ValidateVariables(node, variables);
+            if (!mediaPaths.TryGetValue(node.Cid, out var path))
+                throw new ArgumentException("A graph node is missing its media file.", nameof(mediaPaths));
+            if (node.Questions.Count > 1) throw Unsupported();
+            var question = node.Questions.SingleOrDefault();
+            if (question != null) ValidateQuestion(question);
+            var choices = question?.Choices.Select(choice =>
+            {
+                if (!graph.Nodes.TryGetValue(choice.EdgeId, out var target) || target.Cid != choice.Cid)
+                    throw new ArgumentException("A graph choice is missing its target node.", nameof(graph));
+                return new
+                {
+                    text = choice.Text,
+                    target = choice.EdgeId.ToString(CultureInfo.InvariantCulture),
+                    x = question.Type == 2 ? choice.X / question.Width * 100 : null,
+                    y = question.Type == 2 ? choice.Y / question.Height * 100 : null,
+                    condition = InteractiveExpression.ParseCondition(choice.Condition, names),
+                    actions = InteractiveExpression.ParseActions(choice.NativeAction, names),
+                    isDefault = choice.IsDefault
+                };
+            }).ToArray() ?? [];
+            if (node.IsLeaf == (choices.Length > 0))
+                throw new ArgumentException("The graph has an invalid terminal node.", nameof(graph));
+            nodes.Add(node.EdgeId.ToString(CultureInfo.InvariantCulture), new
+            {
+                title = node.Title,
+                media = EncodeRelativePath(path),
+                type = question?.Type ?? -1,
+                duration = question?.Duration ?? -1,
+                pause = question?.PauseVideo == 1,
+                startTimeR = question?.StartTimeR ?? 0,
+                choices
+            });
+        }
+
+        var model = JsonSerializer.Serialize(new
+        {
+            start = graph.StartEdgeId.ToString(CultureInfo.InvariantCulture),
+            version = graph.GraphVersion.ToString(CultureInfo.InvariantCulture),
+            panorama = is360,
+            allowBacktracking = !graph.Nodes.Values.Any(node => node.NoBacktracking || node.NoTutorial),
+            allowProgress = !graph.Nodes.Values.Any(node => node.NoTutorial),
+            variables = variables.Select(variable => new
+            {
+                id = variable.Id,
+                value = variable.Value,
+                random = variable.Type == 2,
+                shown = variable.IsShown,
+                name = variable.Name
+            }),
+            nodes
+        });
+        return HtmlPrefix + model + HtmlSuffix + InteractivePanoramaPlayer.Script + "</script></body></html>";
+    }
+
+    private static HashSet<string> ValidateInitialVariables(InteractiveVideoNode root, IReadOnlyList<InteractiveVideoVariable> variables)
+    {
+        if (root.HasHiddenVariables && root.Variables == null) throw Unsupported();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var variable in variables)
+            if (!IsVariableName(variable.Id) || !names.Add(variable.Id) || variable.Type is not (1 or 2) ||
+                variable.SkipOverwrite != 0 || !double.IsFinite(variable.Value)) throw Unsupported();
+        return names;
+    }
+
+    private static void ValidateVariables(InteractiveVideoNode node, IReadOnlyList<InteractiveVideoVariable> root)
+    {
+        if (node.HasHiddenVariables && node.Variables == null) throw Unsupported();
+        var variables = node.Variables ?? [];
+        if (variables.Count != root.Count) throw Unsupported();
+        foreach (var variable in variables)
+        {
+            var initial = root.FirstOrDefault(item => item.Id == variable.Id);
+            if (initial == null || variable.Type != initial.Type || variable.SkipOverwrite != 0) throw Unsupported();
+        }
+    }
+
+    private static void ValidateQuestion(InteractiveVideoQuestion question)
+    {
+        if (question.Type is not (0 or 1 or 2) || question.Duration is 0 or < -1 ||
+            question.PauseVideo is not (0 or 1) || question.Choices.Any(choice => choice.IsHidden) ||
+            !HasUsablePositions(question)) throw Unsupported();
+        if (question.Type == 0 && (question.Duration != -1 || question.PauseVideo != 0 || question.Choices.Count != 1 ||
+                                   !string.IsNullOrWhiteSpace(question.Choices[0].Condition))) throw Unsupported();
+        if (question.Type != 0 && question.PauseVideo == 0 &&
+            (question.Duration < 1 || question.StartTimeR != question.Duration)) throw Unsupported();
+        if (question.Duration > 0 && question.Choices.Count(choice => choice.IsDefault) != 1) throw Unsupported();
+    }
+
+    private static bool IsVariableName(string name) => name.Length > 1 && name[0] == '$' &&
+        name.Skip(1).All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
+
+    private static bool HasUsablePositions(InteractiveVideoQuestion question) =>
+        question.Type != 2 || (question.Width > 0 && question.Height > 0 &&
+            question.Choices.All(choice => choice.X is not null && choice.Y is not null &&
+                double.IsFinite(choice.X.Value) && double.IsFinite(choice.Y.Value) &&
+                choice.X >= 0 && choice.Y >= 0 && choice.X <= question.Width && choice.Y <= question.Height));
+
+    private static string EncodeRelativePath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (Path.IsPathRooted(path) || path.Contains('\\', StringComparison.Ordinal))
+            throw new ArgumentException("Media paths must be relative forward-slash paths.", nameof(path));
+        var parts = path.Split('/');
+        if (parts.Any(part => string.IsNullOrWhiteSpace(part) || part is "." or ".." || part.Contains(':', StringComparison.Ordinal)))
+            throw new ArgumentException("Media paths must stay within the player directory.", nameof(path));
+        return string.Join('/', parts.Select(Uri.EscapeDataString));
+    }
+
+    private static NotSupportedException Unsupported() =>
+        new("This interactive graph contains features the offline player cannot reproduce.");
+
+    private const string HtmlPrefix = """
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>互动影片</title><style>body{font-family:system-ui,sans-serif;background:#17171d;color:#fff;max-width:960px;margin:2rem auto;padding:0 1rem}#stage{position:relative}video{display:block;width:100%;background:#000}video.panorama-controls{height:44px}#panorama{display:block;width:100%;aspect-ratio:16/9;background:#000;touch-action:none;cursor:grab}#panorama[hidden]{display:none}#panorama:active{cursor:grabbing}button{font:inherit;padding:.7rem 1rem;margin:.4rem .4rem .4rem 0;cursor:pointer}#overlay{position:absolute;inset:0;pointer-events:none}#overlay button{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto;max-width:40%}#status{color:#ffcf8b}</style></head><body>
+<h1 id="title">互动影片</h1><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls playsinline></video><div id="overlay"></div></div><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div><button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
+const story =
+""";
+
+    private const string HtmlSuffix = """
+;
+const video=document.getElementById('video'),title=document.getElementById('title'),status=document.getElementById('status'),choices=document.getElementById('choices'),overlay=document.getElementById('overlay'),variableText=document.getElementById('variables'),historySection=document.getElementById('historySection'),historyView=document.getElementById('history'),resumeButton=document.getElementById('resume');
+const storageKey='downkyi-interactive:v1:'+location.href.split('#')[0]+':'+story.version;
+let current,values=Object.create(null),active=false,timer=null,deadline=0,timeline=[],savedProgress=readProgress(),pendingLoad=null,mediaReady=false,loadSequence=0,lastProgressSave=0;
+const panorama=story.panorama?createPanorama(video,status,()=>{if(pendingLoad){const pending=pendingLoad;loadCurrent(pending.autoplay,pending.restore);}}):null;
+function evaluate(e){
+ if(typeof e==='number')return e;
+ const op=e[0];if(op==='v')return values[e[1]];
+ const a=evaluate(e[1]);if(op==='u!')return !a;if(op==='u-')return -a;if(op==='u+')return +a;
+ if(op==='&&')return a&&evaluate(e[2]);if(op==='||')return a||evaluate(e[2]);const b=evaluate(e[2]);
+ switch(op){case '+':return a+b;case '-':return a-b;case '*':return a*b;case '/':return a/b;case '%':return a%b;case '<':return a<b;case '>':return a>b;case '<=':return a<=b;case '>=':return a>=b;case '==':case '===':return a===b;case '!=':case '!==':return a!==b;default:throw Error('unknown operation');}
+}
+function resetValues(){values=Object.create(null);for(const v of story.variables)values[v.id]=v.value;}
+function refreshRandom(){for(const v of story.variables)if(v.random)values[v.id]=Math.floor(Math.random()*100)+1;}
+function showVariables(){variableText.textContent=story.variables.filter(v=>v.shown).map(v=>(v.name||v.id)+': '+values[v.id]).join('　');}
+function validEntry(entry){if(!entry||typeof entry.id!=='string'||!Object.hasOwn(story.nodes,entry.id)||!entry.values||typeof entry.values!=='object'||!story.variables.every(v=>Object.hasOwn(entry.values,v.id)&&typeof entry.values[v.id]==='number'&&Number.isFinite(entry.values[v.id])))return false;const node=story.nodes[entry.id],phase=entry.phase??'video';if(!['video','choices','ended'].includes(phase)||entry.position!==undefined&&(typeof entry.position!=='number'||!Number.isFinite(entry.position)||entry.position<0))return false;if(phase==='choices'&&(!node.pause||node.type<=0||!node.choices.length)||phase==='ended'&&node.choices.length)return false;if(entry.remaining!==undefined&&entry.remaining!==null&&(typeof entry.remaining!=='number'||!Number.isFinite(entry.remaining)||entry.remaining<0||node.duration<=0||entry.remaining>node.duration))return false;return true;}
+function copyValues(source){const result=Object.create(null);for(const v of story.variables)result[v.id]=source[v.id];return result;}
+function readProgress(){if(!story.allowProgress)return null;try{const data=JSON.parse(localStorage.getItem(storageKey));if(!data||!Array.isArray(data.timeline)||data.timeline.length<1||data.timeline.length>300||!data.timeline.every(validEntry))return null;return data;}catch{return null;}}
+function saveProgress(){if(!story.allowProgress||savedProgress)return;try{localStorage.setItem(storageKey,JSON.stringify({timeline}));}catch{status.textContent='无法保存播放进度。';}}
+function savePlayhead(force=false){if(!story.allowProgress||savedProgress||!mediaReady||!timeline.length)return;const entry=timeline[timeline.length-1];if(Number.isFinite(video.currentTime))entry.position=Math.max(0,video.currentTime);entry.phase=active&&current.pause?'choices':video.ended&&!current.choices.length?'ended':'video';entry.remaining=entry.phase==='choices'&&current.duration>0?Math.max(0,deadline-performance.now()):null;const now=performance.now();if(force||now-lastProgressSave>=1000){lastProgressSave=now;saveProgress();}}
+function renderHistory(){historyView.replaceChildren();historySection.hidden=!story.allowBacktracking||timeline.length<2;if(historySection.hidden)return;timeline.forEach((entry,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+(story.nodes[entry.id].title||'剧情片段');button.addEventListener('click',()=>backtrack(index));historyView.append(button);});}
+function backtrack(index){if(!story.allowBacktracking||!timeline[index])return;const entry=timeline[index];timeline.splice(index);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true);}
+function clearChoices(){active=false;clearInterval(timer);timer=null;choices.replaceChildren();overlay.replaceChildren();}
+function loadCurrent(autoplay,restore=null){const sequence=++loadSequence;mediaReady=false;video.pause();if(panorama&&!panorama.ready()){pendingLoad={autoplay,restore};video.removeAttribute('src');video.load();status.textContent='请选择本作品的 videos 文件夹。';return;}pendingLoad=null;video.addEventListener('loadedmetadata',()=>{if(sequence!==loadSequence)return;if(!restore){mediaReady=true;return;}const position=Math.max(0,restore.position??0),limit=Number.isFinite(video.duration)?Math.max(0,video.duration-.05):position,target=Math.min(position,limit);let finished=false;const finish=()=>{if(finished||sequence!==loadSequence)return;finished=true;mediaReady=true;status.textContent='';if(restore.phase==='choices'){showChoices(restore.remaining);return;}if(restore.phase==='ended'){status.textContent='剧情结束。';return;}if(autoplay)video.play().catch(()=>{status.textContent='请点击播放继续。';});};if(target>0){status.textContent='正在恢复播放进度…';video.addEventListener('seeked',finish,{once:true});video.currentTime=target;if(!video.seeking)finish();}else finish();},{once:true});video.src=panorama?panorama.source(current.media):current.media;video.load();if(autoplay&&!restore)video.play().catch(()=>{status.textContent='请点击播放继续。';});}
+function openNode(id,autoplay,reuseRandom=false,restore=null){clearChoices();current=story.nodes[id];if(!reuseRandom)refreshRandom();if(!story.allowBacktracking)timeline=[];timeline.push({id,values:copyValues(values),position:restore?.position??0,phase:restore?.phase??'video',remaining:restore?.remaining??null});if(timeline.length>300)timeline.shift();renderHistory();showVariables();status.textContent='';title.textContent=current.title||'互动影片';loadCurrent(autoplay,restore);saveProgress();}
+function eligible(){return current.choices.filter(c=>c.condition===null||!!evaluate(c.condition));}
+function select(choice){if(!active)return;clearChoices();for(const [id,op,expr] of choice.actions){const n=evaluate(expr),old=values[id];values[id]=op==='='?n:op==='+='?old+n:op==='-='?old-n:op==='*='?old*n:op==='/='?old/n:old%n;if(!Number.isFinite(values[id])){status.textContent='剧情数值无效，无法继续。';return;}}openNode(choice.target,true);}
+function choiceButton(choice){const button=document.createElement('button');button.type='button';button.textContent=choice.text||'继续';button.addEventListener('click',()=>select(choice));return button;}
+function expire(){const selected=eligible().find(c=>c.isDefault);if(selected)select(selected);else{clearChoices();status.textContent='没有符合条件的默认选项，无法继续。';}}
+function showChoices(remaining=null){if(active)return;active=true;const visible=eligible();if(!visible.length){clearChoices();status.textContent='没有符合条件的剧情选项。';return;}if(current.type===0){select(visible[0]);return;}status.textContent='请选择接下来的剧情：';for(const choice of visible){choices.append(choiceButton(choice));if(choice.x!==null&&choice.y!==null){const button=choiceButton(choice);button.style.left=Math.max(5,Math.min(95,choice.x))+'%';button.style.top=Math.max(5,Math.min(95,choice.y))+'%';overlay.append(button);}}if(current.duration>0&&current.pause){deadline=performance.now()+(remaining??current.duration);timer=setInterval(()=>{const left=Math.max(0,deadline-performance.now());status.textContent='请选择接下来的剧情：'+Math.ceil(left/1000)+' 秒';if(left<=0)expire();else savePlayhead();},100);}savePlayhead(true);}
+video.addEventListener('timeupdate',()=>{if(!current.pause&&current.type>0&&current.duration>0&&Number.isFinite(video.duration)){const remaining=(video.duration-video.currentTime)*1000;if(remaining<=current.startTimeR)showChoices();else if(active){clearChoices();status.textContent='';}if(active)status.textContent='请选择接下来的剧情：'+Math.ceil(Math.max(0,remaining)/1000)+' 秒';}savePlayhead();});
+video.addEventListener('ended',()=>{if(!current.choices.length){clearChoices();status.textContent='剧情结束。';savePlayhead(true);return;}if(current.type>0&&current.duration>0&&!current.pause){if(!active)showChoices();if(active)expire();return;}showChoices();});
+video.addEventListener('error',()=>{status.textContent='无法播放此片段，请检查文件是否下载完成以及浏览器是否支持其编码。';});
+resumeButton.addEventListener('click',()=>{if(!savedProgress)return;const progress=savedProgress;const entry=progress.timeline[progress.timeline.length-1];timeline=progress.timeline.slice(0,-1);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true,true,entry);});
+document.getElementById('restart').addEventListener('click',()=>{savedProgress=null;resumeButton.hidden=true;timeline=[];resetValues();openNode(story.start,true);});
+video.addEventListener('play',()=>{if(savedProgress){savedProgress=null;resumeButton.hidden=true;saveProgress();}});
+video.addEventListener('pause',()=>savePlayhead(true));video.addEventListener('seeked',()=>savePlayhead(true));window.addEventListener('pagehide',()=>savePlayhead(true));
+resumeButton.hidden=!savedProgress;resetValues();openNode(story.start,false);
+""";
+}
