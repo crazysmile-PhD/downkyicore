@@ -134,6 +134,11 @@ internal sealed class DownloadActivityPresenter
 
     public static string FormatMuxFailure(FfmpegOperationResult result, string fallback)
     {
+        if (result.CompatibilityKind is { } compatibilityKind)
+        {
+            return FfmpegCompatibilityMessage.Format(compatibilityKind);
+        }
+
         if (result.ProbeError is { } probe)
         {
             var description = probe.Code switch

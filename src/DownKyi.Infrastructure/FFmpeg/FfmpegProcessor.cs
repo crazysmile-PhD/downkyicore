@@ -360,7 +360,8 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
             LogResult(result, command.Operation, action);
             if (!result.Succeeded)
             {
-                return (FfmpegOperationResult.Failure(result.FailureDetail, result.FailureKind, stage),
+                return (FfmpegOperationResult.Failure(result.FailureDetail, result.FailureKind, stage) with
+                { CompatibilityKind = result.CompatibilityError?.Kind },
                     result.CompatibilityError);
             }
 

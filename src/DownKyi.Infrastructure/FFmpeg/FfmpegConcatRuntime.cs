@@ -102,7 +102,8 @@ internal sealed class FfmpegConcatRuntime
                             strategy = FfmpegConcatStrategy.CpuEncoder;
                             continue;
                         }
-                        return FfmpegOperationResult.Failure(processResult.FailureDetail, processResult.FailureKind);
+                        return FfmpegOperationResult.Failure(processResult.FailureDetail, processResult.FailureKind) with
+                        { CompatibilityKind = processResult.CompatibilityError?.Kind };
                     }
 
                     _logger.LogInformationMessage($"FFmpeg operation completed. operation={command.Operation}; exit={processResult.ExitCode}");

@@ -1,3 +1,4 @@
+using DownKyi.Application.Media;
 using DownKyi.Infrastructure.FFmpeg;
 using DownKyi.Infrastructure.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,6 +32,40 @@ public sealed class FfmpegRuntimeCompatibilityTests
     [InlineData("File has an undefined symbol: title in the metadata")]
     public void DoesNotMisclassifyOrdinaryErrors(string diagnostic) =>
         Assert.Null(FfmpegRuntimeCompatibilityException.FromDiagnostic(diagnostic));
+
+    [Theory]
+    [InlineData("cover")]
+    [InlineData("media")]
+    [InlineData("concat")]
+    [InlineData("probe")]
+    public async Task DownloadProcessingPreservesLoaderCompatibilityKind(string operation)
+    {
+        const string diagnostic = "ffmpeg: symbol lookup error: /private/ffmpeg: undefined symbol: vaMapBuffer2";
+        var directory = Directory.CreateTempSubdirectory("downkyi-compat-download-");
+        try
+        {
+            using var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+            var processor = new FfmpegProcessor(settings, NullLoggerFactory.Instance, new FailedRunner(diagnostic));
+            var output = Path.Combine(directory.FullName, "output.mp4");
+            var token = TestContext.Current.CancellationToken;
+            var result = operation is "cover" or "media"
+                ? await processor.MergeMediaAsync("audio.m4a", "video.mp4", output, false,
+                    cover: operation == "cover" ? "cover.jpg" : null, cancellationToken: token).ConfigureAwait(true)
+                : await processor.ConcatDurlVideosAsync(settings.Current.Video,
+                    [new FfmpegConcatSegment(1, "video.mp4", operation == "probe" ? TimeSpan.FromSeconds(1) : null)],
+                    output, false, cancellationToken: token).ConfigureAwait(true);
+
+            Assert.False(result.Succeeded);
+            Assert.Equal(FfmpegRuntimeCompatibilityKind.Libva, result.CompatibilityKind);
+            Assert.Equal(operation == "cover" ? FfmpegOperationFailureStage.Cover : FfmpegOperationFailureStage.Media,
+                result.FailureStage);
+            Assert.False(File.Exists(output));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public async Task PreviewAndMaskExtractionPropagateOnlySanitizedLoaderErrors()

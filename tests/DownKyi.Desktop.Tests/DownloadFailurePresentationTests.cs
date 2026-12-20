@@ -1,3 +1,4 @@
+using DownKyi.Application.Media;
 using DownKyi.Domain.Results;
 using DownKyi.Services.Download;
 
@@ -5,6 +6,26 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class DownloadFailurePresentationTests
 {
+    [AvaloniaFact]
+    public Task FfmpegCompatibilityReusesLocalizedToolboxGuidance()
+    {
+        return AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            DesktopTestResources.EnsureDownloadProjectionResources();
+            var result = FfmpegOperationResult.Failure("symbol lookup error", FfmpegOperationFailureKind.ProcessFailure,
+                FfmpegOperationFailureStage.Cover) with
+            { CompatibilityKind = FfmpegRuntimeCompatibilityKind.Libva };
+            var detail = DownloadActivityPresenter.FormatMuxFailure(result, "fallback");
+            var error = OperationError.Unexpected("download.ffmpeg.compatibility", "FFmpeg failed") with { UserDetail = detail };
+            var details = DownloadActivityPresenter.FormatFailureDetails(DownloadActivityPresenter.CreateFailure(error));
+
+            Assert.Contains("FFmpeg 无法加载兼容的 libva 视频库", details, StringComparison.Ordinal);
+            Assert.Contains("升级发行版", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("暂时无法判断具体原因", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("封面转换", details, StringComparison.Ordinal);
+        });
+    }
+
     private static readonly string[] UnknownFailureCodes =
     [
         "download.artifact.subtitle.future.io",

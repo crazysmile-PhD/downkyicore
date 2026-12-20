@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DownKyi.Application.Desktop;
+using DownKyi.Application.Media;
 using DownKyi.Commands;
 using DownKyi.CustomControl;
 using DownKyi.Infrastructure.FFmpeg;

@@ -1,12 +1,6 @@
-namespace DownKyi.Infrastructure.FFmpeg;
+using DownKyi.Application.Media;
 
-public enum FfmpegRuntimeCompatibilityKind
-{
-    SystemLibrary,
-    Libva,
-    Glibc,
-    MacLibrary
-}
+namespace DownKyi.Infrastructure.FFmpeg;
 
 /// <summary>FFmpeg could not start because a required system library is unavailable or incompatible.</summary>
 public sealed class FfmpegRuntimeCompatibilityException : InvalidOperationException

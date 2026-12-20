@@ -223,6 +223,28 @@ public sealed class MuxFailureRecoveryTests
             ? FfmpegEmbeddedAudioMode.Required
             : FfmpegEmbeddedAudioMode.Excluded;
 
+    [Theory]
+    [InlineData(FfmpegOperationFailureStage.Cover)]
+    [InlineData(FfmpegOperationFailureStage.Media)]
+    public async Task LoaderCompatibilityFailureUsesSpecificGuidanceAndPreservesSources(FfmpegOperationFailureStage failureStage)
+    {
+        var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
+        await using var lifetime = test.ConfigureAwait(true);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure(
+            "ffmpeg: symbol lookup error: undefined symbol: vaMapBuffer2",
+            FfmpegOperationFailureKind.ProcessFailure, failureStage) with
+        { CompatibilityKind = FfmpegRuntimeCompatibilityKind.Libva });
+
+        var result = await stage.ExecuteAsync(test.Execution, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("download.ffmpeg.compatibility", result.Error?.Code);
+        Assert.Contains("libva", result.Error!.UserDetail, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(test.AudioFile));
+        Assert.True(File.Exists(test.VideoFile));
+        Assert.True(DownloadActivityPresenter.CreateFailure(result.Error).IsTransient);
+    }
+
     [Fact]
     public async Task FailedProbePassesSegmentAndNativeCodeToTaskDetailsWithoutDiscardingInputs()
     {
