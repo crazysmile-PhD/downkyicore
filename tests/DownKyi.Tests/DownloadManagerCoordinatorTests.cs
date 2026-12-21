@@ -199,6 +199,71 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.Contains(requestedPlayback, address => address.Contains("cid=20", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task InteractivePauseDuringPackagePublicationResumesCompletedPackage(int interruptAtCheck)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var item = manager.CreateDownloadingItem("publication-resume", DownloadStatus.WaitForDownload);
+        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
+        {
+            Video = true,
+            MediaKind = DownloadMediaKind.Dash
+        };
+        item.Downloading.PlayStreamType = PlayStreamType.InteractiveVideo;
+        await manager.Storage.AddDownloadingAsync(item, token);
+        var id = new DownloadTaskId(item.DownloadBase.Id);
+        var started = await manager.StateWriter.StartAsync(id, token);
+        var original = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging).Create(id);
+        var stagedPackage = Path.Combine(original.StagingDirectory!,
+            Path.GetFileName(started.Output.BasePath) + " - 互动影片-" + started.Output.StagingToken[..8]);
+        Directory.CreateDirectory(Path.Combine(stagedPackage, "videos"));
+        await File.WriteAllTextAsync(Path.Combine(stagedPackage, "index.html"), "complete player", token);
+        await File.WriteAllTextAsync(Path.Combine(stagedPackage, "videos", "10.mp4"), "complete segment", token);
+
+        using var interruption = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var checks = 0;
+        var context = new DownloadExecutionContext(id, original.Input, (_, cancellationToken) =>
+        {
+            if (++checks == interruptAtCheck) interruption.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+        })
+        { StagingDirectory = original.StagingDirectory };
+        context.MarkArtifactsValidated();
+        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
+            manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
+        if (interruptAtCheck == 0) await interruption.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            files.PublishInteractivePackageAsync(context, stagedPackage, interruption.Token));
+        var interrupted = await manager.GetTaskAsync(item);
+        Assert.Equal(interruptAtCheck == 2, interrupted.Output.PublishingArtifact != null);
+        Assert.True(Directory.Exists(stagedPackage));
+        await manager.StateWriter.PauseAsync(id, token);
+        await manager.StateWriter.ConfirmPausedAsync(id, token);
+        await manager.StateWriter.ResumeAsync(id, token);
+        await manager.StateWriter.StartAsync(id, token);
+
+        var api = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) => throw new InvalidOperationException("A completed package must not request the graph again.")
+        };
+        var pipeline = CreateInteractiveTestPipeline(manager, settings, api, out _);
+        await pipeline.ExecuteAsync(id, token);
+
+        var package = Assert.Single(Directory.GetDirectories(manager.DirectoryPath, "publication-resume - 互动影片-*"));
+        Assert.Equal("complete player", await File.ReadAllTextAsync(Path.Combine(package, "index.html"), token));
+        Assert.Equal("complete segment", await File.ReadAllTextAsync(Path.Combine(package, "videos", "10.mp4"), token));
+        var history = await manager.Storage.GetDownloadedPageAsync(null, 10, token);
+        var record = Assert.Single(history.Items, entry => entry.Id == id);
+        Assert.Equal(DownKyi.Core.Utils.Format.FormatFileSize(
+            Directory.EnumerateFiles(package, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length)),
+            record.FileSizeText);
+    }
+
     [Fact]
     public async Task InteractivePauseAfterDashTransfersResumesWithoutResolvingPlayback()
     {

@@ -65,49 +65,53 @@ internal sealed class InteractiveDownloadStage
 
             if (!context.PublishedArtifacts.ContainsKey(DownloadTaskFileService.InteractivePackageKey))
             {
-                var media = context.Input.Metadata.Media;
-                var player = await WbiRequestExecutor.ExecuteAsync(_wbiKeys,
-                    (keys, now) => _client.PlayerV2Async(keys, now, media.Avid, media.Bvid,
-                        media.Cid, cancellationToken), TimeProvider.System, cancellationToken).ConfigureAwait(false);
-                if (player?.Interaction?.GraphVersion is not > 0)
+                var packageName = Path.GetFileName(context.Input.OutputBasePath) + " - 互动影片-" +
+                                  context.Input.StagingToken[..8];
+                var namedPackage = Path.Combine(context.StagingDirectory, packageName);
+                if (!Directory.Exists(namedPackage))
                 {
-                    return Failure("无法读取互动影片的剧情版本。");
-                }
-                var graph = await _client.GetInteractiveVideoGraphAsync(media.Bvid,
-                    player.Interaction.GraphVersion, media.Cid, cancellationToken).ConfigureAwait(false);
-                var packageResult = await InteractivePackageBuilder.BuildAsync(graph, context.StagingDirectory,
-                    (cid, destination, token) => DownloadSegmentAsync(context, cid, destination, token),
-                    cancellationToken, player.Options?.Is360 == true).ConfigureAwait(false);
-                if (!packageResult.TryGetValue(out var package))
-                {
-                    return OperationResult.Failure<DownloadStageResult>(packageResult.Error!);
-                }
-                try
-                {
-                    var extras = await _extras.DownloadAsync(context, graph, package, cancellationToken).ConfigureAwait(false);
-                    if (!extras.TryGetValue(out var assets))
-                        return OperationResult.Failure<DownloadStageResult>(extras.Error!);
-                    var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct().ToDictionary(
-                        cid => cid, cid => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4");
-                    var html = InteractiveVideoPlayer.CreateHtml(graph, mediaPaths, player.Options?.Is360 == true, assets);
-                    await File.WriteAllTextAsync(Path.Combine(package, "index.html"), html,
-                        new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                    var packageName = Path.GetFileName(context.Input.OutputBasePath) + " - 互动影片-" +
-                                      context.Input.StagingToken[..8];
-                    var namedPackage = Path.Combine(context.StagingDirectory, packageName);
-                    Directory.Move(package, namedPackage);
-                    context.MarkArtifactsValidated();
-                    var result = await _files.PublishInteractivePackageAsync(context, namedPackage, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (!result.IsSuccess)
+                    var media = context.Input.Metadata.Media;
+                    var player = await WbiRequestExecutor.ExecuteAsync(_wbiKeys,
+                        (keys, now) => _client.PlayerV2Async(keys, now, media.Avid, media.Bvid,
+                            media.Cid, cancellationToken), TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                    if (player?.Interaction?.GraphVersion is not > 0)
                     {
-                        return OperationResult.Failure<DownloadStageResult>(result.Error ?? OperationError.Unexpected(
-                            "download.interactive.publish", "互动影片无法交付。"));
+                        return Failure("无法读取互动影片的剧情版本。");
+                    }
+                    var graph = await _client.GetInteractiveVideoGraphAsync(media.Bvid,
+                        player.Interaction.GraphVersion, media.Cid, cancellationToken).ConfigureAwait(false);
+                    var packageResult = await InteractivePackageBuilder.BuildAsync(graph, context.StagingDirectory,
+                        (cid, destination, token) => DownloadSegmentAsync(context, cid, destination, token),
+                        cancellationToken, player.Options?.Is360 == true).ConfigureAwait(false);
+                    if (!packageResult.TryGetValue(out var package))
+                    {
+                        return OperationResult.Failure<DownloadStageResult>(packageResult.Error!);
+                    }
+                    try
+                    {
+                        var extras = await _extras.DownloadAsync(context, graph, package, cancellationToken).ConfigureAwait(false);
+                        if (!extras.TryGetValue(out var assets))
+                            return OperationResult.Failure<DownloadStageResult>(extras.Error!);
+                        var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct().ToDictionary(
+                            cid => cid, cid => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4");
+                        var html = InteractiveVideoPlayer.CreateHtml(graph, mediaPaths, player.Options?.Is360 == true, assets);
+                        await File.WriteAllTextAsync(Path.Combine(package, "index.html"), html,
+                            new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+                        Directory.Move(package, namedPackage);
+                    }
+                    finally
+                    {
+                        if (Directory.Exists(package)) Directory.Delete(package, recursive: true);
                     }
                 }
-                finally
+
+                context.MarkArtifactsValidated();
+                var result = await _files.PublishInteractivePackageAsync(context, namedPackage, cancellationToken)
+                    .ConfigureAwait(false);
+                if (!result.IsSuccess)
                 {
-                    if (Directory.Exists(package)) Directory.Delete(package, recursive: true);
+                    return OperationResult.Failure<DownloadStageResult>(result.Error ?? OperationError.Unexpected(
+                        "download.interactive.publish", "互动影片无法交付。"));
                 }
             }
 
