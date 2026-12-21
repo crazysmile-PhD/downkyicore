@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DownKyi.Core.BiliApi.Video;
 
 namespace DownKyi.Core.Tests;
@@ -17,6 +18,35 @@ public sealed class InteractiveVideoPlayerTests
         Assert.DoesNotContain("</script><script>alert(1)</script>", html, StringComparison.Ordinal);
         Assert.Contains("textContent=choice.text", html, StringComparison.Ordinal);
         Assert.Contains("openNode(choice.target,true)", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmbedsSidecarsBySegmentWithoutExecutingTheirContents()
+    {
+        const string untrusted = "</script><script>alert(1)</script>";
+        var assets = new InteractivePlayerAssets("cover.jpg", new Dictionary<long, InteractiveSegmentAssets>
+        {
+            [10] = new("1\n00:00:00,000 --> 00:00:01,000\n" + untrusted,
+                [new InteractiveDanmaku(0.5, 1, 0xFFFFFF, untrusted)]),
+            [20] = new("second segment", [])
+        });
+        var html = InteractiveVideoPlayer.CreateHtml(CreateGraph("go"),
+            new Dictionary<long, string> { [10] = "videos/10.mp4", [20] = "videos/20.mp4" }, assets: assets);
+        Assert.DoesNotContain(untrusted, html, StringComparison.Ordinal);
+        html = html.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var start = html.IndexOf("const story =", StringComparison.Ordinal) + "const story =".Length;
+        var end = html.IndexOf(";\nconst video=", start, StringComparison.Ordinal);
+        using var json = JsonDocument.Parse(html[start..end]);
+        var model = json.RootElement;
+        Assert.Equal("cover.jpg", model.GetProperty("cover").GetString());
+        Assert.Contains(untrusted, model.GetProperty("sidecars").GetProperty("10").GetProperty("subtitle").GetString(),
+            StringComparison.Ordinal);
+        Assert.Equal(untrusted, model.GetProperty("sidecars").GetProperty("10").GetProperty("danmaku")[0]
+            .GetProperty("text").GetString());
+        Assert.Equal("second segment", model.GetProperty("sidecars").GetProperty("20").GetProperty("subtitle").GetString());
+        Assert.Throws<ArgumentException>(() => InteractiveVideoPlayer.CreateHtml(CreateGraph("go"),
+            new Dictionary<long, string> { [10] = "10.mp4", [20] = "20.mp4" },
+            assets: assets with { CoverPath = "../outside.jpg" }));
     }
 
     [Theory]

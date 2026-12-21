@@ -1,4 +1,5 @@
 using DownKyi.Core.BiliApi.Video;
+using DownKyi.Domain.Results;
 using DownKyi.Services.Download;
 
 namespace DownKyi.Tests;
@@ -13,12 +14,14 @@ public sealed class InteractivePackageBuilderTests : IDisposable
     {
         Directory.CreateDirectory(_staging);
         var downloaded = new List<long>();
-        var package = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
+        var result = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
             async (cid, path, token) =>
             {
                 downloaded.Add(cid);
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
+                return OperationResult.Success();
             }, TestContext.Current.CancellationToken);
+        var package = result.RequireValue();
 
         Assert.Equal(2, downloaded.Count);
         Assert.Equal(2, Directory.GetFiles(Path.Combine(package, "videos"), "*.mp4").Length);
@@ -34,8 +37,13 @@ public sealed class InteractivePackageBuilderTests : IDisposable
         Directory.CreateDirectory(_staging);
         byte[] bytes = [1, 2, 3];
         var token = TestContext.Current.CancellationToken;
-        var package = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
-            (_, path, cancellation) => File.WriteAllBytesAsync(path, bytes, cancellation), token, is360: true);
+        var result = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
+            async (_, path, cancellation) =>
+            {
+                await File.WriteAllBytesAsync(path, bytes, cancellation).ConfigureAwait(false);
+                return OperationResult.Success();
+            }, token, is360: true);
+        var package = result.RequireValue();
         var media = Path.Combine(package, "videos");
         Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(media, "10.mp4"), token));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(media, "20.mp4"), token));
@@ -56,9 +64,28 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             {
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
                 if (cid == 20) throw new IOException("injected segment failure");
+                return OperationResult.Success();
             }, TestContext.Current.CancellationToken));
 
         Assert.True(File.Exists(existing));
+        Assert.Empty(Directory.GetDirectories(_staging));
+    }
+
+    [Fact]
+    public async Task SegmentFailurePreservesItsErrorAndDiscardsThePackage()
+    {
+        Directory.CreateDirectory(_staging);
+        var failure = new OperationError("test.network", "offline", OperationErrorKind.Network);
+        var result = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
+            async (cid, path, token) =>
+            {
+                if (cid == 20) return OperationResult.Failure(failure);
+                await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
+                return OperationResult.Success();
+            }, TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(failure, result.Error);
         Assert.Empty(Directory.GetDirectories(_staging));
     }
 
@@ -67,7 +94,11 @@ public sealed class InteractivePackageBuilderTests : IDisposable
     {
         Directory.CreateDirectory(_staging);
         await Assert.ThrowsAsync<IOException>(() => InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
-            (cid, path, token) => File.WriteAllBytesAsync(path, [], token), TestContext.Current.CancellationToken));
+            async (cid, path, token) =>
+            {
+                await File.WriteAllBytesAsync(path, [], token).ConfigureAwait(false);
+                return OperationResult.Success();
+            }, TestContext.Current.CancellationToken));
         Assert.Empty(Directory.GetDirectories(_staging));
     }
 
@@ -83,7 +114,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
         var called = false;
         await Assert.ThrowsAsync<NotSupportedException>(() => InteractivePackageBuilder.BuildAsync(
             original with { Nodes = nodes }, _staging,
-            (_, _, _) => { called = true; return Task.CompletedTask; }, TestContext.Current.CancellationToken));
+            (_, _, _) => { called = true; return Task.FromResult(OperationResult.Success()); }, TestContext.Current.CancellationToken));
         Assert.False(called);
         Assert.Empty(Directory.GetDirectories(_staging));
     }
@@ -98,6 +129,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             {
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
                 await cancellation.CancelAsync().ConfigureAwait(false);
+                return OperationResult.Success();
             }, cancellation.Token));
         Assert.Empty(Directory.GetDirectories(_staging));
     }

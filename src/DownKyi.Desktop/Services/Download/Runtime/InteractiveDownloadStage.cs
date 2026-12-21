@@ -1,6 +1,9 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
@@ -24,12 +27,14 @@ internal sealed class InteractiveDownloadStage
     private readonly DownloadTaskFileService _files;
     private readonly DownloadTaskStateWriter _writer;
     private readonly DownloadCompletionProjector _completion;
+    private readonly InteractivePackageExtras _extras;
 
     public InteractiveDownloadStage(
         IBilibiliApiClient client, IWbiKeyProvider wbiKeys,
         DownloadTaskProjectionStore projections, DownloadPlaybackResolver playback,
         DownloadMediaStage media, MuxStage mux, DownloadTaskFileService files,
-        DownloadTaskStateWriter writer, DownloadCompletionProjector completion)
+        DownloadTaskStateWriter writer, DownloadCompletionProjector completion,
+        DownloadArtifactWriter artifactWriter)
     {
         _client = client;
         _wbiKeys = wbiKeys;
@@ -40,6 +45,7 @@ internal sealed class InteractiveDownloadStage
         _files = files;
         _writer = writer;
         _completion = completion;
+        _extras = new InteractivePackageExtras(artifactWriter);
     }
 
     public async Task<OperationResult<DownloadStageResult>> ExecuteAsync(
@@ -48,11 +54,9 @@ internal sealed class InteractiveDownloadStage
         try
         {
             context.EnsureActive(cancellationToken);
-            if (!context.NeedsVideo || context.Input.RequestedContent.Danmaku ||
-                context.Input.RequestedContent.Subtitle || context.Input.RequestedContent.Cover ||
-                context.Input.NfoRequest != null)
+            if (!context.NeedsVideo)
             {
-                return Failure("互动影片需要选择视频，暂不支持同时下载弹幕、字幕、封面或元数据。");
+                return Failure("互动影片需要选择视频。");
             }
             if (context.StagingDirectory == null)
             {
@@ -71,19 +75,39 @@ internal sealed class InteractiveDownloadStage
                 }
                 var graph = await _client.GetInteractiveVideoGraphAsync(media.Bvid,
                     player.Interaction.GraphVersion, media.Cid, cancellationToken).ConfigureAwait(false);
-                var package = await InteractivePackageBuilder.BuildAsync(graph, context.StagingDirectory,
+                var packageResult = await InteractivePackageBuilder.BuildAsync(graph, context.StagingDirectory,
                     (cid, destination, token) => DownloadSegmentAsync(context, cid, destination, token),
                     cancellationToken, player.Options?.Is360 == true).ConfigureAwait(false);
-                var packageName = Path.GetFileName(context.Input.OutputBasePath) + " - 互动影片-" +
-                                  context.Input.StagingToken[..8];
-                var namedPackage = Path.Combine(context.StagingDirectory, packageName);
-                Directory.Move(package, namedPackage);
-                context.MarkArtifactsValidated();
-                var result = await _files.PublishInteractivePackageAsync(context, namedPackage, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!result.IsSuccess)
+                if (!packageResult.TryGetValue(out var package))
                 {
-                    return Failure(result.Error?.Message ?? "互动影片无法交付。");
+                    return OperationResult.Failure<DownloadStageResult>(packageResult.Error!);
+                }
+                try
+                {
+                    var extras = await _extras.DownloadAsync(context, graph, package, cancellationToken).ConfigureAwait(false);
+                    if (!extras.TryGetValue(out var assets))
+                        return OperationResult.Failure<DownloadStageResult>(extras.Error!);
+                    var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct().ToDictionary(
+                        cid => cid, cid => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4");
+                    var html = InteractiveVideoPlayer.CreateHtml(graph, mediaPaths, player.Options?.Is360 == true, assets);
+                    await File.WriteAllTextAsync(Path.Combine(package, "index.html"), html,
+                        new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+                    var packageName = Path.GetFileName(context.Input.OutputBasePath) + " - 互动影片-" +
+                                      context.Input.StagingToken[..8];
+                    var namedPackage = Path.Combine(context.StagingDirectory, packageName);
+                    Directory.Move(package, namedPackage);
+                    context.MarkArtifactsValidated();
+                    var result = await _files.PublishInteractivePackageAsync(context, namedPackage, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!result.IsSuccess)
+                    {
+                        return OperationResult.Failure<DownloadStageResult>(result.Error ?? OperationError.Unexpected(
+                            "download.interactive.publish", "互动影片无法交付。"));
+                    }
+                }
+                finally
+                {
+                    if (Directory.Exists(package)) Directory.Delete(package, recursive: true);
                 }
             }
 
@@ -111,17 +135,18 @@ internal sealed class InteractiveDownloadStage
         catch (OperationCanceledException) when (
             _projections.GetRequiredSnapshot(context.TaskId).Phase == DownloadPhase.Downloading)
         {
-            return Failure("读取互动影片超时。");
+            return Failure("读取互动影片超时。", OperationErrorKind.Network);
         }
         catch (AggregateException exception) when (exception.InnerExceptions.Count == 2 &&
                                                    exception.InnerExceptions[1] is IOException or UnauthorizedAccessException)
         {
-            return Failure("互动影片处理失败，预处理文件无法清理。");
+            return Failure("互动影片处理失败，预处理文件无法清理。", OperationErrorKind.Unexpected);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                            HttpRequestException or BilibiliApiResponseException or
                                            NotSupportedException or InvalidOperationException or
-                                           ArgumentException or TimeoutException or Newtonsoft.Json.JsonException)
+                                           ArgumentException or TimeoutException or Newtonsoft.Json.JsonException or
+                                           System.Xml.XmlException)
         {
             return Failure(exception switch
             {
@@ -130,11 +155,16 @@ internal sealed class InteractiveDownloadStage
                 HttpRequestException or TimeoutException => "读取互动影片时发生网络错误。",
                 IOException or UnauthorizedAccessException => "互动影片的文件处理失败。",
                 _ => "互动影片片段处理失败。"
+            }, exception switch
+            {
+                HttpRequestException or TimeoutException => OperationErrorKind.Network,
+                NotSupportedException or ArgumentException or Newtonsoft.Json.JsonException or System.Xml.XmlException => OperationErrorKind.Validation,
+                _ => OperationErrorKind.Unexpected
             });
         }
     }
 
-    private async Task DownloadSegmentAsync(
+    private async Task<OperationResult> DownloadSegmentAsync(
         DownloadExecutionContext parent, long cid, string destination, CancellationToken cancellationToken)
     {
         var snapshot = _projections.GetRequiredSnapshot(parent.TaskId);
@@ -154,27 +184,36 @@ internal sealed class InteractiveDownloadStage
             DownloadDirectory = parent.StagingDirectory
         };
         ResolvePlaybackStage.RestoreCompletedDashTransfers(child);
-        var playback = await _playback.ResolveAsync(child, cancellationToken).ConfigureAwait(false);
-        if (!playback.TryGetValue(out var playUrl))
+        if (child.NeedsPendingMedia)
         {
-            throw new InvalidOperationException(playback.Error?.UserDetail ?? "无法读取互动影片片段。");
+            var playback = await _playback.ResolveAsync(child, cancellationToken).ConfigureAwait(false);
+            if (!playback.TryGetValue(out var playUrl))
+            {
+                return OperationResult.Failure(playback.Error ?? OperationError.Unexpected(
+                    "download.interactive.playback", "无法读取互动影片片段。"));
+            }
+            child.PlayUrl = playUrl;
         }
-        child.PlayUrl = playUrl;
         var download = await _media.ExecuteAsync(child, cancellationToken).ConfigureAwait(false);
         if (!download.IsSuccess)
         {
-            throw new InvalidOperationException(download.Error?.UserDetail ?? "互动影片片段下载失败。");
+            return OperationResult.Failure(download.Error ?? OperationError.Unexpected(
+                "download.interactive.media", "互动影片片段下载失败。"));
         }
         var muxed = await _mux.ExecuteAsync(child, cancellationToken).ConfigureAwait(false);
         if (!muxed.IsSuccess || child.OutputMedia == null)
         {
-            throw new InvalidOperationException(muxed.Error?.UserDetail ?? "互动影片片段合成失败。");
+            return OperationResult.Failure(muxed.Error ?? OperationError.Unexpected(
+                "download.interactive.mux", "互动影片片段合成失败。"));
         }
         File.Move(child.OutputMedia, destination, overwrite: false);
+        return OperationResult.Success();
     }
 
-    private static OperationResult<DownloadStageResult> Failure(string message) =>
+    private static OperationResult<DownloadStageResult> Failure(
+        string message, OperationErrorKind kind = OperationErrorKind.Validation) =>
         OperationResult.Failure<DownloadStageResult>(new OperationError(
-            "download.interactive.failed", message, OperationErrorKind.Validation)
+            "download.interactive.failed", message, kind)
         { UserDetail = message });
+
 }

@@ -192,7 +192,7 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                     continue;
                 }
 
-                if (!download.Video.IsInteractive && settings.Video.Content.GenerateMovieMetadata
+                if (settings.Video.Content.GenerateMovieMetadata
                     && download.Item.DownloadBase.NeedDownloadContent.Video)
                 {
                     download.Item.Metadata = await _metadataBuilder

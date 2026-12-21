@@ -21,7 +21,8 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         DownloadTaskMetadata metadata,
         string outputBasePath,
         DownloadContentSelection content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string transferKeyPrefix = "")
     {
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -132,7 +133,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             {
                 await stateWriter.ClaimTransferFileAsync(
                     taskId,
-                    GetSubtitleTrackTransferKey(subRip.TrackId),
+                    transferKeyPrefix + GetSubtitleTrackTransferKey(subRip.TrackId),
                     srtFile,
                     cancellationToken).ConfigureAwait(false);
                 await File.WriteAllTextAsync(srtFile, subRip.SrtString, cancellationToken).ConfigureAwait(false);
@@ -178,7 +179,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             {
                 await stateWriter.ClaimTransferFileAsync(
                     taskId,
-                    DefaultSubtitleTransferKey,
+                    transferKeyPrefix + DefaultSubtitleTransferKey,
                     defaultSubtitleFile,
                     cancellationToken).ConfigureAwait(false);
                 File.Copy(defaultSubtitleSourceToWrite, defaultSubtitleFile, true);

@@ -26,7 +26,8 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
         DownloadTaskMetadata metadata,
         IReadOnlyList<DownloadDanmakuOutputPath> outputs,
         DanmakuApplicationSettings settings,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string transferKeyPrefix = "")
     {
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -44,7 +45,7 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
         var outputFiles = outputs.Select(output => output.File).ToList();
         var outputClaims = outputs
             .Select(output => new KeyValuePair<string, string>(
-                GetDanmakuTransferKey(output.Kind),
+                transferKeyPrefix + GetDanmakuTransferKey(output.Kind),
                 output.File))
             .ToList();
 

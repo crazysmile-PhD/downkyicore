@@ -5,7 +5,8 @@ namespace DownKyi.Core.BiliApi.Video;
 
 public static class InteractiveVideoPlayer
 {
-    public static string CreateHtml(InteractiveVideoGraph graph, IReadOnlyDictionary<long, string> mediaPaths, bool is360 = false)
+    public static string CreateHtml(InteractiveVideoGraph graph, IReadOnlyDictionary<long, string> mediaPaths,
+        bool is360 = false, InteractivePlayerAssets? assets = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(mediaPaths);
@@ -45,6 +46,7 @@ public static class InteractiveVideoPlayer
             {
                 title = node.Title,
                 media = EncodeRelativePath(path),
+                cid = node.Cid.ToString(CultureInfo.InvariantCulture),
                 type = question?.Type ?? -1,
                 duration = question?.Duration ?? -1,
                 pause = question?.PauseVideo == 1,
@@ -58,6 +60,20 @@ public static class InteractiveVideoPlayer
             start = graph.StartEdgeId.ToString(CultureInfo.InvariantCulture),
             version = graph.GraphVersion.ToString(CultureInfo.InvariantCulture),
             panorama = is360,
+            cover = assets?.CoverPath == null ? null : EncodeRelativePath(assets.CoverPath),
+            sidecars = assets?.Segments.ToDictionary(
+                pair => pair.Key.ToString(CultureInfo.InvariantCulture),
+                pair => new
+                {
+                    subtitle = pair.Value.Subtitle,
+                    danmaku = pair.Value.Danmaku.Select(item => new
+                    {
+                        time = item.Time,
+                        mode = item.Mode,
+                        color = item.Color,
+                        text = item.Text
+                    })
+                }),
             allowBacktracking = !graph.Nodes.Values.Any(node => node.NoBacktracking || node.NoTutorial),
             allowProgress = !graph.Nodes.Values.Any(node => node.NoTutorial),
             variables = variables.Select(variable => new
@@ -70,7 +86,8 @@ public static class InteractiveVideoPlayer
             }),
             nodes
         });
-        return HtmlPrefix + model + HtmlSuffix + InteractivePanoramaPlayer.Script + "</script></body></html>";
+        return HtmlPrefix + model + HtmlSuffix + InteractivePanoramaPlayer.Script +
+               InteractiveVideoExtrasPlayer.Script + "</script></body></html>";
     }
 
     private static HashSet<string> ValidateInitialVariables(InteractiveVideoNode root, IReadOnlyList<InteractiveVideoVariable> variables)
@@ -133,7 +150,7 @@ public static class InteractiveVideoPlayer
     private const string HtmlPrefix = """
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>互动影片</title><style>body{font-family:system-ui,sans-serif;background:#17171d;color:#fff;max-width:960px;margin:2rem auto;padding:0 1rem}#stage{position:relative}video{display:block;width:100%;background:#000}video.panorama-controls{height:44px}#panorama{display:block;width:100%;aspect-ratio:16/9;background:#000;touch-action:none;cursor:grab}#panorama[hidden]{display:none}#panorama:active{cursor:grabbing}button{font:inherit;padding:.7rem 1rem;margin:.4rem .4rem .4rem 0;cursor:pointer}#overlay{position:absolute;inset:0;pointer-events:none}#overlay button{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto;max-width:40%}#status{color:#ffcf8b}</style></head><body>
-<h1 id="title">互动影片</h1><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls playsinline></video><div id="overlay"></div></div><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div><button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
+<h1 id="title">互动影片</h1><img id="cover" hidden alt="影片封面" style="max-width:240px;max-height:160px"><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls playsinline></video><div id="danmaku" style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div><div id="subtitles" style="position:absolute;bottom:8%;left:8%;right:8%;text-align:center;white-space:pre-line;color:white;text-shadow:0 1px 3px black,0 0 4px black;pointer-events:none"></div><div id="overlay"></div></div><button id="toggleDanmaku" type="button" hidden>弹幕：开</button><button id="toggleSubtitle" type="button" hidden>字幕：开</button><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div><button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
 const story =
 """;
 

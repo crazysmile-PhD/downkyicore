@@ -118,13 +118,13 @@ internal sealed class DownloadArtifactWriter
     public Task<OperationResult<DownloadArtifactWriteResult>> DownloadDanmakuAsync(
         DownloadTaskId taskId, DownloadTaskMetadata metadata,
         IReadOnlyList<DownloadDanmakuOutputPath> outputs, DanmakuApplicationSettings settings,
-        CancellationToken cancellationToken) =>
-        _danmaku.DownloadDanmakuAsync(taskId, metadata, outputs, settings, cancellationToken);
+        CancellationToken cancellationToken, string transferKeyPrefix = "") =>
+        _danmaku.DownloadDanmakuAsync(taskId, metadata, outputs, settings, cancellationToken, transferKeyPrefix);
 
     public Task<OperationResult<DownloadSubtitleWriteResult>> DownloadSubtitleAsync(
         DownloadTaskId taskId, DownloadTaskMetadata metadata, string outputBasePath,
-        DownloadContentSelection content, CancellationToken cancellationToken) =>
-        _subtitle.DownloadSubtitleAsync(taskId, metadata, outputBasePath, content, cancellationToken);
+        DownloadContentSelection content, CancellationToken cancellationToken, string transferKeyPrefix = "") =>
+        _subtitle.DownloadSubtitleAsync(taskId, metadata, outputBasePath, content, cancellationToken, transferKeyPrefix);
 
     public Task<OperationResult<DownloadArtifactWriteResult>> GenerateNfoFileAsync(
         DownloadTaskId taskId, string nfoFile, DownloadNfoRequest metadata,

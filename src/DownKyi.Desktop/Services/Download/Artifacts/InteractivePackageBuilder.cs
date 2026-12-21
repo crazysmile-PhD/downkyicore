@@ -7,15 +7,16 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Core.BiliApi.Video;
+using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
 internal static class InteractivePackageBuilder
 {
-    public static async Task<string> BuildAsync(
+    public static async Task<OperationResult<string>> BuildAsync(
         InteractiveVideoGraph graph,
         string stagingDirectory,
-        Func<long, string, CancellationToken, Task> downloadMedia,
+        Func<long, string, CancellationToken, Task<OperationResult>> downloadMedia,
         CancellationToken cancellationToken,
         bool is360 = false)
     {
@@ -49,7 +50,13 @@ internal static class InteractivePackageBuilder
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var destination = Path.Combine(mediaDirectory, Path.GetFileName(relativePath));
-                await downloadMedia(cid, destination, cancellationToken).ConfigureAwait(false);
+                var result = await downloadMedia(cid, destination, cancellationToken).ConfigureAwait(false);
+                if (!result.IsSuccess)
+                {
+                    Directory.Delete(packagePath, recursive: true);
+                    return OperationResult.Failure<string>(result.Error ?? OperationError.Unexpected(
+                        "download.interactive.segment", "An interactive video segment failed."));
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!DownloadFileIntegrity.Check(destination).IsUsable ||
                     (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0)
@@ -67,7 +74,7 @@ internal static class InteractivePackageBuilder
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            return packagePath;
+            return OperationResult.Success(packagePath);
         }
         catch (Exception failure)
         {

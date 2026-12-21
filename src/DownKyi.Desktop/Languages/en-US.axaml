@@ -3,7 +3,7 @@
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
     <system:String x:Key="AppName">DownKyi</system:String>
     <system:String x:Key="Unknown">Unknown</system:String>
-    <system:String x:Key="InteractiveDownloadNotice">Interactive videos are saved as a folder with all clips and an offline player. Some interactions, danmaku, subtitles, covers, and metadata are not supported yet.</system:String>
+    <system:String x:Key="InteractiveDownloadNotice">Interactive videos are saved with all clips and an offline player. Subtitles are selected for each clip by language preference. Some interaction types are not supported yet.</system:String>
     <system:String x:Key="InterfaceLanguage">Interface language</system:String>
     <system:String x:Key="RestartToApplyLanguage">Language saved. Restart DownKyi to apply it.</system:String>
     <system:String x:Key="LanguageRestartHint">The selected language takes effect after a restart.</system:String>

@@ -178,7 +178,6 @@
                             FontWeight="SemiBold" />
                         <WrapPanel x:Name="DownloadContentOptions" Margin="0,10,0,0" Grid.Row="1">
                             <CheckBox
-                                IsEnabled="{Binding !IsInteractive}"
                                 Command="{Binding DownloadAllCommand}"
                                 Content="{DynamicResource DownloadAll}"
                                 Foreground="{DynamicResource SpaceInk}"
@@ -200,14 +199,12 @@
                             <CheckBox
                                 Command="{Binding ContentSelectionChangedCommand}"
                                 Content="{DynamicResource DownloadDanmaku}"
-                                IsEnabled="{Binding !IsInteractive}"
                                 Foreground="{DynamicResource SpaceInk}"
                                 IsChecked="{Binding DownloadDanmaku, Mode=TwoWay}"
                                 Margin="0,0,20,8" />
                             <CheckBox
                                 Command="{Binding ContentSelectionChangedCommand}"
                                 Content="{DynamicResource DownloadCover}"
-                                IsEnabled="{Binding !IsInteractive}"
                                 Foreground="{DynamicResource SpaceInk}"
                                 IsChecked="{Binding DownloadCover, Mode=TwoWay}"
                                 Margin="0,0,20,8" />
@@ -218,7 +215,6 @@
                     </Grid>
                     <Grid
                         x:Name="SubtitleSection"
-                        IsVisible="{Binding !IsInteractive}"
                         Grid.Row="3"
                         Margin="0,16,0,0"
                         ColumnDefinitions="*"

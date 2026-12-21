@@ -3,7 +3,7 @@
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
     <system:String x:Key="AppName">DownKyi</system:String>
     <system:String x:Key="Unknown">不明</system:String>
-    <system:String x:Key="InteractiveDownloadNotice">インタラクティブ動画は全クリップとオフライン再生ページを含むフォルダーに保存されます。一部の分岐、弾幕、字幕、カバー、メタデータには未対応です。</system:String>
+    <system:String x:Key="InteractiveDownloadNotice">インタラクティブ動画は全クリップとオフライン再生ページを含むフォルダーに保存されます。字幕は言語設定に応じて各クリップで選択されます。一部の分岐には未対応です。</system:String>
     <system:String x:Key="InterfaceLanguage">表示言語</system:String>
     <system:String x:Key="RestartToApplyLanguage">言語設定を保存しました。反映するには DownKyi を再起動してください。</system:String>
     <system:String x:Key="LanguageRestartHint">選択した言語は再起動後に反映されます。</system:String>

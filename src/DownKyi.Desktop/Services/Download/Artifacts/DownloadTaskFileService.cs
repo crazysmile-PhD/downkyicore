@@ -255,6 +255,9 @@ internal sealed class DownloadTaskFileService
         }
 
         var fingerprint = await FingerprintDirectoryAsync(source, cancellationToken).ConfigureAwait(false);
+        await _stateWriter.UpdateOutputFileSizeAsync(
+            context.TaskId, DownKyi.Core.Utils.Format.FormatFileSize(fingerprint.Length), cancellationToken)
+            .ConfigureAwait(true);
         var outputRoot = Path.GetDirectoryName(Path.GetFullPath(context.Input.OutputBasePath))!;
         var destination = Path.Combine(outputRoot, fingerprint.FileName);
         context.EnsureActive(cancellationToken);

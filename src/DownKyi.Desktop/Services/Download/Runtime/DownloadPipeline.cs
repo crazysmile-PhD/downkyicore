@@ -73,7 +73,8 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
 
             LogTaskFailure(taskId, failedStage, stageResult.Error);
             var failure = DownloadActivityPresenter.CreateFailure(stageResult.Error);
-            if (stageResult.Error?.Kind == OperationErrorKind.Validation)
+            if (context.Input.StreamType == PlayStreamType.InteractiveVideo ||
+                stageResult.Error?.Kind == OperationErrorKind.Validation)
             {
                 var cleanup = await _fileService.DeleteUnpublishedArtifactsAsync(
                     context,

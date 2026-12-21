@@ -121,7 +121,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
             playbackResolver, presenter, _loggerFactory.CreateLogger<DownloadMediaStage>());
         var muxStage = new MuxStage(presenter, _ffmpegProcessor, _stateWriter);
         var interactive = new InteractiveDownloadStage(_client, _wbiKeyProvider, _projectionStore,
-            playbackResolver, mediaStage, muxStage, _fileService, _stateWriter, completionProjector);
+            playbackResolver, mediaStage, muxStage, _fileService, _stateWriter, completionProjector, artifactWriter);
         IDownloadPipelineStage[] stages =
         [
             new ResolvePlaybackStage(

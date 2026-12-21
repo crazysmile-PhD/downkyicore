@@ -10,7 +10,7 @@ namespace DownKyi.Tests;
 public sealed class DownloadSetterSelectionTests
 {
     [Fact]
-    public async Task InteractiveDownloadDefaultsToMediaWithoutChangingOrdinaryPreferences()
+    public async Task InteractiveDownloadAllowsSidecarsWithoutChangingOrdinaryPreferences()
     {
         using var settings = new TestSettingsStore();
         var original = settings.Store.Current.Video.Content;
@@ -25,16 +25,21 @@ public sealed class DownloadSetterSelectionTests
         Assert.True(viewModel.IsInteractive);
         Assert.True(viewModel.DownloadAudio);
         Assert.True(viewModel.DownloadVideo);
-        Assert.False(viewModel.DownloadDanmaku);
-        Assert.False(viewModel.DownloadSubtitle);
-        Assert.False(viewModel.DownloadCover);
+        Assert.Equal(original.DownloadDanmaku, viewModel.DownloadDanmaku);
+        Assert.Equal(original.DownloadSubtitle, viewModel.DownloadSubtitle);
+        Assert.Equal(original.DownloadCover, viewModel.DownloadCover);
+        viewModel.DownloadDanmaku = true;
+        viewModel.DownloadSubtitle = true;
+        viewModel.DownloadCover = true;
         AppDialogResult? result = null;
         viewModel.CloseRequested += (_, value) => result = value;
         viewModel.DownloadCommand.Execute(null);
         var selection = DownloadSettingsDialog.DecodeResult(Assert.IsType<AppDialogResult>(result));
         Assert.True(selection.HasValue);
         Assert.True(selection.Value.RequestedContent.Video);
-        Assert.False(selection.Value.RequestedContent.Danmaku);
+        Assert.True(selection.Value.RequestedContent.Danmaku);
+        Assert.True(selection.Value.RequestedContent.Subtitle);
+        Assert.True(selection.Value.RequestedContent.Cover);
         Assert.Equal(original, settings.Store.Current.Video.Content);
     }
 

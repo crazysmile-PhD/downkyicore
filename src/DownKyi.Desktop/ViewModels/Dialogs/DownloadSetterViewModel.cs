@@ -286,9 +286,6 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
         {
             DownloadVideo = true;
             DownloadAudio = true;
-            DownloadDanmaku = false;
-            DownloadSubtitle = false;
-            DownloadCover = false;
             _subtitlePage = null;
             UpdateDownloadAll();
         }
@@ -424,7 +421,7 @@ internal sealed class DownloadSetterViewModel : BaseDialogViewModel, IAsyncDispo
         else
         {
             DownloadAudio = false;
-            DownloadVideo = false;
+            DownloadVideo = IsInteractive;
             DownloadDanmaku = false;
             DownloadSubtitle = false;
             DownloadCover = false;
