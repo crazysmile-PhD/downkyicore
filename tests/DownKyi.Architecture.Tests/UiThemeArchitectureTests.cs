@@ -187,6 +187,39 @@ public sealed class UiThemeArchitectureTests
         Assert.Equal(defaultKeys, darkKeys);
     }
 
+    [Theory]
+    [InlineData("ColorApricot.axaml", "DesktopThemeVariants.Apricot", "ThemeMode.Apricot")]
+    [InlineData("ColorSky.axaml", "DesktopThemeVariants.Sky", "ThemeMode.Sky")]
+    [InlineData("ColorMint.axaml", "DesktopThemeVariants.Mint", "ThemeMode.Mint")]
+    public void CustomBrightPalettesDeclareSemanticColorKeysAndAreRegistered(
+        string paletteFile,
+        string variantReference,
+        string themeModeReference)
+    {
+        var defaultKeys = ExtractKeys(ReadSource(
+                "src", "DownKyi.Desktop", "Themes", "Colors", "ColorDefault.axaml"))
+            .Where(static key => key.StartsWith("Color", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var paletteSource = ReadSource("src", "DownKyi.Desktop", "Themes", "Colors", paletteFile);
+        var paletteKeys = ExtractKeys(paletteSource)
+            .Where(static key => key.StartsWith("Color", StringComparison.Ordinal) &&
+                                 !string.Equals(key, "ColorBrand", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(defaultKeys, paletteKeys);
+        Assert.Contains("x:Key=\"ColorBrand\"", paletteSource, StringComparison.Ordinal);
+        Assert.Contains(
+            variantReference,
+            ReadSource("src", "DownKyi.Desktop", "Themes", "ThemeDefault.axaml"),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            $"CommandParameter=\"{{x:Static settings:{themeModeReference}}}\"",
+            ReadSource("src", "DownKyi.Desktop", "Views", "Settings", "ViewBasic.axaml"),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void DarkReadingPaletteSeparatesSurfacesTextAndInteractionStates()
     {

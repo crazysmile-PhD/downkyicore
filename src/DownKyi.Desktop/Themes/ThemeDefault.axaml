@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:appearance="clr-namespace:DownKyi.Desktop.Appearance">
     <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="/Themes/ColorBrush.axaml" />
         <ResourceInclude Source="/Themes/Styles/StyleBtn.axaml" />
@@ -27,6 +28,21 @@
         <ResourceDictionary x:Key="Dark">
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="/Themes/Colors/ColorDark.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Apricot}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Themes/Colors/ColorApricot.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Sky}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Themes/Colors/ColorSky.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Mint}">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Themes/Colors/ColorMint.axaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>

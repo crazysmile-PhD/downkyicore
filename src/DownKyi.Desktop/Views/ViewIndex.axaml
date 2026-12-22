@@ -113,7 +113,7 @@
             <Setter Property="CaretBrush" Value="{DynamicResource SpaceInk}" />
         </Style>
         <Style Selector="TextBox.index-search-input /template/ Border#PART_BorderElement">
-            <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+            <Setter Property="Background" Value="{DynamicResource SpaceSurface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="0" />

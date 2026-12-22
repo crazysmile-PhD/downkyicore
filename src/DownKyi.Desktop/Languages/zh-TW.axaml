@@ -258,6 +258,9 @@
     <system:String x:Key="ThemeLight">亮色</system:String>
     <system:String x:Key="ThemeDark">暗色</system:String>
     <system:String x:Key="ThemeAuto">自動</system:String>
+    <system:String x:Key="ThemeApricot">杏橙</system:String>
+    <system:String x:Key="ThemeSky">天藍</system:String>
+    <system:String x:Key="ThemeMint">薄荷</system:String>
     <system:String x:Key="AfterDownloadOperation">下載完成後的動作：</system:String>
     <system:String x:Key="AfterDownloadOperationNone">無</system:String>
     <system:String x:Key="AfterDownloadOperationCloseApp">關閉程式</system:String>

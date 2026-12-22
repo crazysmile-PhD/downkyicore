@@ -258,6 +258,9 @@
     <system:String x:Key="ThemeLight">ライト</system:String>
     <system:String x:Key="ThemeDark">ダーク</system:String>
     <system:String x:Key="ThemeAuto">システム設定</system:String>
+    <system:String x:Key="ThemeApricot">アプリコット</system:String>
+    <system:String x:Key="ThemeSky">スカイ</system:String>
+    <system:String x:Key="ThemeMint">ミント</system:String>
     <system:String x:Key="AfterDownloadOperation">ダウンロード完了後のアクション:</system:String>
     <system:String x:Key="AfterDownloadOperationNone">なし</system:String>
     <system:String x:Key="AfterDownloadOperationCloseApp">アプリを終了</system:String>

@@ -258,6 +258,9 @@
     <system:String x:Key="ThemeLight">Light</system:String>
     <system:String x:Key="ThemeDark">Dark</system:String>
     <system:String x:Key="ThemeAuto">System</system:String>
+    <system:String x:Key="ThemeApricot">Apricot</system:String>
+    <system:String x:Key="ThemeSky">Sky</system:String>
+    <system:String x:Key="ThemeMint">Mint</system:String>
     <system:String x:Key="AfterDownloadOperation">Actions after the download is completed:</system:String>
     <system:String x:Key="AfterDownloadOperationNone">None</system:String>
     <system:String x:Key="AfterDownloadOperationCloseApp">Exit app</system:String>

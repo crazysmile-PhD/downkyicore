@@ -1,0 +1,89 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Color x:Key="ColorWindowBorder">#FF171E1B</Color>
+    <Color x:Key="ColorCaptionForeground">#FF171E1B</Color>
+    <Color x:Key="ColorCaptionBackground">#FFFFFFFF</Color>
+
+    <Color x:Key="ColorSystemBtnTint">#FFFFFFFF</Color>
+    <Color x:Key="ColorSystemBtnTintDark">#FF171E1B</Color>
+    <Color x:Key="ColorSystemBtnHover">#FFCFE7DD</Color>
+    <Color x:Key="ColorSystemBtnPressed">#FFB2D8C9</Color>
+    <Color x:Key="ColorCloseBtnHover">#FFD96B6B</Color>
+    <Color x:Key="ColorCloseBtnPressed">#FFE59292</Color>
+
+    <Color x:Key="ColorWarning">#FFD46057</Color>
+    <Color x:Key="ColorWarningForeground">#FF171E1B</Color>
+
+    <Color x:Key="ColorPrimary">#FF246B53</Color>
+    <Color x:Key="ColorPrimaryTranslucent">#C8246B53</Color>
+    <Color x:Key="ColorPrimaryTranslucent2">#7F246B53</Color>
+    <Color x:Key="ColorPrimaryTranslucent3">#33246B53</Color>
+
+    <Color x:Key="ColorSecond">#FF6BC2A4</Color>
+
+    <Color x:Key="ColorSurfaceBase">#FFF6FAF8</Color>
+    <Color x:Key="ColorSurfaceRaised">#FFE8F0EC</Color>
+    <Color x:Key="ColorSurfaceSunken">#FFFFFFFF</Color>
+    <Color x:Key="ColorSurfaceOverlay">#FFFFFFFF</Color>
+    <Color x:Key="ColorMediaCanvas">#FF171E1B</Color>
+    <Color x:Key="ColorTextPrimary">#FF171E1B</Color>
+    <Color x:Key="ColorTextSecondary">#FF4F5D57</Color>
+    <Color x:Key="ColorBorderSubtle">#FFD9E4DF</Color>
+    <Color x:Key="ColorControlFill">#0A171E1B</Color>
+    <Color x:Key="ColorControlFillHover">#12171E1B</Color>
+    <Color x:Key="ColorControlFillPressed">#1A171E1B</Color>
+    <Color x:Key="ColorControlStroke">#FFC8D6D0</Color>
+    <Color x:Key="ColorControlStrokeFocus">#FF6BC2A4</Color>
+    <Color x:Key="ColorSelectionFill">#FFD7ECE4</Color>
+    <Color x:Key="ColorToggleTrack">#FF788A82</Color>
+    <Color x:Key="ColorToggleThumbOff">#FF4F5D57</Color>
+
+    <Color x:Key="ColorForeground">#FF246B53</Color>
+    <Color x:Key="ColorBackground">#FFF6FAF8</Color>
+    <Color x:Key="ColorForegroundDark">#FFFFFFFF</Color>
+    <Color x:Key="ColorBackgroundDark">#FF6BC2A4</Color>
+    <Color x:Key="ColorForegroundGrey">#FFB9C7C1</Color>
+    <Color x:Key="ColorForegroundGrey2">#FFE0EAE5</Color>
+    <Color x:Key="ColorBackgroundGrey">#FFB9C7C1</Color>
+    <Color x:Key="ColorBackgroundGreyTranslucent">#C8B9C7C1</Color>
+    <Color x:Key="ColorBackgroundGreyTranslucent2">#7FB9C7C1</Color>
+    <Color x:Key="ColorBackgroundGreyTranslucent3">#33B9C7C1</Color>
+
+    <Color x:Key="ColorMask">#7F171E1B</Color>
+    <Color x:Key="ColorMask100">#338A9B93</Color>
+
+    <Color x:Key="ColorTabHeaderGrey">#FFEDF3F0</Color>
+
+    <Color x:Key="ColorHeaderGrey">#FFEDF3F0</Color>
+
+    <Color x:Key="ColorBorder">#FFA6B7AF</Color>
+    <Color x:Key="ColorBorderTranslucent">#7FA6B7AF</Color>
+    <Color x:Key="ColorBorderTranslucent100">#99171E1B</Color>
+
+    <Color x:Key="ColorImageBorder">#7FD9E4DF</Color>
+    <Color x:Key="ColorImageBorder2">#7FFFFFFF</Color>
+    <Color x:Key="ColorImageBackground">#7FD9E4DF</Color>
+
+    <Color x:Key="ColorProgressTrack">#FFD9E4DF</Color>
+    <Color x:Key="ColorProgressIndicator">#FF6BC2A4</Color>
+
+    <Color x:Key="ColorText">#FFFFFFFF</Color>
+    <Color x:Key="ColorTextDark">#FF171E1B</Color>
+    <Color x:Key="ColorTextGrey">#FF778780</Color>
+    <Color x:Key="ColorTextGrey2">#FF5A6A63</Color>
+
+    <Color x:Key="ColorMoney">#FFC49040</Color>
+    <Color x:Key="ColorPublication">#FF246B53</Color>
+
+    <Color x:Key="ColorDataGridHighlight">#FFD7ECE4</Color>
+
+    <Color x:Key="ColorBrand">#FF6BC2A4</Color>
+
+    <Color x:Key="SystemAccentColor">#FF6BC2A4</Color>
+    <Color x:Key="SystemAccentColorDark1">#FF4BA888</Color>
+    <Color x:Key="SystemAccentColorDark2">#FF358A6D</Color>
+    <Color x:Key="SystemAccentColorDark3">#FF246B53</Color>
+    <Color x:Key="SystemAccentColorLight1">#FF8BD0B8</Color>
+    <Color x:Key="SystemAccentColorLight2">#FFAEDECD</Color>
+    <Color x:Key="SystemAccentColorLight3">#FFD4EFE5</Color>
+</ResourceDictionary>

@@ -8,7 +8,7 @@
     <UserControl.Styles>
         <StyleInclude Source="/Themes/Styles/Studio.axaml" />
         <Style Selector="Button.link">
-            <Setter Property="Foreground" Value="{DynamicResource SpaceAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource SpaceAccentText}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="BorderThickness" Value="0" />
@@ -45,7 +45,7 @@
                 <TextBlock Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource About}" Classes="studio-title" />
                 <TextBlock
                     Cursor="Hand"
-                    Foreground="{DynamicResource SpaceAccent}"
+                    Foreground="{DynamicResource SpaceAccentText}"
                     Text="{Binding AppName}"
                     Classes="studio-title">
                     <Interaction.Behaviors>

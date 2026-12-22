@@ -21,12 +21,12 @@
         <Setter Property="CornerRadius" Value="0" />
         <Setter Property="MinHeight" Value="36" />
         <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
-        <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+        <Setter Property="Background" Value="{DynamicResource SpaceSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource SpaceRule}" />
         <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector=".studio-page TextBox /template/ Border#PART_BorderElement">
-        <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+        <Setter Property="Background" Value="{DynamicResource SpaceSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource SpaceRule}" />
     </Style>
     <Style Selector=".studio-page TextBox:pointerover /template/ Border#PART_BorderElement">
@@ -47,7 +47,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
     </Style>
     <Style Selector=".studio-page ComboBox /template/ Border#PopupBorder">
-        <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+        <Setter Property="Background" Value="{DynamicResource SpaceSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource SpaceRule}" />
         <Setter Property="CornerRadius" Value="0" />
     </Style>

@@ -42,6 +42,9 @@ internal sealed class DesktopThemeController
             ThemeMode.Default => ThemeVariant.Default,
             ThemeMode.Light => ThemeVariant.Light,
             ThemeMode.Dark => ThemeVariant.Dark,
+            ThemeMode.Apricot => DesktopThemeVariants.Apricot,
+            ThemeMode.Sky => DesktopThemeVariants.Sky,
+            ThemeMode.Mint => DesktopThemeVariants.Mint,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported theme mode.")
         };
     }

@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:appearance="clr-namespace:DownKyi.Desktop.Appearance"
                     xmlns:vmp="clr-namespace:DownKyi.Presentation"
                     xmlns:vm="clr-namespace:DownKyi.ViewModels">
     <ResourceDictionary.ThemeDictionaries>
@@ -8,6 +9,15 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="DownloadWarning">#FF8270</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Apricot}">
+            <SolidColorBrush x:Key="DownloadWarning">#B84B32</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Sky}">
+            <SolidColorBrush x:Key="DownloadWarning">#B64943</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Mint}">
+            <SolidColorBrush x:Key="DownloadWarning">#B64943</SolidColorBrush>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
     <ControlTheme x:Key="DownloadSectionItem" TargetType="ListBoxItem" x:DataType="vmp:TabHeader">
@@ -45,7 +55,7 @@
     </ControlTheme>
     <ControlTheme x:Key="DownloadActionButton" TargetType="Button" BasedOn="{StaticResource PersonalActionButton}">
         <Setter Property="Padding" Value="12,8" />
-        <Setter Property="Background" Value="{DynamicResource SpacePaper}" />
+        <Setter Property="Background" Value="{DynamicResource SpaceSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource SpaceInk}" />
         <Setter Property="BorderBrush" Value="{DynamicResource SpaceRule}" />
         <Setter Property="FontWeight" Value="Normal" />

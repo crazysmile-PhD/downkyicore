@@ -83,6 +83,33 @@
                         CommandParameter="{x:Static settings:ThemeMode.Default}"
                         IsChecked="{Binding ThemeAuto}"
                         Content="{StaticResource ThemeAuto}" />
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="Theme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding ThemeCommand}"
+                        CommandParameter="{x:Static settings:ThemeMode.Apricot}"
+                        IsChecked="{Binding ThemeApricot}"
+                        Content="{StaticResource ThemeApricot}" />
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="Theme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding ThemeCommand}"
+                        CommandParameter="{x:Static settings:ThemeMode.Sky}"
+                        IsChecked="{Binding ThemeSky}"
+                        Content="{StaticResource ThemeSky}" />
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="Theme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding ThemeCommand}"
+                        CommandParameter="{x:Static settings:ThemeMode.Mint}"
+                        IsChecked="{Binding ThemeMint}"
+                        Content="{StaticResource ThemeMint}" />
                 </WrapPanel>
             </StackPanel>
             <StackPanel Margin="0,20,0,0" Orientation="Vertical">

@@ -1,27 +1,99 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:appearance="clr-namespace:DownKyi.Desktop.Appearance"
                     xmlns:vmp="clr-namespace:DownKyi.Presentation">
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="SpacePaper">#F2EFE6</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSurface">#F2EFE6</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceInk">#191B1A</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceMuted">#55564F</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceRule">#C7C4B9</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceHover">#E6E2D8</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceSelection">#F6D1BC</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccent">#EF592D</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccentText">#EF592D</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCarbon">#191B1A</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCream">#F2EFE6</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceProgressTrack">#55564F</SolidColorBrush>
+            <BoxShadows x:Key="SpaceAccentBarShadow">inset 4 0 0 0 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset2Shadow">inset 0 0 0 2 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset3Shadow">inset 0 0 0 3 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusRingShadow">0 0 0 2 #EF592D</BoxShadows>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="SpacePaper">#191B1A</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSurface">#191B1A</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceInk">#F2EFE6</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceMuted">#B3B2A9</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceRule">#4A4C45</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceHover">#30322F</SolidColorBrush>
             <SolidColorBrush x:Key="SpaceSelection">#503124</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccent">#EF592D</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccentText">#EF592D</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCarbon">#191B1A</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCream">#F2EFE6</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceProgressTrack">#55564F</SolidColorBrush>
+            <BoxShadows x:Key="SpaceAccentBarShadow">inset 4 0 0 0 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset2Shadow">inset 0 0 0 2 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset3Shadow">inset 0 0 0 3 #EF592D</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusRingShadow">0 0 0 2 #EF592D</BoxShadows>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Apricot}">
+            <SolidColorBrush x:Key="SpacePaper">#FAF9F5</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSurface">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceInk">#1E1B18</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceMuted">#5F5A52</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceRule">#E4DFD5</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceHover">#F2EDE3</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSelection">#FBE8D6</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccent">#F09D64</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccentText">#A8591C</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCarbon">#1E1B18</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCream">#FAF9F5</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceProgressTrack">#E4DFD5</SolidColorBrush>
+            <BoxShadows x:Key="SpaceAccentBarShadow">inset 4 0 0 0 #F09D64</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset2Shadow">inset 0 0 0 2 #F09D64</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset3Shadow">inset 0 0 0 3 #F09D64</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusRingShadow">0 0 0 2 #F09D64</BoxShadows>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Sky}">
+            <SolidColorBrush x:Key="SpacePaper">#F7F9FB</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSurface">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceInk">#181D22</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceMuted">#525D67</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceRule">#DCE3EA</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceHover">#EAF0F5</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSelection">#DCECF7</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccent">#6EB5E0</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccentText">#236891</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCarbon">#181D22</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCream">#F7F9FB</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceProgressTrack">#DCE3EA</SolidColorBrush>
+            <BoxShadows x:Key="SpaceAccentBarShadow">inset 4 0 0 0 #6EB5E0</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset2Shadow">inset 0 0 0 2 #6EB5E0</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset3Shadow">inset 0 0 0 3 #6EB5E0</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusRingShadow">0 0 0 2 #6EB5E0</BoxShadows>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Mint}">
+            <SolidColorBrush x:Key="SpacePaper">#F6FAF8</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSurface">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceInk">#171E1B</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceMuted">#4F5D57</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceRule">#D9E4DF</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceHover">#E8F0EC</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceSelection">#D7ECE4</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccent">#6BC2A4</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceAccentText">#246B53</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCarbon">#171E1B</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceCream">#F6FAF8</SolidColorBrush>
+            <SolidColorBrush x:Key="SpaceProgressTrack">#D9E4DF</SolidColorBrush>
+            <BoxShadows x:Key="SpaceAccentBarShadow">inset 4 0 0 0 #6BC2A4</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset2Shadow">inset 0 0 0 2 #6BC2A4</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusInset3Shadow">inset 0 0 0 3 #6BC2A4</BoxShadows>
+            <BoxShadows x:Key="SpaceFocusRingShadow">0 0 0 2 #6BC2A4</BoxShadows>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <SolidColorBrush x:Key="SpaceAccent">#EF592D</SolidColorBrush>
-    <SolidColorBrush x:Key="SpaceCarbon">#191B1A</SolidColorBrush>
-    <SolidColorBrush x:Key="SpaceCream">#F2EFE6</SolidColorBrush>
 
     <ControlTheme x:Key="PersonalHeaderArtwork" TargetType="ContentControl">
         <Setter Property="IsHitTestVisible" Value="False" />
@@ -140,12 +212,12 @@
             <Setter Property="Background" Value="{DynamicResource SpaceHover}" />
         </Style>
         <Style Selector="^:selected /template/ Border#ItemSurface">
-            <Setter Property="BoxShadow" Value="inset 4 0 0 0 #EF592D" />
+            <Setter Property="BoxShadow" Value="{DynamicResource SpaceAccentBarShadow}" />
             <Setter Property="Background" Value="{DynamicResource SpaceSelection}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
         </Style>
         <Style Selector="^:focus-visible /template/ Border#ItemSurface">
-            <Setter Property="BoxShadow" Value="inset 0 0 0 2 #EF592D" />
+            <Setter Property="BoxShadow" Value="{DynamicResource SpaceFocusInset2Shadow}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
         </Style>
     </ControlTheme>
@@ -172,7 +244,7 @@
             </ControlTemplate>
         </Setter>
         <Style Selector="^:pointerover, ^:focus-visible">
-            <Setter Property="Foreground" Value="{DynamicResource SpaceAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource SpaceAccentText}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
         </Style>
         <Style Selector="^:pressed">
@@ -244,7 +316,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
         </Style>
         <Style Selector="^:focus-visible /template/ Border#CheckSurface">
-            <Setter Property="BoxShadow" Value="0 0 0 2 #EF592D" />
+            <Setter Property="BoxShadow" Value="{DynamicResource SpaceFocusRingShadow}" />
         </Style>
         <Style Selector="^:disabled">
             <Setter Property="Opacity" Value="0.38" />

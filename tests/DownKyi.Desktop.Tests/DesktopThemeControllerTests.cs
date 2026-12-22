@@ -14,6 +14,9 @@ public sealed class DesktopThemeControllerTests
         Assert.Same(ThemeVariant.Default, DesktopThemeController.ToThemeVariant(ThemeMode.Default));
         Assert.Same(ThemeVariant.Light, DesktopThemeController.ToThemeVariant(ThemeMode.Light));
         Assert.Same(ThemeVariant.Dark, DesktopThemeController.ToThemeVariant(ThemeMode.Dark));
+        Assert.Same(DesktopThemeVariants.Apricot, DesktopThemeController.ToThemeVariant(ThemeMode.Apricot));
+        Assert.Same(DesktopThemeVariants.Sky, DesktopThemeController.ToThemeVariant(ThemeMode.Sky));
+        Assert.Same(DesktopThemeVariants.Mint, DesktopThemeController.ToThemeVariant(ThemeMode.Mint));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             DesktopThemeController.ToThemeVariant((ThemeMode)int.MaxValue));
     }
@@ -36,7 +39,10 @@ public sealed class DesktopThemeControllerTests
                          {
                              (ThemeMode.Light, ThemeVariant.Light),
                              (ThemeMode.Dark, ThemeVariant.Dark),
-                             (ThemeMode.Default, ThemeVariant.Default)
+                             (ThemeMode.Default, ThemeVariant.Default),
+                             (ThemeMode.Apricot, DesktopThemeVariants.Apricot),
+                             (ThemeMode.Sky, DesktopThemeVariants.Sky),
+                             (ThemeMode.Mint, DesktopThemeVariants.Mint)
                          })
                 {
                     using (var settings = new SettingsStore(settingsPath))

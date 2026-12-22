@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:appearance="clr-namespace:DownKyi.Desktop.Appearance">
     <Styles.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -15,6 +16,21 @@
                     <SolidColorBrush x:Key="ConfirmationButtonFill">#3B403B</SolidColorBrush>
                     <SolidColorBrush x:Key="ConfirmationButtonHover">#4A514A</SolidColorBrush>
                     <SolidColorBrush x:Key="ConfirmationButtonPressed">#566056</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Apricot}">
+                    <SolidColorBrush x:Key="ConfirmationButtonFill">#EDE4D8</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonHover">#E2D6C5</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonPressed">#D6C7B2</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Sky}">
+                    <SolidColorBrush x:Key="ConfirmationButtonFill">#E2EBF2</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonHover">#D3E1EC</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonPressed">#C3D6E5</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="{x:Static appearance:DesktopThemeVariants.Mint}">
+                    <SolidColorBrush x:Key="ConfirmationButtonFill">#DFECE6</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonHover">#CEE1D9</SolidColorBrush>
+                    <SolidColorBrush x:Key="ConfirmationButtonPressed">#BDD6CB</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <ControlTheme x:Key="ConfirmationActionButton" TargetType="Button">
