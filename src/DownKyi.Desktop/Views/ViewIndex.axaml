@@ -179,7 +179,7 @@
                     </Grid>
                 </Viewbox>
             </Grid>
-            <Grid x:Name="IndexSearch" Grid.Row="2" ColumnDefinitions="*,92">
+            <Grid x:Name="IndexSearch" Grid.Row="2" ColumnDefinitions="*,108">
                 <Border x:Name="IndexSearchBorder" BorderThickness="0" CornerRadius="0">
                     <TextBox x:Name="NameInputUrl" Classes="index-search-input" TabIndex="0" Height="64" Padding="16,0"
                              VerticalContentAlignment="Center" CornerRadius="0" FontSize="15"

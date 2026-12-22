@@ -73,7 +73,7 @@
                     Grid.Column="1"
                     Spacing="16"
                     HorizontalAlignment="Center">
-                    <Border Name="LoginQrPaper" Background="White" Padding="16">
+                    <Border Name="LoginQrPaper" Background="White" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1" Padding="16">
                         <Grid Width="200" Height="200">
                             <Image
                                 Name="NameLoginQrCode"
