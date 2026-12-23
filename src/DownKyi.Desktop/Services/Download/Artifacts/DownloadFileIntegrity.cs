@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -12,7 +13,8 @@ internal static class DownloadFileIntegrity
         string? file,
         long expectedBytes = 0,
         long receivedBytes = 0,
-        long totalBytesToReceive = 0)
+        long totalBytesToReceive = 0,
+        bool published = false)
     {
         if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
         {
@@ -20,7 +22,7 @@ internal static class DownloadFileIntegrity
         }
 
         var path = file;
-        if (File.Exists($"{path}.download"))
+        if (!published && File.Exists($"{path}.download"))
         {
             return DownloadFileIntegrityResult.Invalid("Downloaded media file still has an unfinished sidecar.");
         }
@@ -35,7 +37,7 @@ internal static class DownloadFileIntegrity
                 $"Downloaded media file length does not match the server. expectedBytes={requiredBytes}; receivedBytes={receivedBytes}; actualBytes={actualBytes}");
         }
 
-        if (LooksLikeErrorPayload(path))
+        if (LooksLikeErrorPayload(path, published))
         {
             return DownloadFileIntegrityResult.Invalid("Downloaded media file looks like an error payload instead of media.");
         }
@@ -52,10 +54,15 @@ internal static class DownloadFileIntegrity
         return Check(file, expectedBytes, receivedBytes, totalBytesToReceive).IsUsable;
     }
 
-    public static DownloadFileIntegrityResult CheckXml(string? file, XName expectedRoot)
+    public static DownloadFileIntegrityResult CheckXml(
+        string? file,
+        XName expectedRoot,
+        bool published = false,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expectedRoot);
-        var basicIntegrity = Check(file);
+        cancellationToken.ThrowIfCancellationRequested();
+        var basicIntegrity = Check(file, published: published);
         if (!basicIntegrity.IsUsable)
         {
             return basicIntegrity;
@@ -72,6 +79,7 @@ internal static class DownloadFileIntegrity
             XName? rootName = null;
             while (reader.Read())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
                 {
                     rootName = XName.Get(reader.LocalName, reader.NamespaceURI);
@@ -96,7 +104,7 @@ internal static class DownloadFileIntegrity
         }
     }
 
-    private static bool LooksLikeErrorPayload(string file)
+    private static bool LooksLikeErrorPayload(string file, bool requireReadable)
     {
         try
         {
@@ -116,14 +124,25 @@ internal static class DownloadFileIntegrity
                    sample.StartsWith("{\"code\"", StringComparison.OrdinalIgnoreCase) ||
                    sample.StartsWith("{\"error\"", StringComparison.OrdinalIgnoreCase);
         }
-        catch (IOException)
+        catch (IOException) when (!requireReadable)
         {
             return false;
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException) when (!requireReadable)
         {
             return false;
         }
+    }
+}
+
+internal readonly record struct DownloadFileStamp(long Length, DateTime LastWriteUtc)
+{
+    public static DownloadFileStamp? Read(string path)
+    {
+        var file = new FileInfo(path);
+        return file.Exists && file.Length > 0 && (file.Attributes & FileAttributes.ReparsePoint) == 0
+            ? new DownloadFileStamp(file.Length, file.LastWriteTimeUtc)
+            : null;
     }
 }
 

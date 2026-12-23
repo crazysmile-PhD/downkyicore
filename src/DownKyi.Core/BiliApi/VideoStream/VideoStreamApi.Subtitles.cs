@@ -101,7 +101,8 @@ public static partial class VideoStreamApi
         Action<Exception>? reportParseFailure,
         CancellationToken cancellationToken,
         IReadOnlyCollection<long>? selectedTrackIds = null,
-        SubtitleTrackPreference? preference = null)
+        SubtitleTrackPreference? preference = null,
+        IReadOnlySet<long>? reusableTrackIds = null)
     {
         ArgumentNullException.ThrowIfNull(keys);
         var subRipTexts = new List<SubRipText>();
@@ -134,11 +135,20 @@ public static partial class VideoStreamApi
             return new SubtitleFetchResult(subRipTexts, expectedTrackIds);
         }
 
+        long? firstTrackId = null;
+        var reusedTrackLabels = new List<string>();
         foreach (var subtitle in availableSubtitles)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (effectiveTrackIds != null && !effectiveTrackIds.Contains(subtitle.Id))
             {
+                continue;
+            }
+
+            firstTrackId ??= subtitle.Id;
+            if (reusableTrackIds?.Contains(subtitle.Id) == true)
+            {
+                reusedTrackLabels.Add(subtitle.LanDoc);
                 continue;
             }
 
@@ -194,7 +204,11 @@ public static partial class VideoStreamApi
             }
         }
 
-        return new SubtitleFetchResult(subRipTexts, expectedTrackIds);
+        return new SubtitleFetchResult(subRipTexts, expectedTrackIds)
+        {
+            FirstTrackId = firstTrackId,
+            ReusedTrackLabels = reusedTrackLabels
+        };
     }
 
     private static string? NormalizeSubtitleUrl(string? subtitleUrl)
@@ -234,4 +248,9 @@ public static partial class VideoStreamApi
 
 public sealed record SubtitleFetchResult(
     IReadOnlyList<SubRipText> Subtitles,
-    IReadOnlyCollection<long> ExpectedTrackIds);
+    IReadOnlyCollection<long> ExpectedTrackIds)
+{
+    public long? FirstTrackId { get; init; }
+
+    public IReadOnlyList<string> ReusedTrackLabels { get; init; } = [];
+}

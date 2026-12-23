@@ -113,7 +113,7 @@ internal sealed class DownloadActivityPresenter
         var isNotFound = error.Kind == OperationErrorKind.NotFound;
         var canRetry = !isNotFound && error.Code is not ("download.publish.reconcile"
             or "download.media.recreate-task" or "download.resolve.recreate-task" or "download.media.contract"
-            or "download.media.durl-audio-only" or "download.cover.convert" or "download.validate.published-missing");
+            or "download.media.durl-audio-only" or "download.cover.convert");
         var resourceKey = error.Code switch
         {
             "download.transfer.tls.untrusted" => "DownloadTlsUntrusted",
@@ -277,6 +277,7 @@ internal sealed class DownloadActivityPresenter
             "download.publish.reconcile" => "DownloadFailurePublicationRecoveryDetails",
 
             "download.validate.published-missing" => "DownloadFailurePublishedArtifactDetails",
+            "download.validate.published-invalid" => "DownloadFailureInvalidPublishedArtifactDetails",
 
             "download.transfer.network"
             or "download.transfer.slow-source"

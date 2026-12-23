@@ -230,7 +230,8 @@
     <system:String x:Key="DownloadFailureRuntimeDetails">The download service cannot continue. Restart DownKyi. If it still fails, export a diagnostic package from Settings → About &amp; Feedback.</system:String>
     <system:String x:Key="DownloadFailureLegacyDetails">This task uses a retired downloader and cannot be retried directly. Parse the video again and create a new task.</system:String>
     <system:String x:Key="DownloadFailurePublicationRecoveryDetails">The previous output file’s final state cannot be confirmed safely, so this task cannot be retried directly. Check for a file with the same name, delete this failed task, then parse the video again and create a new task.</system:String>
-    <system:String x:Key="DownloadFailurePublishedArtifactDetails">A finalized download file is missing or damaged, so the original task cannot be retried directly. Move or delete any damaged file with the same name, delete this failed task, then parse the video again and create a new task.</system:String>
+    <system:String x:Key="DownloadFailurePublishedArtifactDetails">A previously saved file is missing. Select “Download again” to restore missing files and keep the valid ones.</system:String>
+    <system:String x:Key="DownloadFailureInvalidPublishedArtifactDetails">A previously saved file is damaged or unreadable. Check its permissions or move the damaged file, then select “Download again”. Existing files will be preserved.</system:String>
     <system:String x:Key="DownloadFailureGenericDetails">The cause is not yet known. Select Download again. If it fails again, export a diagnostic package from Settings → About &amp; Feedback.</system:String>
     <system:String x:Key="SubtitleDownloadFailed">Subtitle download failed</system:String>
     <system:String x:Key="DownloadRuntimeUnavailable">The download service failed to start. Restart DownKyi and check the logs.</system:String>

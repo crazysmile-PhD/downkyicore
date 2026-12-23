@@ -8,6 +8,47 @@ namespace DownKyi.Tests;
 
 public sealed class ResolvePlaybackStageTests
 {
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    public async Task RepairWithPublishedMediaSkipsPlaybackAndTransfers(
+        bool audio,
+        bool video,
+        bool durl)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) =>
+                throw new InvalidOperationException("Published media must not require playback.")
+        };
+        using var fixture = await MediaStageFixture.CreateAsync(
+            durl ? CreateDurlPlayUrl() : video ? CreateVideoOnlyPlayUrl() : CreateAudioOnlyPlayUrl(),
+            downloadAudio: audio,
+            downloadVideo: video,
+            apiClient: client);
+        var context = fixture.Context;
+        context.StagingDirectory = Path.Combine(context.DownloadDirectory!, "retry");
+        var published = context.Input.OutputBasePath + (video ? ".mp4" : ".m4a");
+        await File.WriteAllBytesAsync(published, [1, 2, 3], token);
+        Assert.True(context.RestorePublishedArtifact("media", published, token).IsSuccess);
+        var resolve = new ResolvePlaybackStage(
+            new TestDesktopInteractionContext().Notifications,
+            fixture.Presenter,
+            new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, client),
+            NullLogger<ResolvePlaybackStage>.Instance);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [resolve, fixture.Stage, new ValidateStage()], context, token);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Message);
+        Assert.Null(context.PlayUrl);
+        Assert.Empty(fixture.Backend.Requests);
+        Assert.Empty(context.ValidatedOutput!.PendingArtifacts);
+        Assert.Empty(Directory.EnumerateFiles(context.StagingDirectory));
+    }
+
     [Fact]
     public async Task UnavailablePlaybackReturnsSelectionFailureWithoutPublishingPlayUrl()
     {

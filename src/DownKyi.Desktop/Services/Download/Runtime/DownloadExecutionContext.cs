@@ -6,12 +6,17 @@ using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
 internal sealed class DownloadExecutionContext
 {
     private readonly Action<DownloadTaskId, CancellationToken> _ensureActive;
+    private readonly Dictionary<string, string> _missingPublishedArtifacts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _unpublishedArtifacts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DownloadFileStamp> _publishedStamps = new(StringComparer.Ordinal);
+    private (string Path, DownloadFileStamp Stamp)? _validatedXml;
 
     public DownloadExecutionContext(
         DownloadTaskId taskId,
@@ -39,14 +44,105 @@ internal sealed class DownloadExecutionContext
 
     public Dictionary<string, string> PublishedArtifacts { get; } = new(StringComparer.Ordinal);
 
-    public Dictionary<string, string> UnpublishedArtifacts { get; } = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, string> MissingPublishedArtifacts => _missingPublishedArtifacts;
 
-    public bool ArtifactsValidated { get; private set; }
+    public IReadOnlyDictionary<string, string> UnpublishedArtifacts => _unpublishedArtifacts;
 
-    public DownloadActionExecutionSummary ActionResults { get; } = new();
+    public DownloadActionExecutionSummary? ValidatedOutput { get; set; }
+
+    public DownloadPublishingArtifact? VerifiedPendingArtifact { get; init; }
 
     public bool HasPublished(string key) =>
         PublishedArtifacts.TryGetValue(key, out var path) && File.Exists(path);
+
+    public OperationResult RestorePublishedArtifact(string key, string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
+                || DownloadFileStamp.Read(path) is not { } stamp)
+            {
+                return InvalidDestination();
+            }
+
+            var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
+                ? DownloadFileIntegrity.CheckXml(path, "i", published: true, cancellationToken)
+                : DownloadFileIntegrity.Check(path, published: true);
+            if (!integrity.IsUsable || DownloadFileStamp.Read(path) != stamp)
+            {
+                return InvalidDestination();
+            }
+
+            RecordPublishedArtifact(key, path, stamp);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            _missingPublishedArtifacts.Add(key, path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return InvalidDestination();
+        }
+
+        return OperationResult.Success();
+
+        static OperationResult InvalidDestination() =>
+            OperationResult.Failure(new OperationError(
+                "download.validate.published-invalid",
+                "A previously published file is invalid or inaccessible.",
+                OperationErrorKind.Conflict));
+    }
+
+    public void RecordPublishedArtifact(string key, string path, DownloadFileStamp stamp)
+    {
+        PublishedArtifacts[key] = path;
+        _publishedStamps[path] = stamp;
+        _missingPublishedArtifacts.Remove(key);
+    }
+
+    public DownloadFileIntegrityResult CheckPublishedFile(string path)
+    {
+        if (_publishedStamps.TryGetValue(path, out var expected))
+        {
+            return DownloadFileStamp.Read(path) == expected
+                ? DownloadFileIntegrityResult.Valid()
+                : DownloadFileIntegrityResult.Invalid("The published file changed.");
+        }
+
+        return DownloadFileIntegrity.Check(path, published: true);
+    }
+
+    public DownloadFileIntegrityResult CheckDanmakuXml(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (DownloadFileStamp.Read(path) is not { } stamp)
+        {
+            return DownloadFileIntegrityResult.Invalid("The XML file is missing or invalid.");
+        }
+
+        if (_validatedXml == (path, stamp))
+        {
+            return DownloadFileIntegrity.Check(path);
+        }
+
+        var result = DownloadFileIntegrity.CheckXml(path, "i", cancellationToken: cancellationToken);
+        if (result.IsUsable)
+        {
+            if (DownloadFileStamp.Read(path) != stamp)
+            {
+                return DownloadFileIntegrityResult.Invalid("The XML file changed while being validated.");
+            }
+
+            _validatedXml = (path, stamp);
+        }
+
+        return result;
+    }
 
     public void RecordUnpublishedArtifact(string key, string path)
     {
@@ -54,20 +150,20 @@ internal sealed class DownloadExecutionContext
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!HasPublished(key))
         {
-            UnpublishedArtifacts[key] = path;
-            ArtifactsValidated = false;
+            _unpublishedArtifacts[key] = path;
+            ValidatedOutput = null;
         }
     }
 
-    public void MarkArtifactsValidated() => ArtifactsValidated = true;
+    public string? PublishedMediaPath => PublishedArtifacts.GetValueOrDefault("media");
 
-    public bool HasUsablePublishedMedia() =>
-        PublishedArtifacts.TryGetValue("media", out var path) &&
-        DownloadFileIntegrity.Check(path).IsUsable;
+    public bool HasUsablePublishedMedia() => PublishedMediaPath is { } path && CheckPublishedFile(path).IsUsable;
+
+    public bool HasFinalMedia => PublishedMediaPath != null || VerifiedPendingArtifact is { Key: "media" };
 
     public bool TryReuseStagedMedia()
     {
-        if (HasPublished("media"))
+        if (PublishedMediaPath != null)
         {
             return true;
         }
@@ -75,6 +171,13 @@ internal sealed class DownloadExecutionContext
         if (StagingDirectory == null)
         {
             return false;
+        }
+
+        if (VerifiedPendingArtifact is { Key: "media" } pending)
+        {
+            OutputMedia = Path.Combine(StagingDirectory, pending.FileName);
+            MediaSucceeded = true;
+            return true;
         }
 
         foreach (var path in DownloadOutputLayout.GetReusableStagedMediaPaths(
@@ -106,9 +209,25 @@ internal sealed class DownloadExecutionContext
 
     public IReadOnlyList<DurlDownloadResult> DurlDownloads { get; set; } = [];
 
-    public string? OutputMedia { get; set; }
+    public string? OutputMedia
+    {
+        get;
+        set
+        {
+            field = value;
+            ValidatedOutput = null;
+        }
+    }
 
-    public bool MediaSucceeded { get; set; } = true;
+    public bool MediaSucceeded
+    {
+        get;
+        set
+        {
+            field = value;
+            ValidatedOutput = null;
+        }
+    } = true;
 
     public string? DanmakuFile { get; set; }
 
@@ -127,11 +246,15 @@ internal sealed class DownloadExecutionContext
         var (preferred, fallback) = Input.StreamType is PlayStreamType.Bangumi or PlayStreamType.Cheese
             ? (PageCoverFile, CoverFile)
             : (CoverFile, PageCoverFile);
-        return DownloadFileIntegrity.Check(preferred).IsUsable
+        return IsUsable(preferred)
             ? preferred
-            : DownloadFileIntegrity.Check(fallback).IsUsable
+            : IsUsable(fallback)
                 ? fallback
                 : null;
+
+        bool IsUsable(string? path) => path != null && (_publishedStamps.ContainsKey(path)
+            ? CheckPublishedFile(path).IsUsable
+            : DownloadFileIntegrity.Check(path).IsUsable);
     }
 
     public bool NeedsAudio => Input.RequestedContent.Audio;
@@ -144,7 +267,7 @@ internal sealed class DownloadExecutionContext
 
     public bool NeedsPendingVideo => NeedsVideo && VideoFile == null;
 
-    public bool NeedsPendingMedia => NeedsPendingAudio || NeedsPendingVideo;
+    public bool NeedsPendingMedia => !HasFinalMedia && (NeedsPendingAudio || NeedsPendingVideo);
 
     public bool NeedsDanmaku => Input.RequestedContent.Danmaku;
 

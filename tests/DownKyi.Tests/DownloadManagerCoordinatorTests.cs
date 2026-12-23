@@ -121,6 +121,123 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("private-token", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("missing", 1)]
+    [InlineData("valid", 0)]
+    [InlineData("damaged", 0)]
+    [InlineData("unavailable", 1)]
+    [InlineData("collision", 1)]
+    public async Task DownloadAgainRepairsOnlyMissingPublishedFiles(string coverState, int expectedRequests)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var item = manager.CreateDownloadingItem("repair", DownloadStatus.WaitForDownload);
+        item.DownloadBase.CoverUrl = "https://example.test/main.jpg";
+        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
+        {
+            Video = true,
+            Cover = true,
+            MediaKind = DownloadMediaKind.Dash
+        };
+        item.Downloading.PlayStreamType = PlayStreamType.Video;
+        manager.State.AddDownloading(item);
+        await manager.Storage.AddDownloadingAsync(item, token);
+        var id = new DownloadTaskId(item.DownloadBase.Id);
+        await manager.StateWriter.StartAsync(id, token);
+        var media = manager.CreateFile("repair.mp4", "original media");
+        var cover = manager.CreateFile("repair.Cover.jpg", "original cover");
+        await RecordAsync("cover", cover);
+        await RecordAsync("media", media);
+        await manager.StateWriter.FailAsync(id, new DownloadFailure("download.validate.published-missing", "Missing", false), token);
+        if (coverState == "damaged")
+        {
+            await File.WriteAllBytesAsync(cover, [], token);
+        }
+        else if (coverState != "valid")
+        {
+            File.Delete(cover);
+        }
+
+        var requests = 0;
+        var api = new TestBilibiliApiClient
+        {
+            DownloadFileAsyncHandler = async (_, destination, cancellationToken) =>
+            {
+                requests++;
+                if (coverState == "unavailable")
+                {
+                    throw new HttpRequestException("Missing", null, HttpStatusCode.NotFound);
+                }
+                if (coverState == "collision")
+                {
+                    await File.WriteAllTextAsync(cover, "foreign", cancellationToken).ConfigureAwait(true);
+                }
+                await File.WriteAllTextAsync(destination, "restored cover", cancellationToken).ConfigureAwait(true);
+            }
+        };
+        var artifacts = new DownloadArtifactsStage(
+            new DownloadArtifactWriter(new TestWbiKeyProvider(), manager.StateWriter, NullLogger.Instance, api),
+            new DownloadActivityPresenter(manager.Storage, manager.StateWriter));
+        var fileService = new DownloadTaskFileService(
+            NullLogger<DownloadTaskFileService>.Instance, manager.Staging, manager.StateWriter,
+            DownloadHistoryService.CreateForSharedStore(manager.Store));
+        var finalize = new FinalizeStage(manager.Storage, manager.StateWriter,
+            new DownloadCompletionProjector(manager.State, manager.Storage, new CoordinatorContext.ImmediateUiDispatcher()),
+            fileService, TimeProvider.System, NullLogger<FinalizeStage>.Instance);
+        var pipeline = new DownloadPipeline(
+            new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging),
+            [artifacts, new ValidateStage(), finalize], manager.StateWriter, fileService,
+            new DownloadTaskShutdownRecovery(manager.TaskService, manager.StateWriter), NullLogger.Instance);
+
+        await manager.Coordinator.ToggleAsync(item, token);
+        await manager.StateWriter.StartAsync(id, token);
+        await pipeline.ExecuteAsync(id, token);
+
+        Assert.Equal(expectedRequests, requests);
+        Assert.Equal("original media", await File.ReadAllTextAsync(media, token));
+        if (coverState is "missing" or "valid")
+        {
+            var history = Assert.Single(manager.State.Downloaded).HistoryRecord;
+            Assert.Equal(media, history.PublishedArtifacts["media"]);
+            Assert.Equal(cover, history.PublishedArtifacts["cover"]);
+            Assert.Equal(coverState == "valid" ? "original cover" : "restored cover", await File.ReadAllTextAsync(cover, token));
+            Assert.Null(await manager.Store.FindAsync(id, token));
+            return;
+        }
+
+        Assert.Empty(manager.State.Downloaded);
+        var failed = await manager.GetTaskAsync(item);
+        Assert.Equal(DownloadPhase.Failed, failed.Phase);
+        Assert.Equal(cover, failed.Output.PublishedArtifacts["cover"]);
+        Assert.NotNull(failed.Failure);
+        Assert.True(failed.Failure.IsTransient);
+        if (coverState == "damaged")
+        {
+            Assert.Equal("download.validate.published-invalid", failed.Failure.Code);
+            Assert.Empty(await File.ReadAllBytesAsync(cover, token));
+        }
+        else if (coverState == "collision")
+        {
+            Assert.Equal("download.publish.collision", failed.Failure.Code);
+            Assert.Equal("foreign", await File.ReadAllTextAsync(cover, token));
+        }
+        else
+        {
+            Assert.Equal("download.validate.published-missing", failed.Failure.Code);
+            Assert.False(File.Exists(cover));
+        }
+
+        async Task RecordAsync(string key, string path)
+        {
+            var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(true);
+            var publishing = new DownloadPublishingArtifact(key, Path.GetFileName(path), bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)));
+            await manager.StateWriter.BeginPublishingArtifactAsync(id, publishing, token).ConfigureAwait(true);
+            await manager.StateWriter.RecordPublishedArtifactAsync(id, publishing, path, token).ConfigureAwait(true);
+        }
+    }
+
     [Fact]
     public async Task UserDeletionLogsCancellationWithSafeTaskIdentifier()
     {
@@ -864,7 +981,7 @@ public sealed class DownloadManagerCoordinatorTests
             }
         }
 
-        private sealed class ImmediateUiDispatcher : IUiDispatcher
+        internal sealed class ImmediateUiDispatcher : IUiDispatcher
         {
             public Task InvokeAsync(Action action)
             {

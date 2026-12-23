@@ -86,7 +86,8 @@ internal static class DownloadTaskProjectionMapper
         item.IsToggleVisible = !task.Transfer.HasLegacyProvenance
                                && (task.Phase != DownloadPhase.Failed
                                    || task.Failure is not { IsTransient: false }
-                                   || task.Failure.Code == "download.playback.selection-unavailable");
+                                   || task.Failure.Code is "download.playback.selection-unavailable"
+                                       or "download.validate.published-missing");
         item.Failure = task.Failure;
         var downloading = item.Downloading;
         downloading.Id = task.Id.Value;

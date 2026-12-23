@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -18,33 +19,34 @@ internal sealed class ValidateStage : IDownloadPipelineStage
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        context.ValidatedOutput = null;
         context.EnsureActive(cancellationToken);
-        DownloadActionResultEvaluator.Evaluate(context);
-        if (context.NeedsMedia)
+        if (context.PublishedArtifacts.Values.Any(path => !context.CheckPublishedFile(path).IsUsable)
+            || context.MissingPublishedArtifacts.Keys.Any(key => key == "media"
+                ? !context.NeedsMedia
+                : !context.UnpublishedArtifacts.ContainsKey(key)))
         {
-            var hasPublishedMedia = context.PublishedArtifacts.TryGetValue(
-                "media",
-                out var publishedMedia);
-            var mediaFile = hasPublishedMedia ? publishedMedia : context.OutputMedia;
-            if (!context.MediaSucceeded ||
-                (hasPublishedMedia
-                    ? !context.HasUsablePublishedMedia()
-                    : !File.Exists(mediaFile)))
-            {
-                return Task.FromResult(DownloadStageResult.Failure(
-                    hasPublishedMedia
-                        ? "download.validate.published-missing"
-                        : "download.validate.media",
-                    "The finalized media file is missing or invalid.",
-                    OperationErrorKind.Validation));
-            }
+            return Task.FromResult(DownloadStageResult.Failure(
+                "download.validate.published-missing",
+                "A previously published file is missing or could not be restored.",
+                OperationErrorKind.Conflict));
+        }
+
+        var actions = DownloadActionResultEvaluator.Evaluate(context);
+        var hasPublishedMedia = context.PublishedMediaPath != null;
+        if (context.NeedsMedia && (!context.MediaSucceeded || !hasPublishedMedia && !File.Exists(context.OutputMedia)))
+        {
+            return Task.FromResult(DownloadStageResult.Failure(
+                "download.validate.media",
+                "The finalized media file is missing or invalid.",
+                OperationErrorKind.Validation));
         }
 
         if (context.NeedsDanmaku &&
             DownloadOutputLayout.GetDanmakuOutputPaths(
                     context.WorkingBasePath,
                     context.Input.DanmakuSettings.OutputFormat)
-                .Any(output => !HasUsableDanmakuOutput(context, output)))
+                .Any(output => !HasUsableDanmakuOutput(context, output, cancellationToken)))
         {
             return Task.FromResult(DownloadStageResult.Failure(
                 "download.validate.danmaku",
@@ -60,15 +62,6 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.Validation));
         }
 
-        if (context.PublishedArtifacts.Values.Any(path =>
-                !DownloadFileIntegrity.Check(path).IsUsable))
-        {
-            return Task.FromResult(DownloadStageResult.Failure(
-                "download.validate.published-missing",
-                "A recorded published artifact is missing or invalid.",
-                OperationErrorKind.Validation));
-        }
-
         if (context.UnpublishedArtifacts.Values.Any(path =>
                 !DownloadFileIntegrity.Check(path).IsUsable))
         {
@@ -78,7 +71,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.Validation));
         }
 
-        if (!context.ActionResults.HasSucceeded)
+        if (!actions.ContainsValue(DownloadActionResultStatus.Succeeded))
         {
             return Task.FromResult(DownloadStageResult.Failure(
                 "download.validate.no-resource",
@@ -86,22 +79,46 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.NotFound));
         }
 
-        context.MarkArtifactsValidated();
+        var pending = context.UnpublishedArtifacts.ToImmutableArray();
+        if (context.NeedsMedia && !hasPublishedMedia)
+        {
+            pending = pending.Add(new("media", context.OutputMedia!));
+        }
+
+        if (context.VerifiedPendingArtifact is { } publishing && !context.HasPublished(publishing.Key))
+        {
+            var inFlight = pending.FirstOrDefault(artifact => artifact.Key == publishing.Key
+                && Path.GetFileName(artifact.Value) == publishing.FileName);
+            if (inFlight.Key == null)
+            {
+                return Task.FromResult(DownloadStageResult.Failure(
+                    "download.publish.reconcile",
+                    "The pending download artifact could not be safely resumed.",
+                    OperationErrorKind.Conflict));
+            }
+
+            pending = pending.Remove(inFlight).Insert(0, inFlight);
+        }
+
+        context.ValidatedOutput = new DownloadActionExecutionSummary(actions, pending);
         return Task.FromResult<OperationResult<DownloadStageResult>>(
             DownloadStageResult.Success(Name));
     }
 
     private static bool HasUsableDanmakuOutput(
         DownloadExecutionContext context,
-        DownloadDanmakuOutputPath output)
+        DownloadDanmakuOutputPath output,
+        CancellationToken cancellationToken)
     {
         var key = DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind);
-        var path = context.PublishedArtifacts.TryGetValue(key, out var published)
-            ? published
-            : output.File;
+        if (context.PublishedArtifacts.TryGetValue(key, out var published))
+        {
+            return context.CheckPublishedFile(published).IsUsable;
+        }
+
         return output.Kind == DownloadDanmakuOutputKind.Xml
-            ? DownloadFileIntegrity.CheckXml(path, "i").IsUsable
-            : DownloadFileIntegrity.Check(path).IsUsable;
+            ? context.CheckDanmakuXml(output.File, cancellationToken).IsUsable
+            : DownloadFileIntegrity.Check(output.File).IsUsable;
     }
 
     private static bool HasCompleteSubtitleOutput(DownloadExecutionContext context)
@@ -144,7 +161,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
     {
         var artifactKey = DownloadArtifactIdentity.GetSubtitleArtifactKey(trackId);
         return context.PublishedArtifacts.TryGetValue(artifactKey, out var publishedFile)
-               && DownloadFileIntegrity.Check(publishedFile).IsUsable
-               || DownloadFileIntegrity.Check(stagedFile).IsUsable;
+            ? context.CheckPublishedFile(publishedFile).IsUsable
+            : DownloadFileIntegrity.Check(stagedFile).IsUsable;
     }
 }
