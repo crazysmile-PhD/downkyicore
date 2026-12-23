@@ -21,13 +21,23 @@ internal sealed class ValidateStage : IDownloadPipelineStage
         ArgumentNullException.ThrowIfNull(context);
         context.ValidatedOutput = null;
         context.EnsureActive(cancellationToken);
-        var actions = DownloadActionResultEvaluator.Evaluate(context);
-        var hasPublishedMedia = context.PublishedArtifacts.ContainsKey("media");
-        if (context.NeedsMedia && (!context.MediaSucceeded ||
-            (hasPublishedMedia ? !context.HasUsablePublishedMedia() : !File.Exists(context.OutputMedia))))
+        if (context.PublishedArtifacts.Values.Any(path => !DownloadFileIntegrity.Check(path).IsUsable)
+            || context.MissingPublishedArtifacts.Keys.Any(key => key == "media"
+                ? !context.NeedsMedia
+                : !context.UnpublishedArtifacts.ContainsKey(key)))
         {
             return Task.FromResult(DownloadStageResult.Failure(
-                hasPublishedMedia ? "download.validate.published-missing" : "download.validate.media",
+                "download.validate.published-missing",
+                "A previously published file is missing or could not be restored.",
+                OperationErrorKind.Conflict));
+        }
+
+        var actions = DownloadActionResultEvaluator.Evaluate(context);
+        var hasPublishedMedia = context.PublishedMediaPath != null;
+        if (context.NeedsMedia && (!context.MediaSucceeded || !hasPublishedMedia && !File.Exists(context.OutputMedia)))
+        {
+            return Task.FromResult(DownloadStageResult.Failure(
+                "download.validate.media",
                 "The finalized media file is missing or invalid.",
                 OperationErrorKind.Validation));
         }
@@ -52,15 +62,6 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.Validation));
         }
 
-        if (context.PublishedArtifacts.Values.Any(path =>
-                !DownloadFileIntegrity.Check(path).IsUsable))
-        {
-            return Task.FromResult(DownloadStageResult.Failure(
-                "download.validate.published-missing",
-                "A recorded published artifact is missing or invalid.",
-                OperationErrorKind.Validation));
-        }
-
         if (context.UnpublishedArtifacts.Values.Any(path =>
                 !DownloadFileIntegrity.Check(path).IsUsable))
         {
@@ -82,6 +83,20 @@ internal sealed class ValidateStage : IDownloadPipelineStage
         if (context.NeedsMedia && !hasPublishedMedia)
         {
             pending = pending.Add(new("media", context.OutputMedia!));
+        }
+
+        if (context.Input.PendingPublicationKey is { } key && !context.HasPublished(key))
+        {
+            var inFlight = pending.FirstOrDefault(artifact => artifact.Key == key);
+            if (inFlight.Key == null)
+            {
+                return Task.FromResult(DownloadStageResult.Failure(
+                    "download.publish.reconcile",
+                    "The pending download artifact could not be safely resumed.",
+                    OperationErrorKind.Conflict));
+            }
+
+            pending = pending.Remove(inFlight).Insert(0, inFlight);
         }
 
         context.ValidatedOutput = new DownloadActionExecutionSummary(actions, pending);

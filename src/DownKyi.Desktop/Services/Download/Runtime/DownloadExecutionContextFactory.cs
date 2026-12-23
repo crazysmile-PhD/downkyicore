@@ -48,10 +48,15 @@ internal sealed class DownloadExecutionContextFactory
         }
 
         // Reconciliation publishes a committed snapshot. Freeze only that state.
-        return OperationResult.Success(Create(taskId));
+        return TryCreate(taskId, cancellationToken);
     }
 
-    public DownloadExecutionContext Create(DownloadTaskId taskId)
+    public DownloadExecutionContext Create(DownloadTaskId taskId) =>
+        TryCreate(taskId, CancellationToken.None).RequireValue();
+
+    private OperationResult<DownloadExecutionContext> TryCreate(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskId);
         var task = _projectionStore.GetRequiredSnapshot(taskId);
@@ -68,10 +73,15 @@ internal sealed class DownloadExecutionContextFactory
 
         foreach (var artifact in task.Output.PublishedArtifacts)
         {
-            context.PublishedArtifacts.Add(artifact.Key, artifact.Value);
+            cancellationToken.ThrowIfCancellationRequested();
+            var restored = context.RestorePublishedArtifact(artifact.Key, artifact.Value);
+            if (!restored.IsSuccess)
+            {
+                return OperationResult.Failure<DownloadExecutionContext>(restored.Error!);
+            }
         }
 
-        return context;
+        return OperationResult.Success(context);
     }
 
     internal static DownloadExecutionInput CreateInput(
@@ -85,6 +95,7 @@ internal sealed class DownloadExecutionContextFactory
             OutputFormat = ResolveDanmakuOutputFormat(
                 task.Plan.RequestedContent,
                 task.Plan.TransferFiles,
+                task.Output.PublishedArtifacts,
                 settings.Danmaku.OutputFormat)
         };
         return new DownloadExecutionInput(
@@ -97,12 +108,16 @@ internal sealed class DownloadExecutionContextFactory
             (Core.BiliApi.VideoStream.PlayStreamType)task.Plan.StreamType,
             task.Plan.NfoRequest,
             settings.Video,
-            danmakuSettings);
+            danmakuSettings)
+        {
+            PendingPublicationKey = task.Output.PublishingArtifact?.Key
+        };
     }
 
     private static DanmakuOutputFormat ResolveDanmakuOutputFormat(
         DownloadContentSelection requestedContent,
         ImmutableDictionary<string, string> transferFiles,
+        ImmutableDictionary<string, string> publishedArtifacts,
         DanmakuOutputFormat currentFormat)
     {
         if (requestedContent.DanmakuOutputFormat is { } plannedFormat)
@@ -120,6 +135,13 @@ internal sealed class DownloadExecutionContextFactory
 
         var hasAss = transferFiles.ContainsKey(DownloadArtifactIdentity.DanmakuAssTransferKey);
         var hasXml = transferFiles.ContainsKey(DownloadArtifactIdentity.DanmakuXmlTransferKey);
+        if (!hasAss && !hasXml && currentFormat == DanmakuOutputFormat.AssAndXml)
+        {
+            return currentFormat;
+        }
+
+        hasAss |= publishedArtifacts.ContainsKey(DownloadArtifactIdentity.DanmakuAssTransferKey);
+        hasXml |= publishedArtifacts.ContainsKey(DownloadArtifactIdentity.DanmakuXmlTransferKey);
         return (hasAss, hasXml) switch
         {
             (true, true) => DanmakuOutputFormat.AssAndXml,

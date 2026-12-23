@@ -12,7 +12,8 @@ internal static class DownloadFileIntegrity
         string? file,
         long expectedBytes = 0,
         long receivedBytes = 0,
-        long totalBytesToReceive = 0)
+        long totalBytesToReceive = 0,
+        bool requireReadable = false)
     {
         if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
         {
@@ -35,7 +36,7 @@ internal static class DownloadFileIntegrity
                 $"Downloaded media file length does not match the server. expectedBytes={requiredBytes}; receivedBytes={receivedBytes}; actualBytes={actualBytes}");
         }
 
-        if (LooksLikeErrorPayload(path))
+        if (LooksLikeErrorPayload(path, requireReadable))
         {
             return DownloadFileIntegrityResult.Invalid("Downloaded media file looks like an error payload instead of media.");
         }
@@ -96,7 +97,7 @@ internal static class DownloadFileIntegrity
         }
     }
 
-    private static bool LooksLikeErrorPayload(string file)
+    private static bool LooksLikeErrorPayload(string file, bool requireReadable)
     {
         try
         {
@@ -116,11 +117,11 @@ internal static class DownloadFileIntegrity
                    sample.StartsWith("{\"code\"", StringComparison.OrdinalIgnoreCase) ||
                    sample.StartsWith("{\"error\"", StringComparison.OrdinalIgnoreCase);
         }
-        catch (IOException)
+        catch (IOException) when (!requireReadable)
         {
             return false;
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException) when (!requireReadable)
         {
             return false;
         }

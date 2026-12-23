@@ -6,12 +6,14 @@ using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 
 namespace DownKyi.Services.Download;
 
 internal sealed class DownloadExecutionContext
 {
     private readonly Action<DownloadTaskId, CancellationToken> _ensureActive;
+    private readonly Dictionary<string, string> _missingPublishedArtifacts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _unpublishedArtifacts = new(StringComparer.Ordinal);
 
     public DownloadExecutionContext(
@@ -40,12 +42,60 @@ internal sealed class DownloadExecutionContext
 
     public Dictionary<string, string> PublishedArtifacts { get; } = new(StringComparer.Ordinal);
 
+    public IReadOnlyDictionary<string, string> MissingPublishedArtifacts => _missingPublishedArtifacts;
+
     public IReadOnlyDictionary<string, string> UnpublishedArtifacts => _unpublishedArtifacts;
 
     public DownloadActionExecutionSummary? ValidatedOutput { get; set; }
 
     public bool HasPublished(string key) =>
         PublishedArtifacts.TryGetValue(key, out var path) && File.Exists(path);
+
+    public OperationResult RestorePublishedArtifact(string key, string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            {
+                return InvalidDestination();
+            }
+
+            var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
+                ? DownloadFileIntegrity.CheckXml(path, "i")
+                : DownloadFileIntegrity.Check(path, requireReadable: true);
+            if (!integrity.IsUsable)
+            {
+                return InvalidDestination();
+            }
+
+            PublishedArtifacts.Add(key, path);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            _missingPublishedArtifacts.Add(key, path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return InvalidDestination();
+        }
+
+        return OperationResult.Success();
+
+        static OperationResult InvalidDestination() =>
+            OperationResult.Failure(new OperationError(
+                "download.validate.published-invalid",
+                "A previously published file is invalid or inaccessible.",
+                OperationErrorKind.Conflict));
+    }
+
+    public void RecordPublishedArtifact(string key, string path)
+    {
+        PublishedArtifacts[key] = path;
+        _missingPublishedArtifacts.Remove(key);
+    }
 
     public void RecordUnpublishedArtifact(string key, string path)
     {
@@ -58,13 +108,13 @@ internal sealed class DownloadExecutionContext
         }
     }
 
-    public bool HasUsablePublishedMedia() =>
-        PublishedArtifacts.TryGetValue("media", out var path) &&
-        DownloadFileIntegrity.Check(path).IsUsable;
+    public string? PublishedMediaPath => PublishedArtifacts.GetValueOrDefault("media");
+
+    public bool HasUsablePublishedMedia() => DownloadFileIntegrity.Check(PublishedMediaPath).IsUsable;
 
     public bool TryReuseStagedMedia()
     {
-        if (HasPublished("media"))
+        if (PublishedMediaPath != null)
         {
             return true;
         }
@@ -157,7 +207,7 @@ internal sealed class DownloadExecutionContext
 
     public bool NeedsPendingVideo => NeedsVideo && VideoFile == null;
 
-    public bool NeedsPendingMedia => NeedsPendingAudio || NeedsPendingVideo;
+    public bool NeedsPendingMedia => PublishedMediaPath == null && (NeedsPendingAudio || NeedsPendingVideo);
 
     public bool NeedsDanmaku => Input.RequestedContent.Danmaku;
 
@@ -181,7 +231,10 @@ internal sealed record DownloadExecutionInput(
     PlayStreamType StreamType,
     DownloadNfoRequest? NfoRequest,
     VideoApplicationSettings VideoSettings,
-    DanmakuApplicationSettings DanmakuSettings);
+    DanmakuApplicationSettings DanmakuSettings)
+{
+    public string? PendingPublicationKey { get; init; }
+}
 
 internal sealed record DurlDownloadResult(
     PlayUrlDurl Durl,

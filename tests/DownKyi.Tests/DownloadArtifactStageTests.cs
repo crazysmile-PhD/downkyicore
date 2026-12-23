@@ -478,7 +478,8 @@ public sealed class DownloadArtifactStageTests
             File.Delete(published);
             var afterRemoval = await stage.ExecuteAsync(context, TestContext.Current.CancellationToken);
             Assert.False(afterRemoval.IsSuccess);
-            Assert.Equal("download.validate.danmaku", afterRemoval.Error?.Code);
+            Assert.Equal("download.validate.published-missing", afterRemoval.Error?.Code);
+            Assert.Equal(OperationErrorKind.Conflict, afterRemoval.Error?.Kind);
         }
         finally
         {

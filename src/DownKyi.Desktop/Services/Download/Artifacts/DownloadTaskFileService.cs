@@ -126,7 +126,7 @@ internal sealed class DownloadTaskFileService
         return CheckPublishedDestinations(context);
     }
 
-    private static OperationResult CheckPublishedDestinations(DownloadExecutionContext context) =>
+    internal static OperationResult CheckPublishedDestinations(DownloadExecutionContext context) =>
         context.PublishedArtifacts.Values.All(path => new FileInfo(path) is { Exists: true, Length: > 0 })
             ? OperationResult.Success()
             : OperationResult.Failure(new OperationError(
@@ -187,7 +187,7 @@ internal sealed class DownloadTaskFileService
 
         await _stateWriter.RecordPublishedArtifactAsync(
             context.TaskId, publishing, destination, CancellationToken.None).ConfigureAwait(true);
-        context.PublishedArtifacts[key] = destination;
+        context.RecordPublishedArtifact(key, destination);
         return OperationResult.Success();
     }
 

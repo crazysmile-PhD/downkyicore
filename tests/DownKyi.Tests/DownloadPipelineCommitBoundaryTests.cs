@@ -276,6 +276,52 @@ public sealed class DownloadPipelineCommitBoundaryTests
     }
 
     [Fact]
+    public async Task ResumeFinishesThePendingMoveBeforeRepublishingADeletedCover()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            validateArtifacts: false,
+            requestedContent: DownloadContentSelection.None with { Video = true, Cover = true }).ConfigureAwait(true);
+        var cover = await harness.StageCoverAsync(token).ConfigureAwait(true);
+        await File.WriteAllBytesAsync(harness.PublishedOutput, [91], token).ConfigureAwait(true);
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [new ValidateStage(), harness.FinalizeStage], harness.Context, token).ConfigureAwait(true);
+        Assert.Equal("download.publish.collision", run.Result.Error?.Code);
+        Assert.Equal("media", harness.Store.Current?.Output.PublishingArtifact?.Key);
+        File.Delete(harness.PublishedOutput);
+        File.Delete(cover);
+
+        var resumed = await harness.RestoreContextAsync(token).ConfigureAwait(true);
+        Assert.Equal(cover, resumed.MissingPublishedArtifacts["cover"]);
+        Assert.True(resumed.TryReuseStagedMedia());
+        var replacement = resumed.WorkingBasePath + ".jpg";
+        await File.WriteAllBytesAsync(replacement, [8, 9], token).ConfigureAwait(true);
+        resumed.CoverFile = replacement;
+        resumed.RecordUnpublishedArtifact("cover", replacement);
+        var retry = await DownloadPipeline.ExecuteStagesAsync(
+            [new ValidateStage(), harness.FinalizeStage], resumed, token).ConfigureAwait(true);
+
+        Assert.True(retry.Result.IsSuccess, retry.Result.Error?.Message);
+        Assert.Equal(new byte[] { 8, 9 }, await File.ReadAllBytesAsync(cover, token).ConfigureAwait(true));
+        Assert.Equal(new byte[] { 7, 8, 9 }, await File.ReadAllBytesAsync(harness.PublishedOutput, token).ConfigureAwait(true));
+        Assert.Equal(cover, harness.Store.History?.PublishedArtifacts["cover"]);
+        Assert.Equal(harness.PublishedOutput, harness.Store.History?.PublishedArtifacts["media"]);
+    }
+
+    [Fact]
+    public async Task LockedPublishedMediaIsNeitherReusableNorMissing()
+    {
+        using var harness = await CommitBoundaryHarness.CreateAsync().ConfigureAwait(true);
+        using var locked = new FileStream(harness.Output, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var result = harness.Context.RestorePublishedArtifact("media", harness.Output);
+
+        Assert.Equal("download.validate.published-invalid", result.Error?.Code);
+        Assert.Empty(harness.Context.PublishedArtifacts);
+        Assert.Empty(harness.Context.MissingPublishedArtifacts);
+    }
+
+    [Fact]
     public async Task MissingPublishedCoverStopsTheRemainingMediaBeforeCompletion()
     {
         var token = TestContext.Current.CancellationToken;
@@ -649,6 +695,13 @@ public sealed class DownloadPipelineCommitBoundaryTests
             Context.CoverFile = staged;
             Context.RecordUnpublishedArtifact("cover", staged);
             return Path.ChangeExtension(PublishedOutput, ".jpg");
+        }
+
+        public async Task<DownloadExecutionContext> RestoreContextAsync(CancellationToken token)
+        {
+            var factory = new DownloadExecutionContextFactory(_projectionStore, _settings, Staging);
+            var restored = await factory.CreateAsync(Context.TaskId, FileService, token).ConfigureAwait(true);
+            return restored.RequireValue();
         }
 
         public DownloadPipeline CreatePipeline(ILogger logger, params IDownloadPipelineStage[] stages)

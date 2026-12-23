@@ -41,6 +41,12 @@ internal sealed class MuxStage : IDownloadPipelineStage
 
         if (context.TryReuseStagedMedia())
         {
+            if (context.PublishedMediaPath is { } media)
+            {
+                await DownloadOutputRecorder.RecordFileSizeAsync(
+                    context.TaskId, media, _stateWriter, cancellationToken).ConfigureAwait(true);
+            }
+
             return DownloadStageResult.Success(Name);
         }
 

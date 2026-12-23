@@ -55,6 +55,12 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
 
         if (!context.ValidatedOutput.HasUsableOutput(context))
         {
+            var destinations = DownloadTaskFileService.CheckPublishedDestinations(context);
+            if (!destinations.IsSuccess)
+            {
+                return OperationResult.Failure<DownloadStageResult>(destinations.Error!);
+            }
+
             return DownloadStageResult.Failure(
                 "download.finalize.no-output",
                 "A download cannot complete without a successful requested action.",

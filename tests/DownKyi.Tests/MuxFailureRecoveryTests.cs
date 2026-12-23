@@ -4,6 +4,7 @@ using DownKyi.Application.Settings;
 using DownKyi.Application.Time;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
+using DownKyi.Core.Utils;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Time;
@@ -15,6 +16,27 @@ namespace DownKyi.Tests;
 
 public sealed class MuxFailureRecoveryTests
 {
+    [Fact]
+    public async Task PublishedMediaRestoresHistorySizeWithoutMuxingAgain()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
+        await using var testLifetime = test.ConfigureAwait(true);
+        var published = test.Execution.Input.OutputBasePath + ".mp4";
+        await File.WriteAllBytesAsync(published, [1, 2, 3], token).ConfigureAwait(true);
+        Assert.True(test.Execution.RestorePublishedArtifact("media", published).IsSuccess);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure(
+            "Unexpected mux operation.", FfmpegOperationFailureKind.ProcessFailure));
+
+        var result = await stage.ExecuteAsync(test.Execution, token).ConfigureAwait(true);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Null(test.Muxer?.MergeEmbeddedAudioMode);
+        Assert.Null(test.Muxer?.ConcatEmbeddedAudioMode);
+        var task = await test.GetTaskAsync().ConfigureAwait(true);
+        Assert.Equal(Format.FormatFileSize(3), task.Output.FileSizeText);
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]

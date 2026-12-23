@@ -52,6 +52,11 @@ internal static class DownloadMediaContract
 
         return requestedMediaKind.Value switch
         {
+            DownloadMediaKind.Durl when context.NeedsAudio && !context.NeedsVideo =>
+                OperationError.Unexpected(
+                    "download.media.durl-audio-only",
+                    "Audio-only DURL downloads are not supported."),
+            DownloadMediaKind.Dash or DownloadMediaKind.Durl when context.PublishedMediaPath != null => null,
             DownloadMediaKind.Dash => ValidateDash(context, playUrl),
             DownloadMediaKind.Durl => ValidateDurl(context, playUrl),
             _ => InvalidContract(
@@ -99,13 +104,6 @@ internal static class DownloadMediaContract
         DownloadExecutionContext context,
         PlayUrl? playUrl)
     {
-        if (context.NeedsAudio && !context.NeedsVideo)
-        {
-            return OperationError.Unexpected(
-                "download.media.durl-audio-only",
-                "Audio-only DURL downloads are not supported.");
-        }
-
         var metadata = context.Input.Metadata;
         if (playUrl == null
             || playUrl.Quality != metadata.Resolution.Id
