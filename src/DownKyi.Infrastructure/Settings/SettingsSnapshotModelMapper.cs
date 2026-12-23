@@ -21,6 +21,7 @@ internal static class SettingsSnapshotModelMapper
                 settings.Basic.IsListenClipboard,
                 settings.Basic.DownloadFinishedSort)
             {
+                HomePageTheme = settings.Basic.HomePageTheme,
                 UiLanguage = settings.Basic.UiLanguage
             },
             new NetworkApplicationSettings(
@@ -105,6 +106,7 @@ internal static class SettingsSnapshotModelMapper
             Basic = new BasicSettings
             {
                 ThemeMode = settings.Basic.ThemeMode,
+                HomePageTheme = settings.Basic.HomePageTheme,
                 UiLanguage = settings.Basic.UiLanguage,
                 AfterDownload = settings.Basic.AfterDownload,
                 IsListenClipboard = settings.Basic.IsListenClipboard,

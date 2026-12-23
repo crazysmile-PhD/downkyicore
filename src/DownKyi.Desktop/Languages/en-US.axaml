@@ -256,6 +256,10 @@
     <system:String x:Key="PressEnterToApplySettingTip">Press Enter to apply settings</system:String>
     <system:String x:Key="Basic">Basic</system:String>
     <system:String x:Key="Theme">Theme</system:String>
+    <system:String x:Key="HomePageThemeLabel">Home page theme</system:String>
+    <system:String x:Key="HomePageThemeClassic">Classic</system:String>
+    <system:String x:Key="HomePageThemeProjectorEye">Projector Eye</system:String>
+    <system:String x:Key="HomePageThemeWave">Wave</system:String>
     <system:String x:Key="ThemeLight">Light</system:String>
     <system:String x:Key="ThemeDark">Dark</system:String>
     <system:String x:Key="ThemeAuto">System</system:String>

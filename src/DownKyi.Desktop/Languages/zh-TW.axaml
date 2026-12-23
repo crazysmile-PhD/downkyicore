@@ -256,6 +256,10 @@
     <system:String x:Key="PressEnterToApplySettingTip">按 Enter 鍵套用設定</system:String>
     <system:String x:Key="Basic">基本</system:String>
     <system:String x:Key="Theme">主題</system:String>
+    <system:String x:Key="HomePageThemeLabel">首頁主題</system:String>
+    <system:String x:Key="HomePageThemeClassic">經典</system:String>
+    <system:String x:Key="HomePageThemeProjectorEye">放映之眼</system:String>
+    <system:String x:Key="HomePageThemeWave">波形</system:String>
     <system:String x:Key="ThemeLight">亮色</system:String>
     <system:String x:Key="ThemeDark">暗色</system:String>
     <system:String x:Key="ThemeAuto">自動</system:String>

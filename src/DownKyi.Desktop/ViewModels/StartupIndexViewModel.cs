@@ -17,12 +17,14 @@ internal sealed class StartupIndexViewModel : ObservableObject, IIndexSurfaceVie
     public StartupIndexViewModel(
         UserApplicationSettings user,
         Action<AppNavigationRequest> queueNavigation,
-        Action<string> queueSearch)
+        Action<string> queueSearch,
+        HomePageTheme homePageTheme = HomePageTheme.Classic)
     {
         ArgumentNullException.ThrowIfNull(user);
         _queueNavigation = queueNavigation ?? throw new ArgumentNullException(nameof(queueNavigation));
         _queueSearch = queueSearch ?? throw new ArgumentNullException(nameof(queueSearch));
 
+        HomePageTheme = homePageTheme;
         UserName = user.IsLogin ? user.Name : null;
         LoginCommand = new RelayCommand(() => _queueNavigation(
             user.IsLogin && user.Mid >= 0
@@ -34,6 +36,7 @@ internal sealed class StartupIndexViewModel : ObservableObject, IIndexSurfaceVie
         InputCommand = new RelayCommand(QueueInput);
     }
 
+    public HomePageTheme HomePageTheme { get; }
     public string? UserName { get; }
     public string Header => "avares://DownKyi.Desktop/Resources/default_header.jpg";
     public VectorImage TextLogo { get; } = LogoIcon.TextLogo;

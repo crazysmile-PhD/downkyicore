@@ -1,0 +1,27 @@
+<home:AnimatedPoster xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:home="clr-namespace:DownKyi.Views.Home"
+                     x:Class="DownKyi.Views.Home.WavePoster">
+    <Grid ColumnDefinitions="35*,65*" RowDefinitions="65*,22*,2*,11*">
+        <Viewbox Grid.RowSpan="4" Grid.ColumnSpan="2" Stretch="Fill">
+            <Canvas x:Name="IndexPoster" Width="1024" Height="420">
+                <Path x:Name="IndexContours" Fill="{DynamicResource SpaceInk}" />
+                <Path x:Name="IndexSignal" Fill="{DynamicResource PrintVermilion}" />
+            </Canvas>
+        </Viewbox>
+        <Viewbox Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" ClipToBounds="False">
+            <Canvas Width="780" Height="190"
+                    AutomationProperties.Name="DownKyi">
+                <Path Data="{DynamicResource InitialLetter}" Fill="{DynamicResource SpaceInk}" />
+                <Path Data="{DynamicResource RemainingLetters}" Fill="{DynamicResource SpaceInk}" />
+                <Path Fill="{DynamicResource SpaceInk}"
+                      Data="M182 34 A56 56 0 1 1 182 146 A56 56 0 1 1 182 34 Z
+                            M182 66 A24 24 0 1 1 182 114 A24 24 0 1 1 182 66 Z" />
+                <Ellipse Canvas.Left="744" Canvas.Top="-6" Width="34" Height="34" Fill="{DynamicResource PrintVermilion}" />
+            </Canvas>
+        </Viewbox>
+        <Viewbox Grid.Row="3" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <ContentControl Theme="{DynamicResource PosterCaption}" />
+        </Viewbox>
+    </Grid>
+</home:AnimatedPoster>

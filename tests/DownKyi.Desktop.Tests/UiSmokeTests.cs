@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Xaml.Interactivity;
@@ -20,6 +21,7 @@ using DownKyi.Core.BiliApi.Users.Models;
 using DownKyi.CustomAction;
 using DownKyi.CustomControl.AsyncImageLoader;
 using DownKyi.CustomControl.AsyncImageLoader.Loaders;
+using DownKyi.Desktop.Appearance;
 using DownKyi.Desktop.Composition;
 using DownKyi.Domain.Downloads;
 using DownKyi.Infrastructure.Downloads;
@@ -1198,6 +1200,56 @@ public sealed class UiSmokeTests
 
             Assert.True(created[1].IsDisposed);
             Assert.Null(navigation.GetActiveView(AppNavigationRegion.Settings));
+        });
+    }
+
+    [AvaloniaFact]
+    public Task HomePageThemeOptionsOnlyChangeHomeAndReflectTheSavedChoice()
+    {
+        return AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            var application = DesktopTestResources.EnsureProductThemeResources();
+            DesktopTestResources.EnsureDownloadProjectionResources();
+            var theme = new FluentTheme();
+            application.Styles.Insert(0, theme);
+            var path = Path.Combine(Path.GetTempPath(), $"downkyi-home-{Guid.NewGuid():N}.json");
+            var window = new Window { Width = 800, Height = 550 };
+            try
+            {
+                using var store = new SettingsStore(path);
+                var initial = store.Current.Basic;
+                var variant = application.RequestedThemeVariant;
+                using var basic = new BasicViewModel(new DesktopInteractionContextStub(), store,
+                    new DesktopThemeController(store), new ClipboardMonitorStub());
+                var context = new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsBasic,
+                    AppRoute.Settings, null, new AppNavigationParameters());
+                basic.OnNavigatedTo(context);
+                var view = new ViewBasic { DataContext = basic };
+                window.Content = view;
+                window.Show();
+                window.UpdateLayout();
+                var options = view.GetVisualDescendants().OfType<RadioButton>()
+                    .Where(button => button.GroupName == "HomePageTheme")
+                    .ToDictionary(button => Assert.IsType<HomePageTheme>(button.CommandParameter));
+                Assert.True(options[HomePageTheme.Classic].IsChecked);
+                foreach (var choice in new[] { HomePageTheme.Wave, HomePageTheme.ProjectorEye, HomePageTheme.Classic })
+                {
+                    var option = options[choice];
+                    Assert.True(option.Focus(NavigationMethod.Tab));
+                    window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                    Assert.Equal(initial with { HomePageTheme = choice }, store.Current.Basic);
+                    Assert.Same(variant, application.RequestedThemeVariant);
+                    basic.OnNavigatedTo(context);
+                    Assert.Same(option, Assert.Single(options.Values, button => button.IsChecked == true));
+                }
+            }
+            finally
+            {
+                window.Close();
+                application.Styles.Remove(theme);
+                File.Delete(path);
+            }
         });
     }
 
