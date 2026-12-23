@@ -11,6 +11,7 @@ using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
+using StubMuxer = DownKyi.Tests.DownloadPipelineTestSupport.StubMuxer;
 
 namespace DownKyi.Tests;
 
@@ -530,49 +531,6 @@ public sealed class MuxFailureRecoveryTests
             _settings.Dispose();
             Directory.Delete(_directory, recursive: true);
             return ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class StubMuxer(FfmpegOperationResult result) : IFfmpegMediaMuxer
-    {
-        public FfmpegEmbeddedAudioMode? ConcatEmbeddedAudioMode { get; private set; }
-
-        public FfmpegEmbeddedAudioMode? MergeEmbeddedAudioMode { get; private set; }
-
-        public string? ConcatCover { get; private set; }
-
-        public string? MergeCover { get; private set; }
-
-        public IReadOnlyList<FfmpegConcatSegment>? ConcatSegments { get; private set; }
-
-        public Task<FfmpegOperationResult> ConcatDurlVideosAsync(
-            VideoApplicationSettings videoSettings,
-            IReadOnlyList<FfmpegConcatSegment> segments,
-            string outputVideo,
-            bool overwriteDestination,
-            Action<string>? action = null,
-            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
-            string? cover = null,
-            CancellationToken cancellationToken = default)
-        {
-            ConcatEmbeddedAudioMode = embeddedAudioMode;
-            ConcatCover = cover;
-            ConcatSegments = segments;
-            return Task.FromResult(result);
-        }
-
-        public Task<FfmpegOperationResult> MergeMediaAsync(
-            string? audio,
-            string? video,
-            string destination,
-            bool overwriteDestination,
-            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
-            string? cover = null,
-            CancellationToken cancellationToken = default)
-        {
-            MergeEmbeddedAudioMode = embeddedAudioMode;
-            MergeCover = cover;
-            return Task.FromResult(result);
         }
     }
 

@@ -1,4 +1,6 @@
 using DownKyi.Application.Downloads;
+using DownKyi.Core.BiliApi.VideoStream;
+using DownKyi.Core.Utils;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Downloads;
@@ -84,8 +86,9 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             var service = new DownloadTaskFileService(
                 NullLogger<DownloadTaskFileService>.Instance, staging, writer);
 
-            await Assert.ThrowsAnyAsync<Exception>(() => service.PublishAsync(
+            var error = await Assert.ThrowsAsync<SqliteException>(() => service.PublishAsync(
                 context, TestContext.Current.CancellationToken));
+            Assert.Contains("injected final publication failure", error.Message, StringComparison.Ordinal);
             await writer.FailAsync(taskId, new DownloadFailure(
                     "download.publish.failed", "Synthetic worker failure.", true),
                 TestContext.Current.CancellationToken);
@@ -147,13 +150,15 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
+    [InlineData(DownloadMediaKind.Dash, false, false, false)]
+    [InlineData(DownloadMediaKind.Dash, true, false, false)]
+    [InlineData(DownloadMediaKind.Dash, false, true, false)]
+    [InlineData(DownloadMediaKind.Dash, false, false, true)]
+    [InlineData(DownloadMediaKind.Dash, false, true, true)]
+    [InlineData(DownloadMediaKind.Durl, false, false, false)]
+    [InlineData(DownloadMediaKind.Durl, false, true, false)]
     public async Task SameSessionRetryRecognizesMovedPublication(
-        bool reconcileFirst, bool replaceDestination, bool regeneratedStaging)
+        DownloadMediaKind mediaKind, bool reconcileFirst, bool replaceDestination, bool regeneratedStaging)
     {
         Directory.CreateDirectory(_directory);
         var token = TestContext.Current.CancellationToken;
@@ -163,9 +168,20 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
         var downloadBase = new DownloadBase
         {
             Id = taskId.Value,
+            Avid = 1,
+            Bvid = "BV1fixture",
+            Cid = 2,
+            VideoCodecName = "H.264/AVC",
             FilePath = outputBase,
-            NeedDownloadContent = DownloadContentSelection.None with { Audio = true, Video = true }
+            NeedDownloadContent = DownloadContentSelection.None with
+            {
+                Audio = true,
+                Video = true,
+                MediaKind = mediaKind
+            }
         };
+        downloadBase.Resolution.Id = 80;
+        downloadBase.AudioCodec.Id = 30280;
         var item = new DownloadingItem
         {
             DownloadBase = downloadBase,
@@ -173,6 +189,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             {
                 Id = taskId.Value,
                 DownloadBase = downloadBase,
+                PlayStreamType = PlayStreamType.Video,
                 DownloadStatus = DownloadStatus.WaitForDownload
             }
         };
@@ -212,8 +229,9 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
                 await command.ExecuteNonQueryAsync(token);
             }
 
-            await Assert.ThrowsAnyAsync<Exception>(() =>
+            var error = await Assert.ThrowsAsync<SqliteException>(() =>
                 service.PublishAsync(context, token));
+            Assert.Contains("injected publication acknowledgement failure", error.Message, StringComparison.Ordinal);
             await writer.FailIfRunnableAsync(taskId,
                 new DownloadFailure("download.publish.failed", "Injected database failure.", true), token);
             Assert.False(File.Exists(stagedFile));
@@ -233,8 +251,10 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             var expectedBytes = bytes;
             if (replaceDestination)
             {
-                expectedBytes = [91, 0, 255, 17];
+                var stamp = File.GetLastWriteTimeUtc(outputBase + ".mp4");
+                expectedBytes = [91, 0, 255];
                 await File.WriteAllBytesAsync(outputBase + ".mp4", expectedBytes, token);
+                File.SetLastWriteTimeUtc(outputBase + ".mp4", stamp);
             }
 
             // Compare explicit recovery with the production pipeline's initialization.
@@ -253,15 +273,9 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             }
             var lists = new DownloadListState();
             lists.AddDownloading(item);
-            var finalize = new FinalizeStage(projections, writer,
-                new DownloadCompletionProjector(lists, projections, new InlineUiDispatcher()),
-                service, TimeProvider.System, NullLogger<FinalizeStage>.Instance);
 
-            var pipeline = new DownloadPipeline(factory,
-                [new ValidateStage(), finalize], writer, service,
-                new DownloadTaskShutdownRecovery(tasks, writer), NullLogger.Instance);
-
-            await pipeline.ExecuteAsync(taskId, token);
+            await DownloadPipelineTestSupport.RunRecoveryWithoutMediaSourceAsync(
+                taskId, tasks, lists, projections, writer, settings, staging, service);
 
             Assert.Equal(expectedBytes, await File.ReadAllBytesAsync(outputBase + ".mp4", token));
             if (replaceDestination)
@@ -270,13 +284,20 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
                 Assert.Equal(DownloadPhase.Failed, failed.Phase);
                 Assert.Equal("download.publish.reconcile", failed.Failure?.Code);
                 Assert.False(failed.Failure?.IsTransient);
-                Assert.NotNull(failed.Output.PublishingArtifact);
+                Assert.Equal(pending.Output.PublishingArtifact, failed.Output.PublishingArtifact);
+                Assert.Empty(failed.Output.PublishedArtifacts);
                 Assert.Empty(lists.Downloaded);
+                Assert.Empty(await history.GetByCidAsync(2, token));
                 Assert.Equal(regeneratedStaging, File.Exists(stagedFile));
             }
             else
             {
                 Assert.Single(lists.Downloaded);
+                Assert.Null(await tasks.FindAsync(taskId, token));
+                var completed = Assert.Single(await history.GetByCidAsync(2, token));
+                Assert.Equal(taskId, completed.Id);
+                Assert.Equal(outputBase + ".mp4", completed.PublishedArtifacts["media"]);
+                Assert.Equal(Format.FormatFileSize(bytes.Length), completed.FileSizeText);
                 Assert.Empty(await history.GetPendingStagingCleanupAsync(token));
             }
         }
@@ -365,15 +386,6 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
         finally
         {
             staging.CleanupCurrentSession();
-        }
-    }
-
-    private sealed class InlineUiDispatcher : DownKyi.Platform.IUiDispatcher
-    {
-        public Task InvokeAsync(Action action)
-        {
-            action();
-            return Task.CompletedTask;
         }
     }
 

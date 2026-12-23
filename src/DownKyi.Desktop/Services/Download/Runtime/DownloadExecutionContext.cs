@@ -263,11 +263,11 @@ internal sealed class DownloadExecutionContext
 
     public bool NeedsMedia => NeedsAudio || NeedsVideo;
 
-    public bool NeedsPendingAudio => NeedsAudio && AudioFile == null;
+    public bool NeedsPendingAudio => NeedsAudio && AudioFile == null && !HasFinalMedia;
 
-    public bool NeedsPendingVideo => NeedsVideo && VideoFile == null;
+    public bool NeedsPendingVideo => NeedsVideo && VideoFile == null && !HasFinalMedia;
 
-    public bool NeedsPendingMedia => !HasFinalMedia && (NeedsPendingAudio || NeedsPendingVideo);
+    public bool NeedsPendingMedia => NeedsPendingAudio || NeedsPendingVideo;
 
     public bool NeedsDanmaku => Input.RequestedContent.Danmaku;
 

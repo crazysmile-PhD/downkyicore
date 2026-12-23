@@ -7,11 +7,11 @@ using DownKyi.Infrastructure.Logging;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
-using DownKyi.Platform;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using ImmediateUiDispatcher = DownKyi.Tests.DownloadPipelineTestSupport.ImmediateUiDispatcher;
 
 namespace DownKyi.Tests;
 
@@ -24,6 +24,13 @@ public sealed class DownloadPipelineCommitBoundaryTests
         using var harness = await CommitBoundaryHarness.CreateAsync(
             requestedContent: DownloadContentSelection.None with { Video = true, MediaKind = DownloadMediaKind.Durl },
             useVideoStream: true).ConfigureAwait(true);
+        var oldSegment = Path.Combine(Path.GetDirectoryName(harness.PublishedOutput)!, "segment.flv");
+        var transferKey = DownloadTransferKey.Create(1, "durl");
+        await harness.StateWriter.RecordTransferFileAsync(
+            harness.Context.TaskId, transferKey, Path.GetFileName(oldSegment), token);
+        await harness.StateWriter.CompleteTransferFileAsync(harness.Context.TaskId, transferKey, token);
+        await File.WriteAllBytesAsync(oldSegment, [4, 5, 6], token);
+        using var locked = File.Open(oldSegment, FileMode.Open, FileAccess.Read, FileShare.None);
         await File.WriteAllBytesAsync(harness.PublishedOutput, [91], token).ConfigureAwait(true);
         var initial = await harness.FinalizeStage.ExecuteAsync(harness.Context, token).ConfigureAwait(true);
         Assert.Equal("download.publish.collision", initial.Error?.Code);
@@ -32,28 +39,11 @@ public sealed class DownloadPipelineCommitBoundaryTests
         Assert.Equal("media", resumed.VerifiedPendingArtifact?.Key);
         Assert.True(File.Exists(harness.Output));
 
-        var requests = 0;
-        var client = new TestBilibiliApiClient
-        {
-            GetStringAsyncHandler = (_, _) =>
-            {
-                requests++;
-                throw new DownKyi.Core.BiliApi.VideoStream.PlaybackUnavailableException("Unavailable");
-            }
-        };
-        var resolve = new ResolvePlaybackStage(
-            new TestDesktopInteractionContext().Notifications,
-            new DownloadActivityPresenter(harness.Projections, harness.StateWriter),
-            new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, client),
-            NullLogger<ResolvePlaybackStage>.Instance);
-        var result = await resolve.ExecuteAsync(resumed, token).ConfigureAwait(true);
-
-        Assert.True(result.IsSuccess, $"{result.Error?.Code}, requests={requests}");
-        Assert.Equal(0, requests);
         Assert.Null(DownloadMediaContract.Validate(resumed, resumed.PlayUrl));
-        var run = await DownloadPipeline.ExecuteStagesAsync(
-            [new ReuseStagedMediaStage(), new ValidateStage(), harness.FinalizeStage], resumed, token).ConfigureAwait(true);
-        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        await harness.RunRecoveryWithoutMediaSourceAsync();
+
+        Assert.True(File.Exists(oldSegment));
+        Assert.Null(harness.Store.Current);
         Assert.Equal(harness.PublishedOutput, harness.Store.History?.PublishedArtifacts["media"]);
         Assert.Equal(new byte[] { 7, 8, 9 }, await File.ReadAllBytesAsync(harness.PublishedOutput, token));
     }
@@ -833,6 +823,10 @@ public sealed class DownloadPipelineCommitBoundaryTests
             return restored.RequireValue();
         }
 
+        public Task RunRecoveryWithoutMediaSourceAsync() =>
+            DownloadPipelineTestSupport.RunRecoveryWithoutMediaSourceAsync(
+                Context.TaskId, _tasks, Lists, _projectionStore, StateWriter, _settings, Staging, FileService);
+
         public DownloadPipeline CreatePipeline(ILogger logger, params IDownloadPipelineStage[] stages)
         {
             return new DownloadPipeline(
@@ -879,16 +873,6 @@ public sealed class DownloadPipelineCommitBoundaryTests
             File.WriteAllBytes(path, [1, 2, 3]);
             File.WriteAllBytes($"{path}.download", [5]);
             return path;
-        }
-    }
-
-    private sealed class ImmediateUiDispatcher : IUiDispatcher
-    {
-        public Task InvokeAsync(Action action)
-        {
-            ArgumentNullException.ThrowIfNull(action);
-            action();
-            return Task.CompletedTask;
         }
     }
 

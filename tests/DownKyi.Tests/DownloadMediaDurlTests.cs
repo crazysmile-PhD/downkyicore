@@ -219,17 +219,25 @@ public sealed class DownloadMediaDurlTests
         Assert.Single(fixture.Backend.Requests);
     }
 
-    [Fact]
-    public async Task MediaStageRejectsAudioOnlyDurlWithoutStartingTransfer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MediaStageRejectsAudioOnlyDurlWithoutStartingTransfer(bool published)
     {
+        var token = TestContext.Current.CancellationToken;
         using var fixture = await MediaStageFixture.CreateAsync(
             CreateDurlPlayUrl(),
             downloadAudio: true,
             downloadVideo: false).ConfigureAwait(true);
+        if (published)
+        {
+            var file = fixture.Context.Input.OutputBasePath + ".mp4";
+            await File.WriteAllBytesAsync(file, [1, 2, 3], token);
+            Assert.True(fixture.Context.RestorePublishedArtifact("media", file, token).IsSuccess);
+            fixture.Context.PlayUrl = null;
+        }
 
-        var result = await fixture.Stage.ExecuteAsync(
-            fixture.Context,
-            TestContext.Current.CancellationToken);
+        var result = await fixture.Stage.ExecuteAsync(fixture.Context, token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("download.media.durl-audio-only", result.Error?.Code);
