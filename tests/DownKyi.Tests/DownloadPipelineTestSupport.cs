@@ -1,5 +1,6 @@
 using DownKyi.Application.Bilibili;
 using DownKyi.Application.Downloads;
+using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
@@ -8,6 +9,7 @@ using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
+using DownKyi.Platform;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Data.Sqlite;
@@ -379,6 +381,111 @@ internal static class DownloadPipelineTestSupport
             }.ToString());
             SqliteConnection.ClearPool(connection);
             Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    internal static async Task RunRecoveryWithoutMediaSourceAsync(
+        DownloadTaskId taskId,
+        DownloadTaskApplicationService tasks,
+        DownloadListState lists,
+        DownloadTaskProjectionStore projections,
+        DownloadTaskStateWriter writer,
+        ISettingsStore settings,
+        DownloadTaskStaging staging,
+        DownloadTaskFileService fileService,
+        Func<BilibiliHttpRequest, string, CancellationToken, Task>? downloadFile = null)
+    {
+        var playbackRequests = 0;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) =>
+            {
+                playbackRequests++;
+                throw new PlaybackUnavailableException("Selected media is unavailable.");
+            },
+            DownloadFileAsyncHandler = downloadFile
+        };
+        var backend = new RecordingMediaBackend();
+        var muxer = new StubMuxer(FfmpegOperationResult.Failure(
+            "Unexpected mux during recovery.", FfmpegOperationFailureKind.ProcessFailure));
+        var factory = new DownloadRuntimeFactory(
+            TestLoginCookieStore.EmptyProvider,
+            lists,
+            projections,
+            writer,
+            new DownloadTransferArtifactInvalidator(writer, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
+            tasks,
+            tasks,
+            new TestDesktopInteractionContext().Notifications,
+            new ImmediateUiDispatcher(),
+            settings,
+            new TestWbiKeyProvider(),
+            new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
+            muxer,
+            fileService,
+            NullLoggerFactory.Instance,
+            client,
+            staging);
+
+        await factory.CreatePipeline(backend).ExecuteAsync(taskId, TestContext.Current.CancellationToken)
+            .ConfigureAwait(true);
+
+        Assert.Equal(0, playbackRequests);
+        Assert.Empty(backend.Requests);
+        Assert.Null(muxer.MergeEmbeddedAudioMode);
+        Assert.Null(muxer.ConcatEmbeddedAudioMode);
+    }
+
+    internal sealed class ImmediateUiDispatcher : IUiDispatcher
+    {
+        public Task InvokeAsync(Action action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            action();
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class StubMuxer(FfmpegOperationResult result) : IFfmpegMediaMuxer
+    {
+        public FfmpegEmbeddedAudioMode? ConcatEmbeddedAudioMode { get; private set; }
+
+        public FfmpegEmbeddedAudioMode? MergeEmbeddedAudioMode { get; private set; }
+
+        public string? ConcatCover { get; private set; }
+
+        public string? MergeCover { get; private set; }
+
+        public IReadOnlyList<FfmpegConcatSegment>? ConcatSegments { get; private set; }
+
+        public Task<FfmpegOperationResult> ConcatDurlVideosAsync(
+            VideoApplicationSettings videoSettings,
+            IReadOnlyList<FfmpegConcatSegment> segments,
+            string outputVideo,
+            bool overwriteDestination,
+            Action<string>? action = null,
+            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
+            string? cover = null,
+            CancellationToken cancellationToken = default)
+        {
+            ConcatEmbeddedAudioMode = embeddedAudioMode;
+            ConcatCover = cover;
+            ConcatSegments = segments;
+            return Task.FromResult(result);
+        }
+
+        public Task<FfmpegOperationResult> MergeMediaAsync(
+            string? audio,
+            string? video,
+            string destination,
+            bool overwriteDestination,
+            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
+            string? cover = null,
+            CancellationToken cancellationToken = default)
+        {
+            MergeEmbeddedAudioMode = embeddedAudioMode;
+            MergeCover = cover;
+            return Task.FromResult(result);
         }
     }
 

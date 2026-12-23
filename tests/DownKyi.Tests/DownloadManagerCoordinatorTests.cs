@@ -19,6 +19,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
+using ImmediateUiDispatcher = DownKyi.Tests.DownloadPipelineTestSupport.ImmediateUiDispatcher;
 
 namespace DownKyi.Tests;
 
@@ -133,6 +134,11 @@ public sealed class DownloadManagerCoordinatorTests
         using var manager = new CoordinatorContext(useStaging: true);
         using var settings = new TestSettingsStore();
         var item = manager.CreateDownloadingItem("repair", DownloadStatus.WaitForDownload);
+        item.DownloadBase.Avid = 1;
+        item.DownloadBase.Bvid = "BV1fixture";
+        item.DownloadBase.Cid = 2;
+        item.DownloadBase.Resolution.Id = 80;
+        item.DownloadBase.VideoCodecName = "H.264/AVC";
         item.DownloadBase.CoverUrl = "https://example.test/main.jpg";
         item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
         {
@@ -160,9 +166,16 @@ public sealed class DownloadManagerCoordinatorTests
         }
 
         var requests = 0;
-        var api = new TestBilibiliApiClient
-        {
-            DownloadFileAsyncHandler = async (_, destination, cancellationToken) =>
+        var fileService = new DownloadTaskFileService(
+            NullLogger<DownloadTaskFileService>.Instance, manager.Staging, manager.StateWriter,
+            DownloadHistoryService.CreateForSharedStore(manager.Store));
+
+        await manager.Coordinator.ToggleAsync(item, token);
+        await manager.StateWriter.StartAsync(id, token);
+        await DownloadPipelineTestSupport.RunRecoveryWithoutMediaSourceAsync(
+            id, manager.TaskService, manager.State, manager.Storage, manager.StateWriter,
+            settings.Store, manager.Staging!, fileService,
+            async (_, destination, cancellationToken) =>
             {
                 requests++;
                 if (coverState == "unavailable")
@@ -174,25 +187,7 @@ public sealed class DownloadManagerCoordinatorTests
                     await File.WriteAllTextAsync(cover, "foreign", cancellationToken).ConfigureAwait(true);
                 }
                 await File.WriteAllTextAsync(destination, "restored cover", cancellationToken).ConfigureAwait(true);
-            }
-        };
-        var artifacts = new DownloadArtifactsStage(
-            new DownloadArtifactWriter(new TestWbiKeyProvider(), manager.StateWriter, NullLogger.Instance, api),
-            new DownloadActivityPresenter(manager.Storage, manager.StateWriter));
-        var fileService = new DownloadTaskFileService(
-            NullLogger<DownloadTaskFileService>.Instance, manager.Staging, manager.StateWriter,
-            DownloadHistoryService.CreateForSharedStore(manager.Store));
-        var finalize = new FinalizeStage(manager.Storage, manager.StateWriter,
-            new DownloadCompletionProjector(manager.State, manager.Storage, new CoordinatorContext.ImmediateUiDispatcher()),
-            fileService, TimeProvider.System, NullLogger<FinalizeStage>.Instance);
-        var pipeline = new DownloadPipeline(
-            new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging),
-            [artifacts, new ValidateStage(), finalize], manager.StateWriter, fileService,
-            new DownloadTaskShutdownRecovery(manager.TaskService, manager.StateWriter), NullLogger.Instance);
-
-        await manager.Coordinator.ToggleAsync(item, token);
-        await manager.StateWriter.StartAsync(id, token);
-        await pipeline.ExecuteAsync(id, token);
+            });
 
         Assert.Equal(expectedRequests, requests);
         Assert.Equal("original media", await File.ReadAllTextAsync(media, token));
@@ -978,16 +973,6 @@ public sealed class DownloadManagerCoordinatorTests
             if (Directory.Exists(_directory))
             {
                 Directory.Delete(_directory, recursive: true);
-            }
-        }
-
-        internal sealed class ImmediateUiDispatcher : IUiDispatcher
-        {
-            public Task InvokeAsync(Action action)
-            {
-                ArgumentNullException.ThrowIfNull(action);
-                action();
-                return Task.CompletedTask;
             }
         }
     }
