@@ -34,9 +34,10 @@ internal sealed class DownloadExecutionContextFactory
         ArgumentNullException.ThrowIfNull(fileService);
         cancellationToken.ThrowIfCancellationRequested();
         var task = _projectionStore.GetRequiredSnapshot(taskId);
+        DownloadPublishingArtifact? verifiedPending = null;
         if (task.Output.PublishingArtifact != null)
         {
-            var (_, canRun) = await fileService.ReconcilePublishingAsync(task, cancellationToken)
+            var (reconciled, canRun) = await fileService.ReconcilePublishingAsync(task, cancellationToken)
                 .ConfigureAwait(false);
             if (!canRun)
             {
@@ -45,17 +46,20 @@ internal sealed class DownloadExecutionContextFactory
                     "Pending publication could not be safely reconciled.",
                     OperationErrorKind.Conflict));
             }
+
+            verifiedPending = reconciled.Output.PublishingArtifact;
         }
 
         // Reconciliation publishes a committed snapshot. Freeze only that state.
-        return TryCreate(taskId, cancellationToken);
+        return TryCreate(taskId, verifiedPending, cancellationToken);
     }
 
     public DownloadExecutionContext Create(DownloadTaskId taskId) =>
-        TryCreate(taskId, CancellationToken.None).RequireValue();
+        TryCreate(taskId, null, CancellationToken.None).RequireValue();
 
     private OperationResult<DownloadExecutionContext> TryCreate(
         DownloadTaskId taskId,
+        DownloadPublishingArtifact? verifiedPending,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskId);
@@ -64,7 +68,10 @@ internal sealed class DownloadExecutionContextFactory
         var context = new DownloadExecutionContext(
             taskId,
             CreateInput(task, settings),
-            EnsureActive);
+            EnsureActive)
+        {
+            VerifiedPendingArtifact = verifiedPending
+        };
         if (_staging != null)
         {
             context.StagingDirectory = _staging.GetDirectory(
@@ -74,7 +81,7 @@ internal sealed class DownloadExecutionContextFactory
         foreach (var artifact in task.Output.PublishedArtifacts)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var restored = context.RestorePublishedArtifact(artifact.Key, artifact.Value);
+            var restored = context.RestorePublishedArtifact(artifact.Key, artifact.Value, cancellationToken);
             if (!restored.IsSuccess)
             {
                 return OperationResult.Failure<DownloadExecutionContext>(restored.Error!);
@@ -108,10 +115,7 @@ internal sealed class DownloadExecutionContextFactory
             (Core.BiliApi.VideoStream.PlayStreamType)task.Plan.StreamType,
             task.Plan.NfoRequest,
             settings.Video,
-            danmakuSettings)
-        {
-            PendingPublicationKey = task.Output.PublishingArtifact?.Key
-        };
+            danmakuSettings);
     }
 
     private static DanmakuOutputFormat ResolveDanmakuOutputFormat(

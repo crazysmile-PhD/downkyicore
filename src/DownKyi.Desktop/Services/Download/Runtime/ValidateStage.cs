@@ -21,7 +21,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
         ArgumentNullException.ThrowIfNull(context);
         context.ValidatedOutput = null;
         context.EnsureActive(cancellationToken);
-        if (context.PublishedArtifacts.Values.Any(path => !DownloadFileIntegrity.Check(path).IsUsable)
+        if (context.PublishedArtifacts.Values.Any(path => !context.CheckPublishedFile(path).IsUsable)
             || context.MissingPublishedArtifacts.Keys.Any(key => key == "media"
                 ? !context.NeedsMedia
                 : !context.UnpublishedArtifacts.ContainsKey(key)))
@@ -46,7 +46,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
             DownloadOutputLayout.GetDanmakuOutputPaths(
                     context.WorkingBasePath,
                     context.Input.DanmakuSettings.OutputFormat)
-                .Any(output => !HasUsableDanmakuOutput(context, output)))
+                .Any(output => !HasUsableDanmakuOutput(context, output, cancellationToken)))
         {
             return Task.FromResult(DownloadStageResult.Failure(
                 "download.validate.danmaku",
@@ -85,9 +85,10 @@ internal sealed class ValidateStage : IDownloadPipelineStage
             pending = pending.Add(new("media", context.OutputMedia!));
         }
 
-        if (context.Input.PendingPublicationKey is { } key && !context.HasPublished(key))
+        if (context.VerifiedPendingArtifact is { } publishing && !context.HasPublished(publishing.Key))
         {
-            var inFlight = pending.FirstOrDefault(artifact => artifact.Key == key);
+            var inFlight = pending.FirstOrDefault(artifact => artifact.Key == publishing.Key
+                && Path.GetFileName(artifact.Value) == publishing.FileName);
             if (inFlight.Key == null)
             {
                 return Task.FromResult(DownloadStageResult.Failure(
@@ -106,15 +107,18 @@ internal sealed class ValidateStage : IDownloadPipelineStage
 
     private static bool HasUsableDanmakuOutput(
         DownloadExecutionContext context,
-        DownloadDanmakuOutputPath output)
+        DownloadDanmakuOutputPath output,
+        CancellationToken cancellationToken)
     {
         var key = DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind);
-        var path = context.PublishedArtifacts.TryGetValue(key, out var published)
-            ? published
-            : output.File;
+        if (context.PublishedArtifacts.TryGetValue(key, out var published))
+        {
+            return context.CheckPublishedFile(published).IsUsable;
+        }
+
         return output.Kind == DownloadDanmakuOutputKind.Xml
-            ? DownloadFileIntegrity.CheckXml(path, "i").IsUsable
-            : DownloadFileIntegrity.Check(path).IsUsable;
+            ? context.CheckDanmakuXml(output.File, cancellationToken).IsUsable
+            : DownloadFileIntegrity.Check(output.File).IsUsable;
     }
 
     private static bool HasCompleteSubtitleOutput(DownloadExecutionContext context)
@@ -157,7 +161,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
     {
         var artifactKey = DownloadArtifactIdentity.GetSubtitleArtifactKey(trackId);
         return context.PublishedArtifacts.TryGetValue(artifactKey, out var publishedFile)
-               && DownloadFileIntegrity.Check(publishedFile).IsUsable
-               || DownloadFileIntegrity.Check(stagedFile).IsUsable;
+            ? context.CheckPublishedFile(publishedFile).IsUsable
+            : DownloadFileIntegrity.Check(stagedFile).IsUsable;
     }
 }

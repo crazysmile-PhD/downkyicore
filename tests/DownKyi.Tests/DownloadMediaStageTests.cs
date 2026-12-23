@@ -27,7 +27,7 @@ public sealed class DownloadMediaStageTests
             downloadVideo: true).ConfigureAwait(true);
         var context = fixture.Context;
         var missing = context.Input.OutputBasePath + ".mp4";
-        Assert.True(context.RestorePublishedArtifact("media", missing).IsSuccess);
+        Assert.True(context.RestorePublishedArtifact("media", missing, TestContext.Current.CancellationToken).IsSuccess);
         Assert.True(context.NeedsPendingMedia);
 
         var result = await fixture.Stage.ExecuteAsync(context, TestContext.Current.CancellationToken);

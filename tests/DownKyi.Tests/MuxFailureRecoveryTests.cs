@@ -24,7 +24,7 @@ public sealed class MuxFailureRecoveryTests
         await using var testLifetime = test.ConfigureAwait(true);
         var published = test.Execution.Input.OutputBasePath + ".mp4";
         await File.WriteAllBytesAsync(published, [1, 2, 3], token).ConfigureAwait(true);
-        Assert.True(test.Execution.RestorePublishedArtifact("media", published).IsSuccess);
+        Assert.True(test.Execution.RestorePublishedArtifact("media", published, token).IsSuccess);
         var stage = test.CreateStage(FfmpegOperationResult.Failure(
             "Unexpected mux operation.", FfmpegOperationFailureKind.ProcessFailure));
 

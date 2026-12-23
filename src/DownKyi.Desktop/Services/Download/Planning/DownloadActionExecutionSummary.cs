@@ -56,7 +56,7 @@ internal static class DownloadActionResultEvaluator
     private static bool HasUsableSubtitle(DownloadExecutionContext context) =>
         context.PublishedArtifacts.Any(artifact =>
             artifact.Key.StartsWith("subtitle:", StringComparison.Ordinal)
-            && DownloadFileIntegrity.Check(artifact.Value).IsUsable)
+            && context.CheckPublishedFile(artifact.Value).IsUsable)
         || context.SubtitleFiles?.Any(file => DownloadFileIntegrity.Check(file).IsUsable) == true;
 }
 

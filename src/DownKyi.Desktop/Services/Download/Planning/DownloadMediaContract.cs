@@ -56,7 +56,7 @@ internal static class DownloadMediaContract
                 OperationError.Unexpected(
                     "download.media.durl-audio-only",
                     "Audio-only DURL downloads are not supported."),
-            DownloadMediaKind.Dash or DownloadMediaKind.Durl when context.PublishedMediaPath != null => null,
+            DownloadMediaKind.Dash or DownloadMediaKind.Durl when context.HasFinalMedia => null,
             DownloadMediaKind.Dash => ValidateDash(context, playUrl),
             DownloadMediaKind.Durl => ValidateDurl(context, playUrl),
             _ => InvalidContract(

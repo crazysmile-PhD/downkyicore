@@ -115,7 +115,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     try
                     {
                         var (_, canRun) = await _fileService
-                            .ReconcilePublishingAsync(task, cancellationToken)
+                            .ReconcileAtStartupAsync(task, cancellationToken)
                             .ConfigureAwait(false);
                         if (!canRun)
                         {

@@ -32,7 +32,7 @@ public sealed class ResolvePlaybackStageTests
         context.StagingDirectory = Path.Combine(context.DownloadDirectory!, "retry");
         var published = context.Input.OutputBasePath + (video ? ".mp4" : ".m4a");
         await File.WriteAllBytesAsync(published, [1, 2, 3], token);
-        Assert.True(context.RestorePublishedArtifact("media", published).IsSuccess);
+        Assert.True(context.RestorePublishedArtifact("media", published, token).IsSuccess);
         var resolve = new ResolvePlaybackStage(
             new TestDesktopInteractionContext().Notifications,
             fixture.Presenter,

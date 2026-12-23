@@ -146,8 +146,10 @@ flowchart LR
 - `DownloadMediaContract` 只驗證尚未完成的 finalized transport component 與其 quality／codec／audio；同一來源可以同時提供 DASH 與 DURL，但只有 finalized transport 參與本次執行。已確定的 DASH 影片與獨立音訊可以分別來自網頁及 API，每個保留自己的來源與下載地址；DURL 仍必須由單一 payload 完整提供。不得要求來源再次提供已完成且有效的 DASH component。
 - 若所有可用來源都無法完整滿足尚未完成的 finalized selection，`DownloadPlaybackResolver` 必須回傳 `download.playback.selection-unavailable` typed failure，由 pipeline 原樣持久化，不得讓 expected availability drift 冒泡成 `download.runtime.failed`。API response error、transport failure 與 caller cancellation 保留各自語義。缺少舊 contract 的 unfinished task 必須重建，不得猜測 fallback；已完成且有效的 selected artifact 在普通 refresh 與重啟續傳時都不因新來源缺少該 stream 而撤銷或重新下載。
 - Pipeline 依序執行 typed stages；每個 stage 以 typed result 保存 failure taxonomy，失敗立即停止並由 typed state writer 更新狀態。不得用 empty／null success sentinel 隱藏錯誤。Presenter／projector 只按 `DownloadTaskId` 更新 UI；`DownloadListState` 只公開穩定 read-only collection。
-- `DownloadExecutionContextFactory` 先核對未決交付的指紋，再依任務中已登記的路徑區分可重用和缺失的成品。缺檔只在本次執行列為待補，持久化紀錄仍保留原鍵與路徑，直到原位置補登成功。原路徑有損壞或無法讀取的檔案時停止並提示使用者，交付時仍禁止覆寫。
+- 啟動時先核對已移動的未決交付。即將排入執行佇列且只剩暫存檔的任務，由 `DownloadExecutionContextFactory` 在執行開始時核對指紋，移動前再次核對，避免啟動時重複讀取整份媒體。已核對的未決主媒體可以離線完成交付。
+- `DownloadExecutionContextFactory` 依任務中已登記的路徑區分可重用和缺失的成品。缺檔只在本次執行列為待補，持久化紀錄仍保留原鍵與路徑，直到原位置補登成功。原路徑有損壞或無法讀取的檔案時停止並提示使用者，交付時仍禁止覆寫。公開目錄的同名 `.download` 旁檔不屬於任務。完成交易前再比對成品的長度與最後寫入時間。
 - 主媒體已交付且有效時略過播放來源解析、影音傳輸與混流。字幕只下載缺失的軌道，預設字幕可從現有字幕軌產生。ASS、XML 同時缺失時共用一次彈幕來源，只缺一種時保留另一種，兩份檔案的擷取時間可能不同。補檔失敗不得把原有交付項目降為可略過的無資源結果。
+- ASS、SRT 在任務私有目錄內使用短暫存檔名，寫完並移動後才登記完成鍵。續傳時只重用有完成鍵且路徑相符，或經未決交付指紋確認的暫存文字檔。彈幕 XML 仍須驗證完整結構，單次執行內相同路徑、長度及最後寫入時間的檔案可沿用結果。
 - `ValidateStage` 由實際 published／staged file 證據推導 requested media／subtitle／danmaku／cover 的 `Succeeded`、`NoResource` 或 `Failed`；未 requested 的 action 不建立 result entry，planning 中由使用者跳過的 page 不進入 execution。至少一個 requested action 成功才可進入 finalize。單一 action 無資源不等於 transport／解析／寫入失敗，所有 action 都沒有輸出則以 typed not-found failure 結束，不得寫入成功歷史。
 - `ValidateStage` 通過後保存不可變的動作結果與待交付清單。登記新附檔、更換主媒體或重新驗證時，先前的結果失效。`FinalizeStage` 確認至少一項已成功的動作仍有成品，再由 `DownloadTaskFileService` 依清單先交付附檔、最後交付主媒體。若恢復時有已核對指紋但尚未移動的檔案，先完成這筆未決交付，再補交其他檔案。每次移動前檢查暫存檔，完成交易前核對所有已登記的成品。
 - Retry 只有一個預算 owner：coordinator 決定 typed retry／refresh／source switch，backend 每次只嘗試一個 URL。不得在 backend、RPC caller 或外層另加 retry，否則預算會相乘。

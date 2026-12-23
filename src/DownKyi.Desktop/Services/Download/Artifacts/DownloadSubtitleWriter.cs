@@ -17,23 +17,18 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
     ILogger logger, IBilibiliApiClient client)
 {
     public async Task<OperationResult<DownloadSubtitleWriteResult>> DownloadSubtitleAsync(
-        DownloadTaskId taskId,
-        DownloadTaskMetadata metadata,
-        string outputBasePath,
-        DownloadContentSelection content,
+        DownloadExecutionContext context,
         DownloadSubtitleWriteResult reusable,
-        IReadOnlyDictionary<string, string> missingPublishedArtifacts,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(taskId);
-        ArgumentNullException.ThrowIfNull(metadata);
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
-        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(reusable);
-        ArgumentNullException.ThrowIfNull(missingPublishedArtifacts);
-
+        var taskId = context.TaskId;
+        var metadata = context.Input.Metadata;
+        var content = context.Input.RequestedContent;
         var trackFiles = new Dictionary<long, string>(reusable.TrackFiles);
-        var selectedIds = GetRequestedTrackIds(content, reusable, missingPublishedArtifacts);
+        var preference = new SubtitleTrackPreference(content.PreferredSubtitleLanguage, content.PreferredSubtitleType);
+        var selectedIds = GetRequestedTrackIds(content, preference, reusable, context.MissingPublishedArtifacts);
         var needsAutomaticDefault = content.SelectedSubtitleTrackIds == null && reusable.DefaultFile == null;
         Exception? parseFailure = null;
         SubtitleFetchResult fetchResult;
@@ -61,9 +56,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                         e => parseFailure ??= e,
                         cancellationToken,
                         selectedIds,
-                        new SubtitleTrackPreference(
-                            content.PreferredSubtitleLanguage,
-                            content.PreferredSubtitleType),
+                        preference,
                         reusableIds),
                     TimeProvider.System,
                     cancellationToken).ConfigureAwait(false);
@@ -125,25 +118,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             return OperationResult.Success(DownloadSubtitleWriteResult.NotAvailable());
         }
 
-        var duplicateLanguageDescriptions = subRipTexts
-            .GroupBy(subtitle => subtitle.LanDoc, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var outputFiles = subRipTexts.ToDictionary(
-            subtitle => subtitle.TrackId,
-            subtitle =>
-            {
-                if (missingPublishedArtifacts.TryGetValue(GetSubtitleArtifactKey(subtitle.TrackId), out var original))
-                {
-                    return Path.Combine(Path.GetDirectoryName(outputBasePath)!, Path.GetFileName(original));
-                }
-
-                var fileLabel = duplicateLanguageDescriptions.Contains(subtitle.LanDoc)
-                    ? $"{subtitle.LanDoc}_{subtitle.TrackId}"
-                    : subtitle.LanDoc;
-                return DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, fileLabel);
-            });
+        var outputFiles = GetOutputFiles(context, fetchResult, reusable);
         if (outputFiles.Values.Concat(trackFiles.Values).Select(Path.GetFileName)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputFiles.Count + trackFiles.Count)
         {
@@ -152,27 +127,37 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                 "Selected subtitle tracks would overwrite the same output file.");
         }
 
-        foreach (var subRip in subRipTexts)
+        if (outputFiles.Count > 0)
         {
-            var srtFile = outputFiles[subRip.TrackId];
             try
             {
-                await stateWriter.ClaimTransferFileAsync(
-                    taskId,
-                    GetSubtitleTrackTransferKey(subRip.TrackId),
-                    srtFile,
-                    cancellationToken).ConfigureAwait(false);
-                await DownloadArtifactWriter.WriteStagedTextAsync(srtFile, subRip.SrtString, cancellationToken)
+                var owners = await ClaimTrackFilesAsync(taskId, outputFiles, cancellationToken)
                     .ConfigureAwait(false);
-                var integrity = DownloadFileIntegrity.Check(srtFile);
-                if (!integrity.IsUsable)
+
+                if (owners.Count != outputFiles.Count)
                 {
                     return SubtitleArtifactFailure(
-                        "download.artifact.subtitle.invalid",
-                        $"Subtitle output validation failed. {integrity.Reason}");
+                        "download.artifact.subtitle.duplicate-output",
+                        "The subtitle output belongs to another transfer.");
                 }
 
-                trackFiles.Add(subRip.TrackId, srtFile);
+                foreach (var subRip in subRipTexts)
+                {
+                    var srtFile = outputFiles[subRip.TrackId];
+                    await DownloadArtifactWriter.WriteStagedTextAsync(srtFile, subRip.SrtString, cancellationToken)
+                        .ConfigureAwait(false);
+                    var integrity = DownloadFileIntegrity.Check(srtFile);
+                    if (!integrity.IsUsable)
+                    {
+                        return SubtitleArtifactFailure(
+                            "download.artifact.subtitle.invalid",
+                            $"Subtitle output validation failed. {integrity.Reason}");
+                    }
+
+                    await stateWriter.CompleteTransferFileAsync(taskId, owners[subRip.TrackId], cancellationToken)
+                        .ConfigureAwait(false);
+                    trackFiles.Add(subRip.TrackId, srtFile);
+                }
             }
             catch (IOException e)
             {
@@ -193,7 +178,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         var defaultSubtitleFile = reusable.DefaultFile;
         if (defaultSubtitleFile == null && defaultTrackId is { } sourceId)
         {
-            defaultSubtitleFile = DownloadOutputLayout.GetDefaultSubtitlePath(outputBasePath);
+            defaultSubtitleFile = DownloadOutputLayout.GetDefaultSubtitlePath(context.WorkingBasePath);
             try
             {
                 await stateWriter.ClaimTransferFileAsync(
@@ -216,6 +201,9 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                         "download.artifact.subtitle.invalid",
                         $"Default subtitle output validation failed. {integrity.Reason}");
                 }
+
+                await stateWriter.CompleteTransferFileAsync(taskId, DefaultSubtitleTransferKey, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (IOException e)
             {
@@ -238,8 +226,85 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             defaultSubtitleFile));
     }
 
+    private async Task<Dictionary<long, string>> ClaimTrackFilesAsync(
+        DownloadTaskId taskId,
+        Dictionary<long, string> files,
+        CancellationToken cancellationToken)
+    {
+        var claims = files.Select(file =>
+            new KeyValuePair<string, string>(GetSubtitleTrackTransferKey(file.Key), file.Value)).ToArray();
+        var task = await stateWriter.ClaimTransferFilesAsync(taskId, claims, cancellationToken)
+            .ConfigureAwait(false);
+        var owners = new Dictionary<long, string>();
+        foreach (var (key, file) in task.Plan.TransferFiles)
+        {
+            if (TryGetSubtitleTrackIdFromTransferKey(key, out var id)
+                && files.TryGetValue(id, out var path) && file == path)
+            {
+                owners[id] = key;
+            }
+        }
+
+        return owners;
+    }
+
+    private static Dictionary<long, string> GetOutputFiles(
+        DownloadExecutionContext context,
+        SubtitleFetchResult fetched,
+        DownloadSubtitleWriteResult reusable)
+    {
+        var outputBasePath = context.WorkingBasePath;
+        var missingPublishedArtifacts = context.MissingPublishedArtifacts;
+        var claims = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, file) in context.Input.TransferFiles)
+        {
+            if (TryGetSubtitleTrackIdFromTransferKey(key, out var trackId))
+            {
+                claims[file] = trackId;
+            }
+        }
+
+        var duplicateLabels = fetched.Subtitles.Select(subtitle => subtitle.LanDoc)
+            .Concat(fetched.ReusedTrackLabels)
+            .GroupBy(label => label, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reservedNames = reusable.TrackFiles.Values.Concat(missingPublishedArtifacts.Values)
+            .Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = new Dictionary<long, string>();
+        foreach (var subtitle in fetched.Subtitles.OrderBy(subtitle => subtitle.TrackId))
+        {
+            if (missingPublishedArtifacts.TryGetValue(GetSubtitleArtifactKey(subtitle.TrackId), out var original))
+            {
+                files.Add(subtitle.TrackId, Path.Combine(Path.GetDirectoryName(outputBasePath)!, Path.GetFileName(original)));
+                continue;
+            }
+
+            var path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, subtitle.LanDoc);
+            if (duplicateLabels.Contains(subtitle.LanDoc) || !TryReserve(path, subtitle.TrackId))
+            {
+                var label = $"{subtitle.LanDoc}_{subtitle.TrackId}";
+                path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, label);
+                for (var suffix = 1; !TryReserve(path, subtitle.TrackId); suffix++)
+                {
+                    path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, $"{label}({suffix})");
+                }
+            }
+
+            files.Add(subtitle.TrackId, path);
+        }
+
+        return files;
+
+        bool TryReserve(string path, long id) =>
+            (!claims.TryGetValue(path, out var owner) || owner == id)
+            && reservedNames.Add(Path.GetFileName(path));
+    }
+
     private static IReadOnlyCollection<long>? GetRequestedTrackIds(
         DownloadContentSelection content,
+        SubtitleTrackPreference preference,
         DownloadSubtitleWriteResult reusable,
         IReadOnlyDictionary<string, string> missingPublishedArtifacts)
     {
@@ -248,7 +313,8 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             return selected;
         }
 
-        if (reusable.DefaultFile == null && !missingPublishedArtifacts.ContainsKey(DefaultSubtitleArtifactKey))
+        if (!preference.IsConfigured && reusable.DefaultFile == null
+            && !missingPublishedArtifacts.ContainsKey(DefaultSubtitleArtifactKey))
         {
             return null;
         }

@@ -127,11 +127,11 @@ internal sealed class DownloadTaskFileService
     }
 
     internal static OperationResult CheckPublishedDestinations(DownloadExecutionContext context) =>
-        context.PublishedArtifacts.Values.All(path => new FileInfo(path) is { Exists: true, Length: > 0 })
+        context.PublishedArtifacts.Values.All(path => context.CheckPublishedFile(path).IsUsable)
             ? OperationResult.Success()
             : OperationResult.Failure(new OperationError(
                 "download.validate.published-missing",
-                "A published download destination is missing or empty.",
+                "A published download destination is missing or has changed.",
                 OperationErrorKind.Conflict));
 
     private async Task<OperationResult> PublishFileAsync(
@@ -154,7 +154,9 @@ internal sealed class DownloadTaskFileService
             throw new InvalidOperationException("Only a task-private staged file may be published.");
         }
 
-        var integrity = DownloadFileIntegrity.Check(fullSource);
+        var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
+            ? context.CheckDanmakuXml(fullSource, cancellationToken)
+            : DownloadFileIntegrity.Check(fullSource);
         if (!integrity.IsUsable)
         {
             return OperationResult.Failure(new OperationError(
@@ -166,10 +168,41 @@ internal sealed class DownloadTaskFileService
         var outputRoot = Path.GetDirectoryName(Path.GetFullPath(context.Input.OutputBasePath))!;
         var destination = Path.Combine(outputRoot, Path.GetFileName(fullSource));
         context.EnsureActive(cancellationToken);
+        var stamp = DownloadFileStamp.Read(fullSource);
+        if (stamp == null)
+        {
+            return OperationResult.Failure(new OperationError(
+                "download.publish.invalid",
+                "The staged download is missing or redirected.",
+                OperationErrorKind.Validation));
+        }
+
         var publishing = await FingerprintAsync(key, fullSource, cancellationToken).ConfigureAwait(true);
-        await _stateWriter.BeginPublishingArtifactAsync(
-            context.TaskId, publishing, cancellationToken).ConfigureAwait(true);
+        if (context.VerifiedPendingArtifact is { } pending && pending.Key == key)
+        {
+            if (pending != publishing)
+            {
+                return OperationResult.Failure(new OperationError(
+                    "download.publish.reconcile",
+                    "The staged file no longer matches the pending publication.",
+                    OperationErrorKind.Conflict));
+            }
+        }
+        else
+        {
+            await _stateWriter.BeginPublishingArtifactAsync(
+                context.TaskId, publishing, cancellationToken).ConfigureAwait(true);
+        }
+
         context.EnsureActive(cancellationToken);
+        if (DownloadFileStamp.Read(fullSource) != stamp || stamp.Value.Length != publishing.Length)
+        {
+            return OperationResult.Failure(new OperationError(
+                "download.publish.reconcile",
+                "The staged file changed during publication.",
+                OperationErrorKind.Conflict));
+        }
+
         try
         {
             File.Move(fullSource, destination, overwrite: false);
@@ -187,15 +220,27 @@ internal sealed class DownloadTaskFileService
 
         await _stateWriter.RecordPublishedArtifactAsync(
             context.TaskId, publishing, destination, CancellationToken.None).ConfigureAwait(true);
-        context.RecordPublishedArtifact(key, destination);
+        context.RecordPublishedArtifact(key, destination, stamp.Value);
         return OperationResult.Success();
     }
 
-    public async Task<(DownloadTask Task, bool CanRun)> ReconcilePublishingAsync(
+    public Task<(DownloadTask Task, bool CanRun)> ReconcileAtStartupAsync(
         DownloadTask task,
+        CancellationToken cancellationToken) =>
+        ReconcilePublishingAsync(task, deferStagedVerification: true, cancellationToken);
+
+    public Task<(DownloadTask Task, bool CanRun)> ReconcilePublishingAsync(
+        DownloadTask task,
+        CancellationToken cancellationToken) =>
+        ReconcilePublishingAsync(task, deferStagedVerification: false, cancellationToken);
+
+    private async Task<(DownloadTask Task, bool CanRun)> ReconcilePublishingAsync(
+        DownloadTask task,
+        bool deferStagedVerification,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(task);
+        cancellationToken.ThrowIfCancellationRequested();
         var publishing = task.Output.PublishingArtifact;
         if (publishing == null)
         {
@@ -231,6 +276,11 @@ internal sealed class DownloadTaskFileService
 
         if (stagedExists)
         {
+            if (deferStagedVerification && task.Phase is DownloadPhase.Queued or DownloadPhase.Downloading or DownloadPhase.Pausing)
+            {
+                return (task, true);
+            }
+
             if (!await MatchesFingerprintAsync(stagedFile, publishing, cancellationToken)
                 .ConfigureAwait(true))
             {
@@ -275,14 +325,14 @@ internal sealed class DownloadTaskFileService
         DownloadPublishingArtifact expected,
         CancellationToken cancellationToken)
     {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if (DownloadFileStamp.Read(path) is not { } stamp || stamp.Length != expected.Length)
         {
             return false;
         }
 
         var actual = await FingerprintAsync(expected.Key, path, cancellationToken)
             .ConfigureAwait(false);
-        return actual.Length == expected.Length && actual.Sha256 == expected.Sha256;
+        return actual == expected && DownloadFileStamp.Read(path) == stamp;
     }
 
     public Task CleanupStagingAsync(DownloadTask completedTask)

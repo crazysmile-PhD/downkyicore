@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
 using Bilibili.Community.Service.Dm.V1;
@@ -26,6 +27,274 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadArtifactStageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangedDanmakuXmlCannotUseEarlierValidation(bool published)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var context = await ArtifactTestContext.CreateAsync(
+            new TestBilibiliApiClient(), danmaku: true, danmakuOutputFormat: DanmakuOutputFormat.Xml);
+        var execution = await context.RestoreExecutionAsync();
+        var path = (published ? execution.Input.OutputBasePath : execution.WorkingBasePath) + ".xml";
+        await File.WriteAllTextAsync(path, "<i><d/></i>", token);
+        if (published)
+        {
+            await File.WriteAllTextAsync(path + ".download", "unrelated", token);
+            Assert.True(execution.RestorePublishedArtifact(
+                DownloadArtifactIdentity.DanmakuXmlTransferKey, path, token).IsSuccess);
+        }
+
+        var run = await DownloadPipeline.ExecuteStagesAsync([context.Stage, new ValidateStage()], execution, token);
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        var previousTime = File.GetLastWriteTimeUtc(path);
+        await File.WriteAllTextAsync(path, "<i><d/></x>", token);
+        File.SetLastWriteTimeUtc(path, previousTime.AddMinutes(1));
+
+        var validation = await new ValidateStage().ExecuteAsync(execution, token);
+        Assert.False(validation.IsSuccess);
+        Assert.Null(execution.ValidatedOutput);
+        if (published)
+        {
+            Assert.Equal("unrelated", await File.ReadAllTextAsync(path + ".download", token));
+        }
+    }
+
+    [Fact]
+    public async Task ResumeRegeneratesUnfinishedAssWhenXmlIsAbsent()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var context = await ArtifactTestContext.CreateAsync(
+            CreateDanmakuClient([]), danmaku: true,
+            danmakuOutputFormat: DanmakuOutputFormat.AssAndXml).ConfigureAwait(true);
+        var execution = await context.RestoreExecutionAsync().ConfigureAwait(true);
+        var ass = execution.WorkingBasePath + ".ass";
+        await File.WriteAllTextAsync(ass + ".download", "interrupted temporary write", token);
+        await context.ClaimTransferFileAsync(DownloadArtifactIdentity.DanmakuAssTransferKey, ass).ConfigureAwait(true);
+        await context.ClaimTransferFileAsync(
+            DownloadArtifactIdentity.DanmakuXmlTransferKey, execution.WorkingBasePath + ".xml").ConfigureAwait(true);
+        await File.WriteAllTextAsync(ass, "[Script Info]\r\nTitle: partial", token).ConfigureAwait(true);
+        var resumed = await context.RestoreExecutionAsync().ConfigureAwait(true);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], resumed, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.Contains("[Events]", await File.ReadAllTextAsync(ass, token).ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.False(File.Exists(ass + ".download"));
+        var task = await context.GetTaskAsync().ConfigureAwait(true);
+        Assert.Contains(DownloadArtifactIdentity.DanmakuAssTransferKey, task.Transfer.CompletedFileKeys);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ResumeRegeneratesOnlyUnfinishedSubtitleFiles(bool interruptedDefault, bool renamedTrack)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var requests = new List<string>();
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                requests.Add(request.RequestAddress);
+                return Task.FromResult(request.RequestAddress.Contains("/x/player/wbi/v2", StringComparison.Ordinal)
+                    ? """
+                      {"code":0,"data":{"aid":1,"bvid":"BV1test","cid":2,"subtitle":{"subtitles":[{"id":11,"lan":"zh","lan_doc":"Chinese","subtitle_url":"//example.test/zh.json","type":0}]}}}
+                      """
+                    : """{"body":[{"from":0,"to":1,"content":"complete text"}]}""");
+            }
+        };
+        using var context = await ArtifactTestContext.CreateAsync(
+            client, subtitle: true, selectedSubtitleTrackIds: [11], defaultSubtitleTrackId: 11).ConfigureAwait(true);
+        var execution = await context.RestoreExecutionAsync().ConfigureAwait(true);
+        var trackKey = DownloadArtifactIdentity.GetSubtitleTrackTransferKey(11);
+        var track = execution.WorkingBasePath + "_Chinese.srt";
+        var defaultFile = execution.WorkingBasePath + ".srt";
+        const string truncated = "1\r\n00:00:00,000 --> 00:00:";
+        var claimedTrack = renamedTrack ? execution.WorkingBasePath + "_Old.srt" : track;
+        await context.ClaimTransferFileAsync(trackKey, claimedTrack).ConfigureAwait(true);
+        if (interruptedDefault)
+        {
+            await File.WriteAllTextAsync(track, "complete text", token).ConfigureAwait(true);
+            await context.CompleteTransferFileAsync(trackKey).ConfigureAwait(true);
+            await context.ClaimTransferFileAsync(
+                DownloadArtifactIdentity.DefaultSubtitleTransferKey, defaultFile).ConfigureAwait(true);
+            await File.WriteAllTextAsync(defaultFile, truncated, token).ConfigureAwait(true);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(claimedTrack, truncated, token).ConfigureAwait(true);
+        }
+
+        var resumed = await context.RestoreExecutionAsync().ConfigureAwait(true);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], resumed, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.Equal(interruptedDefault ? 0 : 2, requests.Count);
+        Assert.Equal(defaultFile, resumed.DefaultSubtitleFile);
+        var text = await File.ReadAllTextAsync(defaultFile, token).ConfigureAwait(true);
+        Assert.Contains("complete text", text, StringComparison.Ordinal);
+        Assert.Equal(await File.ReadAllTextAsync(track, token).ConfigureAwait(true), text);
+        var task = await context.GetTaskAsync().ConfigureAwait(true);
+        Assert.Contains(DownloadArtifactIdentity.DefaultSubtitleTransferKey, task.Transfer.CompletedFileKeys);
+        var owner = Assert.Single(task.Plan.TransferFiles, file => file.Value == track);
+        Assert.Contains(owner.Key, task.Transfer.CompletedFileKeys);
+        if (renamedTrack)
+        {
+            Assert.DoesNotContain(trackKey, task.Transfer.CompletedFileKeys);
+        }
+
+        requests.Clear();
+        var secondResume = await context.RestoreExecutionAsync().ConfigureAwait(true);
+        var repeated = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], secondResume, token).ConfigureAwait(true);
+        Assert.True(repeated.Result.IsSuccess, repeated.Result.Error?.Code);
+        Assert.Empty(requests);
+        Assert.Equal(track, secondResume.SubtitleTrackFiles![11]);
+    }
+
+    [Fact]
+    public async Task VerifiedPendingSubtitleWinsOverAnOlderClaimForTheSameTrack()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) => throw new HttpRequestException("Offline")
+        };
+        using var context = await ArtifactTestContext.CreateAsync(
+            client, subtitle: true, selectedSubtitleTrackIds: [11]).ConfigureAwait(true);
+        var execution = await context.RestoreExecutionAsync().ConfigureAwait(true);
+        var key = DownloadArtifactIdentity.GetSubtitleTrackTransferKey(11);
+        var oldFile = execution.WorkingBasePath + "_Old.srt";
+        var pendingFile = execution.WorkingBasePath + "_Current.srt";
+        await context.ClaimTransferFileAsync(key, oldFile).ConfigureAwait(true);
+        await File.WriteAllTextAsync(oldFile, "older version", token).ConfigureAwait(true);
+        await context.CompleteTransferFileAsync(key).ConfigureAwait(true);
+        await context.ClaimTransferFileAsync(key, pendingFile).ConfigureAwait(true);
+        await File.WriteAllTextAsync(pendingFile, "verified version", token).ConfigureAwait(true);
+        await context.BeginPublishingAsync(
+            DownloadArtifactIdentity.GetSubtitleArtifactKey(11), pendingFile).ConfigureAwait(true);
+        var resumed = await context.RestoreExecutionAsync().ConfigureAwait(true);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], resumed, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.Equal(pendingFile, Assert.Single(resumed.ValidatedOutput!.PendingArtifacts).Value);
+        Assert.Equal("verified version", await File.ReadAllTextAsync(pendingFile, token).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task SingleLanguagePreferenceBuildsFirstDefaultFromPublishedTrackOffline()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (_, _) => throw new HttpRequestException("Offline")
+        };
+        using var context = await ArtifactTestContext.CreateAsync(
+            client, subtitle: true,
+            preferredSubtitleLanguage: SubtitleLanguagePreference.ChineseSimplified).ConfigureAwait(true);
+        var execution = context.Execution;
+        var output = execution.Input.OutputBasePath;
+        execution.StagingDirectory = Directory.CreateDirectory(output + ".work").FullName;
+        await File.WriteAllTextAsync(output + "_Chinese.srt", "original", token).ConfigureAwait(true);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese.srt", token).IsSuccess);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.Equal("original", await File.ReadAllTextAsync(execution.DefaultSubtitleFile!, token).ConfigureAwait(true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReusedSubtitleKeepsItsNameWhenANewTrackHasTheSameLabel(bool retainedHasIdSuffix)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var bodies = new List<string>();
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                if (request.RequestAddress.Contains("/x/player/wbi/v2", StringComparison.Ordinal))
+                {
+                    return Task.FromResult("""
+                        {"code":0,"data":{"aid":1,"bvid":"BV1test","cid":2,"subtitle":{"subtitles":[{"id":11,"lan":"zh","lan_doc":"Chinese","subtitle_url":"//example.test/zh.json","type":0},{"id":22,"lan":"ai-zh","lan_doc":"Chinese","subtitle_url":"//example.test/ai.json","type":1}]}}}
+                        """);
+                }
+
+                bodies.Add(request.RequestAddress);
+                return Task.FromResult("""{"body":[{"from":0,"to":1,"content":"other track"}]}""");
+            }
+        };
+        using var context = await ArtifactTestContext.CreateAsync(
+            client, subtitle: true, selectedSubtitleTrackIds: [11, 22]).ConfigureAwait(true);
+        var execution = context.Execution;
+        var output = execution.Input.OutputBasePath;
+        execution.StagingDirectory = Directory.CreateDirectory(output + ".work").FullName;
+        var retained = output + (retainedHasIdSuffix ? "_Chinese_11.srt" : "_Chinese.srt");
+        await File.WriteAllTextAsync(retained, "original", token).ConfigureAwait(true);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", retained, token).IsSuccess);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.EndsWith("/ai.json", Assert.Single(bodies), StringComparison.Ordinal);
+        Assert.Equal(execution.WorkingBasePath + "_Chinese_22.srt", execution.SubtitleTrackFiles![22]);
+        Assert.Equal(retained, execution.SubtitleTrackFiles[11]);
+        Assert.Equal("original", await File.ReadAllTextAsync(retained, token).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task NewSubtitleTrackCannotTakeOverAnUnfinishedTrackWithTheSameLabel()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) => Task.FromResult(
+                request.RequestAddress.Contains("/x/player/wbi/v2", StringComparison.Ordinal)
+                    ? """
+                      {"code":0,"data":{"aid":1,"bvid":"BV1test","cid":2,"subtitle":{"subtitles":[{"id":22,"lan":"zh","lan_doc":"Chinese","subtitle_url":"//example.test/zh.json","type":0}]}}}
+                      """
+                    : """{"body":[{"from":0,"to":1,"content":"new track"}]}""")
+        };
+        using var context = await ArtifactTestContext.CreateAsync(client, subtitle: true);
+        var first = await context.RestoreExecutionAsync();
+        var oldPath = first.WorkingBasePath + "_Chinese.srt";
+        await context.ClaimTransferFileAsync(DownloadArtifactIdentity.GetSubtitleTrackTransferKey(11), oldPath);
+        await File.WriteAllTextAsync(oldPath, "unfinished", token);
+
+        var resumed = await context.RestoreExecutionAsync();
+        var run = await DownloadPipeline.ExecuteStagesAsync([context.Stage, new ValidateStage()], resumed, token);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
+        Assert.Equal("unfinished", await File.ReadAllTextAsync(oldPath, token));
+        Assert.Equal(first.WorkingBasePath + "_Chinese_22.srt", resumed.SubtitleTrackFiles![22]);
+    }
+
+    [Fact]
+    public async Task AtomicTextWriteHandlesAValidLongFileName()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var context = await ArtifactTestContext.CreateAsync(
+            new TestBilibiliApiClient(), subtitle: true).ConfigureAwait(true);
+        var directory = Path.GetDirectoryName(context.Execution.Input.OutputBasePath)!;
+        var path = Path.Combine(directory, new string('a', 245) + ".srt");
+        await File.WriteAllTextAsync(path, "old", token).ConfigureAwait(true);
+
+        await DownloadArtifactWriter.WriteStagedTextAsync(path, "new", token).ConfigureAwait(true);
+
+        Assert.Equal("new", await File.ReadAllTextAsync(path, token).ConfigureAwait(true));
+    }
+
     [Theory]
     [InlineData(DanmakuOutputFormat.Ass, true, false)]
     [InlineData(DanmakuOutputFormat.Xml, false, true)]
@@ -148,10 +417,10 @@ public sealed class DownloadArtifactStageTests
                 ? DownloadArtifactIdentity.DanmakuXmlTransferKey
                 : DownloadArtifactIdentity.DanmakuAssTransferKey;
             await File.WriteAllTextAsync(output + retainedExtension, retainedContent, token);
-            Assert.True(execution.RestorePublishedArtifact(retainedKey, output + retainedExtension).IsSuccess);
+            Assert.True(execution.RestorePublishedArtifact(retainedKey, output + retainedExtension, token).IsSuccess);
         }
 
-        Assert.True(execution.RestorePublishedArtifact(missingKey, output + missingExtension).IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact(missingKey, output + missingExtension, token).IsSuccess);
         var run = await DownloadPipeline.ExecuteStagesAsync(
             [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
 
@@ -185,9 +454,9 @@ public sealed class DownloadArtifactStageTests
         await File.WriteAllTextAsync(output + ".ass", "[Script Info]", token);
         await File.WriteAllTextAsync(output + ".xml", "<i/>", token);
         Assert.True(execution.RestorePublishedArtifact(
-            DownloadArtifactIdentity.DanmakuAssTransferKey, output + ".ass").IsSuccess);
+            DownloadArtifactIdentity.DanmakuAssTransferKey, output + ".ass", token).IsSuccess);
         Assert.True(execution.RestorePublishedArtifact(
-            DownloadArtifactIdentity.DanmakuXmlTransferKey, output + ".xml").IsSuccess);
+            DownloadArtifactIdentity.DanmakuXmlTransferKey, output + ".xml", token).IsSuccess);
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
             [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
@@ -199,28 +468,32 @@ public sealed class DownloadArtifactStageTests
     }
 
     [Fact]
-    public async Task RepairingMissingXmlPreservesTheStagedAss()
+    public async Task RepairingMissingXmlPreservesTheCompletedStagedAss()
     {
         var token = TestContext.Current.CancellationToken;
         using var context = await ArtifactTestContext.CreateAsync(
             CreateDanmakuClient([]), danmaku: true,
             danmakuOutputFormat: DanmakuOutputFormat.AssAndXml).ConfigureAwait(true);
-        var execution = context.Execution;
+        var execution = await context.RestoreExecutionAsync().ConfigureAwait(true);
         var output = execution.Input.OutputBasePath;
-        execution.StagingDirectory = Directory.CreateDirectory(output + ".staging").FullName;
         var assPath = execution.WorkingBasePath + ".ass";
+        const string original = "[Script Info]\r\nTitle: original\r\n[Events]\r\n";
         await context.ClaimTransferFileAsync(DownloadArtifactIdentity.DanmakuAssTransferKey, assPath).ConfigureAwait(true);
-        await File.WriteAllTextAsync(assPath, "[Script Info]", token);
-        Assert.True(execution.RestorePublishedArtifact(
-            DownloadArtifactIdentity.DanmakuXmlTransferKey, output + ".xml").IsSuccess);
+        await context.ClaimTransferFileAsync(
+            DownloadArtifactIdentity.DanmakuXmlTransferKey, execution.WorkingBasePath + ".xml").ConfigureAwait(true);
+        await File.WriteAllTextAsync(assPath, original, token).ConfigureAwait(true);
+        await context.CompleteTransferFileAsync(DownloadArtifactIdentity.DanmakuAssTransferKey).ConfigureAwait(true);
+        var resumed = await context.RestoreExecutionAsync().ConfigureAwait(true);
+        Assert.True(resumed.RestorePublishedArtifact(
+            DownloadArtifactIdentity.DanmakuXmlTransferKey, output + ".xml", token).IsSuccess);
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
-            [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
+            [context.Stage, new ValidateStage()], resumed, token).ConfigureAwait(true);
 
         Assert.True(run.Result.IsSuccess, run.Result.Error?.Message);
-        Assert.Equal("[Script Info]", await File.ReadAllTextAsync(assPath, token));
-        Assert.Equal(2, execution.ValidatedOutput!.PendingArtifacts.Length);
-        Assert.True(File.Exists(execution.WorkingBasePath + ".xml"));
+        Assert.Equal(original, await File.ReadAllTextAsync(assPath, token));
+        Assert.Equal(2, resumed.ValidatedOutput!.PendingArtifacts.Length);
+        Assert.True(File.Exists(resumed.WorkingBasePath + ".xml"));
     }
 
     [Fact]
@@ -484,7 +757,8 @@ public sealed class DownloadArtifactStageTests
     {
         using var context = await ArtifactTestContext.CreateAsync(
             CreateDanmakuClient([]), danmaku: true).ConfigureAwait(true);
-        var file = context.Execution.WorkingBasePath + ".ass";
+        var directory = Directory.CreateDirectory(context.Execution.WorkingBasePath + ".work").FullName;
+        var file = Path.Combine(directory, "output.ass");
         await context.ClaimTransferFileAsync(DownloadArtifactIdentity.DanmakuAssTransferKey, file).ConfigureAwait(true);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -509,11 +783,11 @@ public sealed class DownloadArtifactStageTests
             await Assert.ThrowsAsync<IOException>(WriteAsync).ConfigureAwait(true);
         }
 
-        Assert.False(File.Exists(file));
-        Assert.False(File.Exists(file + ".download"));
+        Assert.Empty(Directory.EnumerateFiles(directory));
         await DownloadArtifactWriter.WriteStagedTextAsync(
             file, "complete", TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.True(DownloadFileIntegrity.Check(file).IsUsable);
+        Assert.Equal(file, Assert.Single(Directory.EnumerateFiles(directory)));
         Assert.Equal("complete", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
     }
 
@@ -1256,12 +1530,12 @@ public sealed class DownloadArtifactStageTests
         var output = execution.Input.OutputBasePath;
         execution.StagingDirectory = Directory.CreateDirectory(output + ".work").FullName;
         await File.WriteAllTextAsync(output + ".nfo", "<movie/>", token).ConfigureAwait(true);
-        Assert.True(execution.RestorePublishedArtifact("nfo", output + ".nfo").IsSuccess);
-        Assert.True(execution.RestorePublishedArtifact("page-cover", output + ".jpg").IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("nfo", output + ".nfo", token).IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("page-cover", output + ".jpg", token).IsSuccess);
         if (streamType == PlayStreamType.Bangumi)
         {
             await File.WriteAllTextAsync(output + ".Cover.png", "series", token).ConfigureAwait(true);
-            Assert.True(execution.RestorePublishedArtifact("cover", output + ".Cover.png").IsSuccess);
+            Assert.True(execution.RestorePublishedArtifact("cover", output + ".Cover.png", token).IsSuccess);
         }
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
@@ -1511,9 +1785,9 @@ public sealed class DownloadArtifactStageTests
         execution.StagingDirectory = Directory.CreateDirectory(output + ".work").FullName;
         await File.WriteAllTextAsync(output + "_Chinese_11.srt", "original", token).ConfigureAwait(true);
         await File.WriteAllTextAsync(output + ".srt", "original", token).ConfigureAwait(true);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese_11.srt").IsSuccess);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:track:22", output + "_Chinese_22.srt").IsSuccess);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt").IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese_11.srt", token).IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:22", output + "_Chinese_22.srt", token).IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt", token).IsSuccess);
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
             [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
@@ -1546,8 +1820,8 @@ public sealed class DownloadArtifactStageTests
         var output = execution.Input.OutputBasePath;
         execution.StagingDirectory = Directory.CreateDirectory(output + ".work").FullName;
         await File.WriteAllTextAsync(output + "_Chinese.srt", "original", token).ConfigureAwait(true);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese.srt").IsSuccess);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt").IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese.srt", token).IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt", token).IsSuccess);
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
             [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
@@ -1588,12 +1862,12 @@ public sealed class DownloadArtifactStageTests
         if (bothPublished)
         {
             await File.WriteAllTextAsync(output + "_Chinese.srt", "Chinese", token).ConfigureAwait(true);
-            Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese.srt").IsSuccess);
-            Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt").IsSuccess);
+            Assert.True(execution.RestorePublishedArtifact("subtitle:track:11", output + "_Chinese.srt", token).IsSuccess);
+            Assert.True(execution.RestorePublishedArtifact("subtitle:default", output + ".srt", token).IsSuccess);
         }
 
         await File.WriteAllTextAsync(output + "_English.srt", "English", token).ConfigureAwait(true);
-        Assert.True(execution.RestorePublishedArtifact("subtitle:track:22", output + "_English.srt").IsSuccess);
+        Assert.True(execution.RestorePublishedArtifact("subtitle:track:22", output + "_English.srt", token).IsSuccess);
 
         var run = await DownloadPipeline.ExecuteStagesAsync(
             [context.Stage, new ValidateStage()], execution, token).ConfigureAwait(true);
@@ -2132,6 +2406,7 @@ public sealed class DownloadArtifactStageTests
         private readonly DownKyi.Infrastructure.Settings.SettingsStore _settings;
         private readonly DownloadTaskApplicationService _tasks;
         private readonly DownloadTaskProjectionStore _projections;
+        private readonly DownloadTaskStaging _staging = new(NullLogger<DownloadTaskStaging>.Instance);
 
         private ArtifactTestContext(
             string directory,
@@ -2157,6 +2432,26 @@ public sealed class DownloadArtifactStageTests
 
         public DownloadArtifactsStage Stage { get; }
 
+        public async Task<DownloadExecutionContext> RestoreExecutionAsync()
+        {
+            var factory = new DownloadExecutionContextFactory(_projections, _settings, _staging);
+            var files = new DownloadTaskFileService(
+                NullLogger<DownloadTaskFileService>.Instance, _staging, new DownloadTaskStateWriter(_tasks));
+            var restored = await factory.CreateAsync(
+                Execution.TaskId, files, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            return restored.RequireValue();
+        }
+
+        public async Task BeginPublishingAsync(string key, string file)
+        {
+            var token = TestContext.Current.CancellationToken;
+            var bytes = await File.ReadAllBytesAsync(file, token).ConfigureAwait(true);
+            var pending = new DownloadPublishingArtifact(
+                key, Path.GetFileName(file), bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
+            var result = await _tasks.BeginPublishingArtifactAsync(Execution.TaskId, pending, token).ConfigureAwait(true);
+            Assert.True(result.IsSuccess, result.Error?.Message);
+        }
+
         public async Task<DownloadTask> GetTaskAsync()
         {
             return await _tasks.FindAsync(
@@ -2172,6 +2467,13 @@ public sealed class DownloadArtifactStageTests
                 key,
                 file,
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.True(result.IsSuccess, result.Error?.Message);
+        }
+
+        public async Task CompleteTransferFileAsync(string key)
+        {
+            var result = await _tasks.CompleteTransferFileAsync(
+                Execution.TaskId, key, TestContext.Current.CancellationToken).ConfigureAwait(true);
             Assert.True(result.IsSuccess, result.Error?.Message);
         }
 
@@ -2325,6 +2627,7 @@ public sealed class DownloadArtifactStageTests
 
         public void Dispose()
         {
+            _staging.CleanupCurrentSession();
             _projections.Dispose();
             _tasks.Dispose();
             _settings.Dispose();

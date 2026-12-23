@@ -7,7 +7,6 @@ using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.DanmakuApi;
 using DownKyi.Core.Danmaku2Ass;
-using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
@@ -21,16 +20,15 @@ namespace DownKyi.Services.Download;
 internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter, ILogger logger, IBilibiliApiClient client)
 {
     public async Task<OperationResult<DownloadArtifactWriteResult>> DownloadDanmakuAsync(
-        DownloadTaskId taskId,
-        DownloadTaskMetadata metadata,
+        DownloadExecutionContext context,
         IReadOnlyList<DownloadDanmakuOutputPath> outputs,
-        DanmakuApplicationSettings settings,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(taskId);
-        ArgumentNullException.ThrowIfNull(metadata);
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(outputs);
-        ArgumentNullException.ThrowIfNull(settings);
+        var taskId = context.TaskId;
+        var metadata = context.Input.Metadata;
+        var settings = context.Input.DanmakuSettings;
 
         var assFile = outputs
             .Where(output => output.Kind == DownloadDanmakuOutputKind.Ass)
@@ -92,6 +90,15 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
                 var text = converter.CreateAss(subtitleConfig, danmakus, cancellationToken);
                 await DownloadArtifactWriter.WriteStagedTextAsync(assFile, text, cancellationToken)
                     .ConfigureAwait(false);
+                if (DownloadFileIntegrity.Check(assFile) is { IsUsable: false } assIntegrity)
+                {
+                    return ArtifactFailure(
+                        "download.artifact.danmaku.invalid",
+                        $"ASS danmaku output validation failed. {assIntegrity.Reason}");
+                }
+
+                await stateWriter.CompleteTransferFileAsync(taskId, DanmakuAssTransferKey, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             if (xmlFile != null)
@@ -135,14 +142,7 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
                 }
             }
 
-            if (assFile != null && DownloadFileIntegrity.Check(assFile) is { IsUsable: false } assIntegrity)
-            {
-                return ArtifactFailure(
-                    "download.artifact.danmaku.invalid",
-                    $"ASS danmaku output validation failed. {assIntegrity.Reason}");
-            }
-
-            if (xmlFile != null && DownloadFileIntegrity.CheckXml(xmlFile, "i") is { IsUsable: false } xmlIntegrity)
+            if (xmlFile != null && context.CheckDanmakuXml(xmlFile, cancellationToken) is { IsUsable: false } xmlIntegrity)
             {
                 return ArtifactFailure(
                     "download.artifact.danmaku.invalid",

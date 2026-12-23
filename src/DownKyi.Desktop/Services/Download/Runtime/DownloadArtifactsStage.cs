@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -54,13 +55,12 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
                 input.DanmakuSettings.OutputFormat);
             var missingOutputs = danmakuOutputs
                 .Where(output => !context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind))
-                                 && !IsDanmakuOutputUsable(output))
+                                 && !IsDanmakuOutputUsable(context, output, cancellationToken))
                 .ToArray();
             if (missingOutputs.Length > 0)
             {
                 var danmakuResult = await _artifactWriter.DownloadDanmakuAsync(
-                    context.TaskId, input.Metadata, missingOutputs,
-                    input.DanmakuSettings, cancellationToken).ConfigureAwait(true);
+                    context, missingOutputs, cancellationToken).ConfigureAwait(true);
                 if (!danmakuResult.IsSuccess)
                 {
                     return StageFailure(danmakuResult.Error);
@@ -88,8 +88,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
                 "DownloadingSubtitle",
                 cancellationToken).ConfigureAwait(true);
             var subtitleResult = await _artifactWriter.DownloadSubtitleAsync(
-                context.TaskId, input.Metadata, context.WorkingBasePath, input.RequestedContent,
-                GetReusableSubtitles(context), context.MissingPublishedArtifacts, cancellationToken).ConfigureAwait(true);
+                context, GetReusableSubtitles(context), cancellationToken).ConfigureAwait(true);
             if (!subtitleResult.TryGetValue(out var subtitles))
             {
                 return StageFailure(subtitleResult.Error);
@@ -195,7 +194,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             var file = cover.Files.SingleOrDefault();
             if (file == null
                 && context.PublishedArtifacts.TryGetValue(candidate.Key, out var publishedFile)
-                && DownloadFileIntegrity.Check(publishedFile).IsUsable)
+                && context.CheckPublishedFile(publishedFile).IsUsable)
             {
                 file = publishedFile;
             }
@@ -272,7 +271,8 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             if (DownloadArtifactIdentity.TryGetSubtitleTrackIdFromTransferKey(
                     transferFile.Key,
                     out var trackId)
-                && DownloadFileIntegrity.Check(transferFile.Value).IsUsable)
+                && CanReuseStagedText(context, transferFile.Key,
+                    DownloadArtifactIdentity.GetSubtitleArtifactKey(trackId), transferFile.Value))
             {
                 trackFiles[trackId] = transferFile.Value;
             }
@@ -283,7 +283,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             if (DownloadArtifactIdentity.TryGetSubtitleTrackIdFromArtifactKey(
                     artifact.Key,
                     out var trackId)
-                && DownloadFileIntegrity.Check(artifact.Value).IsUsable)
+                && context.CheckPublishedFile(artifact.Value).IsUsable)
             {
                 trackFiles[trackId] = artifact.Value;
             }
@@ -295,14 +295,15 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         if (context.PublishedArtifacts.TryGetValue(
                 DownloadArtifactIdentity.DefaultSubtitleArtifactKey,
                 out var publishedDefault)
-            && DownloadFileIntegrity.Check(publishedDefault).IsUsable)
+            && context.CheckPublishedFile(publishedDefault).IsUsable)
         {
             defaultFile = publishedDefault;
         }
         else if (context.Input.TransferFiles.TryGetValue(
                      DownloadArtifactIdentity.DefaultSubtitleTransferKey,
                      out var stagedDefault)
-                 && DownloadFileIntegrity.Check(stagedDefault).IsUsable)
+                 && CanReuseStagedText(context, DownloadArtifactIdentity.DefaultSubtitleTransferKey,
+                     DownloadArtifactIdentity.DefaultSubtitleArtifactKey, stagedDefault))
         {
             defaultFile = stagedDefault;
         }
@@ -318,10 +319,27 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
                 "A requested download artifact could not be created."));
     }
 
-    private static bool IsDanmakuOutputUsable(DownloadDanmakuOutputPath output)
+    private static bool IsDanmakuOutputUsable(
+        DownloadExecutionContext context,
+        DownloadDanmakuOutputPath output,
+        CancellationToken cancellationToken)
     {
         return output.Kind == DownloadDanmakuOutputKind.Xml
-            ? DownloadFileIntegrity.CheckXml(output.File, "i").IsUsable
-            : DownloadFileIntegrity.Check(output.File).IsUsable;
+            ? context.CheckDanmakuXml(output.File, cancellationToken).IsUsable
+            : CanReuseStagedText(context, DownloadArtifactIdentity.DanmakuAssTransferKey,
+                DownloadArtifactIdentity.DanmakuAssTransferKey, output.File);
+    }
+
+    private static bool CanReuseStagedText(
+        DownloadExecutionContext context,
+        string transferKey,
+        string artifactKey,
+        string file)
+    {
+        var confirmed = context.VerifiedPendingArtifact is { } pending && pending.Key == artifactKey
+            ? context.StagingDirectory != null && Path.Combine(context.StagingDirectory, pending.FileName) == file
+            : context.Input.CompletedTransferKeys.Contains(transferKey, StringComparer.Ordinal)
+              && context.Input.TransferFiles.GetValueOrDefault(transferKey) == file;
+        return confirmed && DownloadFileIntegrity.Check(file).IsUsable;
     }
 }
