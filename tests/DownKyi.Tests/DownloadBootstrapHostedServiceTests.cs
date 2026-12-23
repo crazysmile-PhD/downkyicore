@@ -231,7 +231,9 @@ public sealed class DownloadBootstrapHostedServiceTests
         var dispatcher = new ImmediateUiDispatcher();
         var listState = new DownloadListState();
         var clock = new FixedClock();
+        var queued = CreateTask("queued-at-startup");
         var taskStore = new EmptyDownloadTaskStore(
+            [queued],
             history: [CreateHistoryRecord("completed-at-startup")]);
         var historyService = DownloadHistoryService.CreateForSharedStore(taskStore);
         using var tasks = new DownloadTaskApplicationService(taskStore, historyService, clock);
@@ -241,6 +243,7 @@ public sealed class DownloadBootstrapHostedServiceTests
             clock);
         var stateWriter = new DownloadTaskStateWriter(tasks);
         var queueGateway = new DownloadTaskQueueGateway();
+        var staging = new DownloadTaskStaging(NullLogger<DownloadTaskStaging>.Instance);
         using var service = new DownloadBootstrapHostedService(
             listState,
             storage,
@@ -248,7 +251,9 @@ public sealed class DownloadBootstrapHostedServiceTests
             new RecordingRuntimeFactory(runtime),
             queueGateway,
             dispatcher,
-            NullLogger<DownloadBootstrapHostedService>.Instance);
+            NullLogger<DownloadBootstrapHostedService>.Instance,
+            staging,
+            new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance, staging, stateWriter));
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await service.StopAsync(TestContext.Current.CancellationToken);
@@ -257,7 +262,9 @@ public sealed class DownloadBootstrapHostedServiceTests
         Assert.True(runtime.Ended);
         Assert.Equal(1, dispatcher.InvocationCount);
         Assert.Equal(0, taskStore.HistoryPageRequestCount);
-        Assert.Empty(listState.Downloading);
+        Assert.Equal(1, taskStore.UnfinishedRequestCount);
+        Assert.Equal(queued.Id, Assert.Single(runtime.Enqueued));
+        Assert.Single(listState.Downloading);
         Assert.Empty(listState.Downloaded);
     }
 
@@ -706,6 +713,7 @@ public sealed class DownloadBootstrapHostedServiceTests
         Assert.Equal("download.transfer.legacy-backend-removed", failed.Failure?.Code);
         Assert.Null(failed.Transfer.BackendIdentity);
         Assert.True(failed.Transfer.IsLegacyTransfer);
+        Assert.Equal(2, taskStore.UnfinishedRequestCount);
         Assert.Empty(runtime.Enqueued);
         await Assert.ThrowsAsync<InvalidOperationException>(() => stateWriter.ResumeAsync(
             task.Id,
@@ -730,6 +738,7 @@ public sealed class DownloadBootstrapHostedServiceTests
             task.Id,
             TestContext.Current.CancellationToken));
         Assert.Equal(failed.Version, unchanged.Version);
+        Assert.Equal(3, taskStore.UnfinishedRequestCount);
         Assert.Empty(restartedRuntime.Enqueued);
         await restartedService.StopAsync(TestContext.Current.CancellationToken);
     }
@@ -956,12 +965,17 @@ public sealed class DownloadBootstrapHostedServiceTests
             Assert.Single(listState.Downloading).Downloading.DownloadStatus);
     }
 
-    [Fact]
-    public async Task StartupRecoveryPreservesPauseMadeAfterSnapshot()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartupRecoveryPreservesPauseMadeAfterSnapshot(bool interrupted)
     {
-        var task = CreateTask("paused-during-recovery")
-            .Start(DateTimeOffset.UnixEpoch.AddSeconds(1))
-            .RequireValue();
+        var task = CreateTask("paused-during-recovery");
+        if (interrupted)
+        {
+            task = task.Start(DateTimeOffset.UnixEpoch.AddSeconds(1)).RequireValue();
+        }
+
         using var runtime = new BlockingSuccessfulStartRuntime();
         var clock = new FixedClock();
         var taskStore = new EmptyDownloadTaskStore([task]);
@@ -1002,12 +1016,17 @@ public sealed class DownloadBootstrapHostedServiceTests
                 TestContext.Current.CancellationToken)).State);
     }
 
-    [Fact]
-    public async Task StartupRecoveryPreservesDeletionMadeAfterSnapshot()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartupRecoveryPreservesDeletionMadeAfterSnapshot(bool interrupted)
     {
-        var task = CreateTask("deleted-during-recovery")
-            .Start(DateTimeOffset.UnixEpoch.AddSeconds(1))
-            .RequireValue();
+        var task = CreateTask("deleted-during-recovery");
+        if (interrupted)
+        {
+            task = task.Start(DateTimeOffset.UnixEpoch.AddSeconds(1)).RequireValue();
+        }
+
         using var runtime = new BlockingSuccessfulStartRuntime();
         var clock = new FixedClock();
         var taskStore = new EmptyDownloadTaskStore([task]);
@@ -1342,6 +1361,7 @@ public sealed class DownloadBootstrapHostedServiceTests
         private readonly IReadOnlyList<DownloadHistoryRecord> _history = history ?? [];
 
         public int HistoryPageRequestCount { get; private set; }
+        public int UnfinishedRequestCount { get; private set; }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
@@ -1393,6 +1413,7 @@ public sealed class DownloadBootstrapHostedServiceTests
 
         public Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken)
         {
+            UnfinishedRequestCount++;
             return Task.FromResult<IReadOnlyList<DownloadTask>>([.. _tasks.Values]);
         }
 
