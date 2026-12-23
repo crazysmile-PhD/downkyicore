@@ -138,10 +138,10 @@ public sealed class ValidateStageTests
             Assert.True(result.IsSuccess);
             Assert.Equal(
                 DownloadActionResultStatus.NoResource,
-                context.ActionResults.Results[DownloadActionKind.Subtitle]);
+                context.ValidatedOutput!.Results[DownloadActionKind.Subtitle]);
             Assert.Equal(
                 DownloadActionResultStatus.Succeeded,
-                context.ActionResults.Results[DownloadActionKind.Cover]);
+                context.ValidatedOutput!.Results[DownloadActionKind.Cover]);
         }
         finally
         {

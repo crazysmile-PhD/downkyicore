@@ -12,6 +12,7 @@ namespace DownKyi.Services.Download;
 internal sealed class DownloadExecutionContext
 {
     private readonly Action<DownloadTaskId, CancellationToken> _ensureActive;
+    private readonly Dictionary<string, string> _unpublishedArtifacts = new(StringComparer.Ordinal);
 
     public DownloadExecutionContext(
         DownloadTaskId taskId,
@@ -39,11 +40,9 @@ internal sealed class DownloadExecutionContext
 
     public Dictionary<string, string> PublishedArtifacts { get; } = new(StringComparer.Ordinal);
 
-    public Dictionary<string, string> UnpublishedArtifacts { get; } = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, string> UnpublishedArtifacts => _unpublishedArtifacts;
 
-    public bool ArtifactsValidated { get; private set; }
-
-    public DownloadActionExecutionSummary ActionResults { get; } = new();
+    public DownloadActionExecutionSummary? ValidatedOutput { get; set; }
 
     public bool HasPublished(string key) =>
         PublishedArtifacts.TryGetValue(key, out var path) && File.Exists(path);
@@ -54,12 +53,10 @@ internal sealed class DownloadExecutionContext
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!HasPublished(key))
         {
-            UnpublishedArtifacts[key] = path;
-            ArtifactsValidated = false;
+            _unpublishedArtifacts[key] = path;
+            ValidatedOutput = null;
         }
     }
-
-    public void MarkArtifactsValidated() => ArtifactsValidated = true;
 
     public bool HasUsablePublishedMedia() =>
         PublishedArtifacts.TryGetValue("media", out var path) &&
@@ -106,9 +103,25 @@ internal sealed class DownloadExecutionContext
 
     public IReadOnlyList<DurlDownloadResult> DurlDownloads { get; set; } = [];
 
-    public string? OutputMedia { get; set; }
+    public string? OutputMedia
+    {
+        get;
+        set
+        {
+            field = value;
+            ValidatedOutput = null;
+        }
+    }
 
-    public bool MediaSucceeded { get; set; } = true;
+    public bool MediaSucceeded
+    {
+        get;
+        set
+        {
+            field = value;
+            ValidatedOutput = null;
+        }
+    } = true;
 
     public string? DanmakuFile { get; set; }
 

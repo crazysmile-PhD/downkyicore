@@ -820,7 +820,7 @@ public sealed class DownloadArtifactStageTests
         Assert.True(run.Result.IsSuccess, run.Result.Error?.Message);
         Assert.Equal(
             DownloadActionResultStatus.Succeeded,
-            context.Execution.ActionResults.Results[action]);
+            context.Execution.ValidatedOutput!.Results[action]);
     }
 
     [Fact]

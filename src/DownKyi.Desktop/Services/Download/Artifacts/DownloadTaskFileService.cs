@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -91,24 +92,57 @@ internal sealed class DownloadTaskFileService
 
     public async Task<OperationResult> PublishAsync(
         DownloadExecutionContext context,
-        string key,
-        string stagedFile,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentException.ThrowIfNullOrWhiteSpace(stagedFile);
-        if (_staging == null || _stateWriter == null || context.StagingDirectory == null)
-        {
-            throw new InvalidOperationException("Task-private staging is required for publication.");
-        }
-
-        if (!context.ArtifactsValidated)
+        if (context.ValidatedOutput is not { } validated)
         {
             return OperationResult.Failure(new OperationError(
                 "download.publish.unvalidated",
                 "Only validated download artifacts may be published.",
                 OperationErrorKind.Validation));
+        }
+
+        var published = CheckPublishedDestinations(context);
+        if (!published.IsSuccess || validated.PendingArtifacts.IsEmpty)
+        {
+            return published;
+        }
+
+        foreach (var (key, stagedFile) in validated.PendingArtifacts)
+        {
+            if (context.PublishedArtifacts.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var result = await PublishFileAsync(context, key, stagedFile, cancellationToken).ConfigureAwait(true);
+            if (!result.IsSuccess)
+            {
+                return result;
+            }
+        }
+
+        return CheckPublishedDestinations(context);
+    }
+
+    private static OperationResult CheckPublishedDestinations(DownloadExecutionContext context) =>
+        context.PublishedArtifacts.Values.All(path => new FileInfo(path) is { Exists: true, Length: > 0 })
+            ? OperationResult.Success()
+            : OperationResult.Failure(new OperationError(
+                "download.validate.published-missing",
+                "A published download destination is missing or empty.",
+                OperationErrorKind.Conflict));
+
+    private async Task<OperationResult> PublishFileAsync(
+        DownloadExecutionContext context,
+        string key,
+        string stagedFile,
+        CancellationToken cancellationToken)
+    {
+        if (_staging == null || _stateWriter == null || context.StagingDirectory == null)
+        {
+            throw new InvalidOperationException("Task-private staging is required for publication.");
         }
 
         var fullSource = Path.GetFullPath(stagedFile);

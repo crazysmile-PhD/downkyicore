@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -18,26 +19,17 @@ internal sealed class ValidateStage : IDownloadPipelineStage
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        context.ValidatedOutput = null;
         context.EnsureActive(cancellationToken);
-        DownloadActionResultEvaluator.Evaluate(context);
-        if (context.NeedsMedia)
+        var actions = DownloadActionResultEvaluator.Evaluate(context);
+        var hasPublishedMedia = context.PublishedArtifacts.ContainsKey("media");
+        if (context.NeedsMedia && (!context.MediaSucceeded ||
+            (hasPublishedMedia ? !context.HasUsablePublishedMedia() : !File.Exists(context.OutputMedia))))
         {
-            var hasPublishedMedia = context.PublishedArtifacts.TryGetValue(
-                "media",
-                out var publishedMedia);
-            var mediaFile = hasPublishedMedia ? publishedMedia : context.OutputMedia;
-            if (!context.MediaSucceeded ||
-                (hasPublishedMedia
-                    ? !context.HasUsablePublishedMedia()
-                    : !File.Exists(mediaFile)))
-            {
-                return Task.FromResult(DownloadStageResult.Failure(
-                    hasPublishedMedia
-                        ? "download.validate.published-missing"
-                        : "download.validate.media",
-                    "The finalized media file is missing or invalid.",
-                    OperationErrorKind.Validation));
-            }
+            return Task.FromResult(DownloadStageResult.Failure(
+                hasPublishedMedia ? "download.validate.published-missing" : "download.validate.media",
+                "The finalized media file is missing or invalid.",
+                OperationErrorKind.Validation));
         }
 
         if (context.NeedsDanmaku &&
@@ -78,7 +70,7 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.Validation));
         }
 
-        if (!context.ActionResults.HasSucceeded)
+        if (!actions.ContainsValue(DownloadActionResultStatus.Succeeded))
         {
             return Task.FromResult(DownloadStageResult.Failure(
                 "download.validate.no-resource",
@@ -86,7 +78,13 @@ internal sealed class ValidateStage : IDownloadPipelineStage
                 OperationErrorKind.NotFound));
         }
 
-        context.MarkArtifactsValidated();
+        var pending = context.UnpublishedArtifacts.ToImmutableArray();
+        if (context.NeedsMedia && !hasPublishedMedia)
+        {
+            pending = pending.Add(new("media", context.OutputMedia!));
+        }
+
+        context.ValidatedOutput = new DownloadActionExecutionSummary(actions, pending);
         return Task.FromResult<OperationResult<DownloadStageResult>>(
             DownloadStageResult.Success(Name));
     }
