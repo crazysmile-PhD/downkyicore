@@ -51,6 +51,10 @@ public sealed class PublishedReleaseReadbackTests
     [InlineData("extra-asset")]
     [InlineData("wrong-size")]
     [InlineData("wrong-digest")]
+    [InlineData("duplicate-asset")]
+    [InlineData("wrong-case")]
+    [InlineData("missing-digest")]
+    [InlineData("string-immutable")]
     [InlineData("wrong-tag")]
     [InlineData("draft")]
     [InlineData("prerelease")]
@@ -124,6 +128,18 @@ public sealed class PublishedReleaseReadbackTests
                 break;
             case "wrong-tag":
                 release["tag_name"] = "v0.0.0";
+                break;
+            case "duplicate-asset":
+                remoteAssets[1] = remoteAssets[0]!.DeepClone();
+                break;
+            case "wrong-case":
+                remoteAssets[0]!["name"] = remoteAssets[0]!["name"]!.GetValue<string>().ToUpperInvariant();
+                break;
+            case "missing-digest":
+                remoteAssets[0]!.AsObject().Remove("digest");
+                break;
+            case "string-immutable":
+                release["immutable"] = "true";
                 break;
             case "draft":
                 release["draft"] = true;

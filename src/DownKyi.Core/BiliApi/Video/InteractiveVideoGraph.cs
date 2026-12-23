@@ -79,7 +79,7 @@ public static class InteractiveVideoGraphApi
                 ? root
                 : await GetNodeAsync(client, bvid, graphVersion, item.EdgeId, item.Cid, cancellationToken)
                     .ConfigureAwait(false);
-            if (node.EdgeId != item.EdgeId || node.Cid != item.Cid)
+            if (node.EdgeId != item.EdgeId)
             {
                 throw new BilibiliApiResponseException(nameof(GetInteractiveVideoGraphAsync),
                     "The interactive graph contained conflicting node identifiers.");

@@ -387,7 +387,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             return DownloadArtifactOpenResult.NoPublishedArtifactRecord;
         }
 
-        var path = artifacts.TryGetValue(DownloadTaskFileService.InteractivePackageKey, out var package)
+        var path = artifacts.TryGetValue(DownloadArtifactIdentity.InteractivePackageKey, out var package)
             ? Path.Combine(package, "index.html")
             : artifacts.GetValueOrDefault("media");
         return path != null && File.Exists(path)

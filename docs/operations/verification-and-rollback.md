@@ -92,7 +92,7 @@ GitHub branch protection 的設定在 repository 外，修改設定後須重新�
 | push 到 `main` | CodeQL（更新預設分支安全掃描基線） | 不重跑已在 PR 執行的 Strict PR CI、Dependency policy、CI infrastructure。合併結果不再自動重測；需要驗證整合 head 時手動 Strict PR CI 或 Build。應經受保護的 PR 合併。 |
 | `workflow_dispatch` | Build 執行完整 release gate（含 Linux 的 format／actionlint）、所有 package、六 scope 下載驗收；Strict PR CI、CI infrastructure、Dependency policy 各可獨立手動驗證 | Build 的手動執行不發布。需要 runner 自測時手動 infrastructure；不需要為此產生包。 |
 | `schedule` | CodeQL、Dependency policy 與外部來源 updater 依原排程 | 保留對新漏洞、淘汰套件與外部來源更新的偵測。 |
-| `v*` tag push | Build preflight、三平台完整 release gate、所有 package／ARM64 validation、六 scope 下載驗收、Publish release | tag/version/subject 門檻全部適用；任何必要上游失敗／跳過均阻斷發布。 |
+| `v*` tag push | Build preflight、三平台完整 release gate、Prepare release、所有 package／ARM64 validation、六 scope 下載驗收、Publish release、Verify published release | tag/version/subject 門檻全部適用。任何必要上游失敗或跳過均阻斷發布。 |
 
 Concurrency 只取消同一 PR 的過時 run；手動與 tag run 以 `github.run_id`
 建立獨立 group，不會因新的 PR、tag 或預演取消正在進行的發布。
@@ -182,9 +182,11 @@ Core 只保存外部 binary catalog，不得選擇平台內容或設定 SDK
 catalog 檔案加入 output/publish；自訂 RID 不得跨 ProjectReference。
 正式發布以 tag 的 `build.yml` 作為單一完整驗收與發布鏈。手動 Build 是可選的
 候選預演，用於需要在 tag 前檢查真實包的修改，不要求每次發布先完整打包
-兩遍；已知 blocker 與必要 PR 檢查仍須在 tag 前解決。同一次 run 的
-`Pre-release artifacts` matrix 下載完整 artifact inventory，不重新 build，
-重算每個 package sidecar，並在
+兩遍。已知 blocker 與必要 PR 檢查仍須在 tag 前解決。`Prepare release` 一次解析版本、
+發布說明及套件清單。可用 `./script/resolve-release-plan.ps1 -ExpectedVersion $version -View BuildPlan -AsJson`
+檢查各平台的建置及驗收矩陣。同一次 run 的 `Pre-release artifacts` 在 Inventory
+下載完整 artifact 集合，各原生平台只取清單指定的 artifact。驗收不重新 build，
+以 SHA-256 重算每個套件並核對校驗檔，再於
 對應原生平台重新檢查 manifest、版本、必要 binary、Fluent theme 與使用者
 資料排除。`Publish release` 也會先以相同驗證腳本再次整理並核對下載內容，
 接著才以組裝腳本建立公開集合，且只在整個 matrix 成功後執行：
@@ -204,12 +206,24 @@ pwsh ./script/assemble-release-assets.ps1 `
 輸出必須只包含各平台 installer 與單一 `DownKyi-<version>-verification.zip`；
 目前共九個 installer 加一個 ZIP，合計十個公開附件。ZIP 根目錄保存原有的
 九份 `.sha256` 與九份 `publish-manifest-*.json`，檔名及內容逐位元組保留，
-不合併或重新序列化 manifest。GitHub Release 不再單獨上傳這些驗證檔。正式
-發布時建立 Draft Release、上傳完整集合並一次發布；發布後由
-`verify-published-release.ps1` 以 publisher API 回讀精確 tag、公開附件名稱、
-大小、SHA-256 digest 與 `immutable=true`，並與剛上傳的組裝目錄直接比對。
-不得更新或覆寫已發布的 immutable release；若在
-發布前中斷，只能先人工檢查並移除未發布 draft，再從相同 exact-head run 重跑。
+不合併或重新序列化 manifest。每份校驗檔須用 64 位十六進位 SHA-256、兩個空格
+及大小寫相符的完整檔名，行末可省略換行或使用單一 LF、CRLF。下載與組裝後各自重算檔案摘要。
+
+只有 tag push 的 `Publish release` 可寫入 Release。它先將組裝後十個檔案的名稱、
+大小與 SHA-256，連同 repository、run ID、tag 和 commit 存成該次嘗試專屬的
+`release-evidence.json` artifact。保存失敗時停止。這份證據不列入公開附件。
+接著建立 draft、上傳完整集合並一次發布，已發布的 immutable release 不得更新或覆寫。
+
+唯讀的 `Verify published release` 使用發布工作輸出的 artifact 名稱與證據 SHA-256，
+重新確認 annotated tag 和 commit，並核對 GitHub API 的 tag、draft、prerelease、
+`immutable=true` 和每個附件。遇到逾時、暫時連線錯誤或 HTTP 408、429、500、502、
+503、504 時，讀取最多三次。身分、清單或摘要不符時立即停止。
+
+- 若僅驗收讀取失敗，在原 Build run 選擇重跑 `Verify published release` 或
+  `Re-run failed jobs`。沿用發布時的證據，不重組 ZIP、不再發布。證據遺失、
+  過期或不符時停止並人工查核，不能用重新組裝的附件替代。
+- 若發布工作中斷，先核對 GitHub 的實際發布狀態。只有確認尚未發布，
+  才能人工檢查並移除未發布 draft，再從相同 exact-head run 重跑。
 
 macOS artifact 另需確認 x64 與 arm64 final app 均已完成簽章並
 通過 `codesign --verify --deep --strict`；缺少 Apple credentials 時使用 ad-hoc

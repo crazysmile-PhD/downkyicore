@@ -155,12 +155,6 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         IEnumerable<PlayUrlDurl> source,
         CancellationToken cancellationToken)
     {
-        if (!context.NeedsMedia)
-        {
-            context.EnsureActive(cancellationToken);
-            return DownloadStageResult.Success(Name);
-        }
-
         if (!TryValidateAndOrderDurls(source, out var orderedDurls))
         {
             return DownloadStageResult.Failure(
@@ -245,15 +239,14 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 fileName = existingFileName;
             }
 
-            var cachedFile = Path.Combine(path, fileName);
-            if (snapshot.Transfer.CompletedFileKeys.Contains(key, StringComparer.Ordinal) &&
-                IsDownloadedMediaFileUsable(cachedFile, media.ExpectedSize))
-            {
-                return OperationResult.Success(new DownloadedMediaTransfer(key, cachedFile));
-            }
-
             if (snapshot.Transfer.CompletedFileKeys.Contains(key, StringComparer.Ordinal))
             {
+                var cachedFile = Path.Combine(path, fileName);
+                if (IsDownloadedMediaFileUsable(cachedFile, media.ExpectedSize))
+                {
+                    return OperationResult.Success(new DownloadedMediaTransfer(key, cachedFile));
+                }
+
                 var invalidation = await _artifactInvalidator.InvalidateAsync(
                     context.TaskId,
                     context.StagingDirectory,

@@ -34,9 +34,10 @@ internal sealed class DownloadExecutionContextFactory
         ArgumentNullException.ThrowIfNull(fileService);
         cancellationToken.ThrowIfCancellationRequested();
         var task = _projectionStore.GetRequiredSnapshot(taskId);
+        DownloadPublishingArtifact? verifiedPending = null;
         if (task.Output.PublishingArtifact != null)
         {
-            var (_, canRun) = await fileService.ReconcilePublishingAsync(task, cancellationToken)
+            var (reconciled, canRun) = await fileService.ReconcilePublishingAsync(task, cancellationToken)
                 .ConfigureAwait(false);
             if (!canRun)
             {
@@ -45,13 +46,21 @@ internal sealed class DownloadExecutionContextFactory
                     "Pending publication could not be safely reconciled.",
                     OperationErrorKind.Conflict));
             }
+
+            verifiedPending = reconciled.Output.PublishingArtifact;
         }
 
         // Reconciliation publishes a committed snapshot. Freeze only that state.
-        return OperationResult.Success(Create(taskId));
+        return TryCreate(taskId, verifiedPending, cancellationToken);
     }
 
-    public DownloadExecutionContext Create(DownloadTaskId taskId)
+    public DownloadExecutionContext Create(DownloadTaskId taskId) =>
+        TryCreate(taskId, null, CancellationToken.None).RequireValue();
+
+    private OperationResult<DownloadExecutionContext> TryCreate(
+        DownloadTaskId taskId,
+        DownloadPublishingArtifact? verifiedPending,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskId);
         var task = _projectionStore.GetRequiredSnapshot(taskId);
@@ -59,7 +68,10 @@ internal sealed class DownloadExecutionContextFactory
         var context = new DownloadExecutionContext(
             taskId,
             CreateInput(task, settings),
-            EnsureActive);
+            EnsureActive)
+        {
+            VerifiedPendingArtifact = verifiedPending
+        };
         if (_staging != null)
         {
             context.StagingDirectory = _staging.GetDirectory(
@@ -68,10 +80,15 @@ internal sealed class DownloadExecutionContextFactory
 
         foreach (var artifact in task.Output.PublishedArtifacts)
         {
-            context.PublishedArtifacts.Add(artifact.Key, artifact.Value);
+            cancellationToken.ThrowIfCancellationRequested();
+            var restored = context.RestorePublishedArtifact(artifact.Key, artifact.Value, cancellationToken);
+            if (!restored.IsSuccess)
+            {
+                return OperationResult.Failure<DownloadExecutionContext>(restored.Error!);
+            }
         }
 
-        return context;
+        return OperationResult.Success(context);
     }
 
     internal static DownloadExecutionInput CreateInput(
@@ -85,6 +102,7 @@ internal sealed class DownloadExecutionContextFactory
             OutputFormat = ResolveDanmakuOutputFormat(
                 task.Plan.RequestedContent,
                 task.Plan.TransferFiles,
+                task.Output.PublishedArtifacts,
                 settings.Danmaku.OutputFormat)
         };
         return new DownloadExecutionInput(
@@ -103,6 +121,7 @@ internal sealed class DownloadExecutionContextFactory
     private static DanmakuOutputFormat ResolveDanmakuOutputFormat(
         DownloadContentSelection requestedContent,
         ImmutableDictionary<string, string> transferFiles,
+        ImmutableDictionary<string, string> publishedArtifacts,
         DanmakuOutputFormat currentFormat)
     {
         if (requestedContent.DanmakuOutputFormat is { } plannedFormat)
@@ -120,6 +139,13 @@ internal sealed class DownloadExecutionContextFactory
 
         var hasAss = transferFiles.ContainsKey(DownloadArtifactIdentity.DanmakuAssTransferKey);
         var hasXml = transferFiles.ContainsKey(DownloadArtifactIdentity.DanmakuXmlTransferKey);
+        if (!hasAss && !hasXml && currentFormat == DanmakuOutputFormat.AssAndXml)
+        {
+            return currentFormat;
+        }
+
+        hasAss |= publishedArtifacts.ContainsKey(DownloadArtifactIdentity.DanmakuAssTransferKey);
+        hasXml |= publishedArtifacts.ContainsKey(DownloadArtifactIdentity.DanmakuXmlTransferKey);
         return (hasAss, hasXml) switch
         {
             (true, true) => DanmakuOutputFormat.AssAndXml,

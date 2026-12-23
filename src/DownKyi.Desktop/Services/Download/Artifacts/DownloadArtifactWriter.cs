@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
 using DownKyi.Application.Diagnostics;
-using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.Sign;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
@@ -115,16 +114,56 @@ internal sealed class DownloadArtifactWriter
         }
     }
 
+    internal static Task WriteStagedTextAsync(string path, string text, CancellationToken cancellationToken) =>
+        WriteStagedFileAsync(path, async (output, token) =>
+        {
+            var writer = new StreamWriter(output, leaveOpen: true);
+            await using (writer.ConfigureAwait(false))
+            {
+                await writer.WriteAsync(text.AsMemory(), token).ConfigureAwait(false);
+            }
+        }, cancellationToken);
+
+    internal static async Task WriteStagedFileAsync(
+        string path,
+        Func<Stream, CancellationToken, Task> write,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var temporaryPath = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
+        var output = new FileStream(
+            temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+        try
+        {
+            await using (output.ConfigureAwait(false))
+            {
+                await write(output, cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var previousTemporaryPath = path + ".download";
+            if (File.Exists(previousTemporaryPath))
+            {
+                File.Delete(previousTemporaryPath);
+            }
+
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporaryPath);
+            throw;
+        }
+    }
+
     public Task<OperationResult<DownloadArtifactWriteResult>> DownloadDanmakuAsync(
-        DownloadTaskId taskId, DownloadTaskMetadata metadata,
-        IReadOnlyList<DownloadDanmakuOutputPath> outputs, DanmakuApplicationSettings settings,
-        CancellationToken cancellationToken, string transferKeyPrefix = "") =>
-        _danmaku.DownloadDanmakuAsync(taskId, metadata, outputs, settings, cancellationToken, transferKeyPrefix);
+        DownloadExecutionContext context, IReadOnlyList<DownloadDanmakuOutputPath> outputs,
+        CancellationToken cancellationToken) =>
+        _danmaku.DownloadDanmakuAsync(context, outputs, cancellationToken);
 
     public Task<OperationResult<DownloadSubtitleWriteResult>> DownloadSubtitleAsync(
-        DownloadTaskId taskId, DownloadTaskMetadata metadata, string outputBasePath,
-        DownloadContentSelection content, CancellationToken cancellationToken, string transferKeyPrefix = "") =>
-        _subtitle.DownloadSubtitleAsync(taskId, metadata, outputBasePath, content, cancellationToken, transferKeyPrefix);
+        DownloadExecutionContext context, DownloadSubtitleWriteResult reusable, CancellationToken cancellationToken) =>
+        _subtitle.DownloadSubtitleAsync(context, reusable, cancellationToken);
 
     public Task<OperationResult<DownloadArtifactWriteResult>> GenerateNfoFileAsync(
         DownloadTaskId taskId, string nfoFile, DownloadNfoRequest metadata,

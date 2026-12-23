@@ -231,7 +231,8 @@
     <system:String x:Key="DownloadFailureRuntimeDetails">下載服務無法繼續執行。請重新啟動程式；若仍失敗，可至「設定 → 關於與回饋」匯出診斷包。</system:String>
     <system:String x:Key="DownloadFailureLegacyDetails">此任務使用已移除的舊下載器，無法直接重試。請重新解析並建立任務。</system:String>
     <system:String x:Key="DownloadFailurePublicationRecoveryDetails">無法安全確認上次下載檔案是否已完成輸出，因此無法直接重試此任務。請檢查是否有同名檔案，刪除此失敗任務後，重新解析影片並建立新任務。</system:String>
-    <system:String x:Key="DownloadFailurePublishedArtifactDetails">已完成輸出的下載檔案遺失或損壞，原任務無法直接重試。若仍有同名的損壞檔案，請先移走或刪除；再刪除此失敗任務，重新解析影片並建立新任務。</system:String>
+    <system:String x:Key="DownloadFailurePublishedArtifactDetails">先前已輸出的檔案遺失。按「重新下載」可補回遺失的檔案，其他有效檔案會保留。</system:String>
+    <system:String x:Key="DownloadFailureInvalidPublishedArtifactDetails">先前已輸出的檔案損壞或無法讀取。請檢查權限或移走損壞的檔案，再按「重新下載」。程式不會覆寫現有檔案。</system:String>
     <system:String x:Key="DownloadFailureGenericDetails">目前無法判斷確切原因。可按「重新下載」；若再次失敗，請至「設定 → 關於與回饋」匯出診斷包。</system:String>
     <system:String x:Key="SubtitleDownloadFailed">字幕下載失敗</system:String>
     <system:String x:Key="DownloadRuntimeUnavailable">下載服務啟動失敗。請重新啟動程式並查看日誌。</system:String>

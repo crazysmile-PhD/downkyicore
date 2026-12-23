@@ -45,7 +45,7 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
     {
         ArgumentNullException.ThrowIfNull(context);
         context.EnsureActive(cancellationToken);
-        if (!context.ArtifactsValidated)
+        if (context.ValidatedOutput is not { } validated)
         {
             return DownloadStageResult.Failure(
                 "download.finalize.unvalidated",
@@ -53,44 +53,24 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
                 OperationErrorKind.Validation);
         }
 
-        DownloadActionResultEvaluator.Evaluate(context);
-        if (!context.ActionResults.HasSucceeded)
+        if (!validated.HasUsableOutput(context))
         {
+            var destinations = DownloadTaskFileService.CheckPublishedDestinations(context, validated);
+            if (!destinations.IsSuccess)
+            {
+                return OperationResult.Failure<DownloadStageResult>(destinations.Error!);
+            }
+
             return DownloadStageResult.Failure(
                 "download.finalize.no-output",
                 "A download cannot complete without a successful requested action.",
                 OperationErrorKind.NotFound);
         }
 
-        foreach (var artifact in context.UnpublishedArtifacts)
+        var published = await _fileService.PublishAsync(context, cancellationToken).ConfigureAwait(true);
+        if (!published.IsSuccess)
         {
-            if (context.HasPublished(artifact.Key))
-            {
-                continue;
-            }
-
-            var published = await _fileService.PublishAsync(
-                context,
-                artifact.Key,
-                artifact.Value,
-                cancellationToken).ConfigureAwait(true);
-            if (!published.IsSuccess)
-            {
-                return OperationResult.Failure<DownloadStageResult>(published.Error!);
-            }
-        }
-
-        if (context.NeedsMedia && !context.HasPublished("media"))
-        {
-            var published = await _fileService.PublishAsync(
-                context,
-                "media",
-                context.OutputMedia ?? throw new InvalidOperationException("Validated media is unavailable."),
-                cancellationToken).ConfigureAwait(true);
-            if (!published.IsSuccess)
-            {
-                return OperationResult.Failure<DownloadStageResult>(published.Error!);
-            }
+            return OperationResult.Failure<DownloadStageResult>(published.Error!);
         }
 
         var completion = CreateCompletionSummary(

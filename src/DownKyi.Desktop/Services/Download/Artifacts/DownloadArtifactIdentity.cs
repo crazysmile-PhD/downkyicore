@@ -13,6 +13,7 @@ internal static class DownloadArtifactIdentity
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
         };
 
+    internal const string InteractivePackageKey = "interactive-package";
     internal const string MainCoverTransferKey = "cover";
     internal const string PageCoverTransferKey = "page-cover";
     internal const string DefaultSubtitleTransferKey = "subtitle";
@@ -34,14 +35,18 @@ internal static class DownloadArtifactIdentity
         return SubtitleTrackArtifactKeyPrefix + trackId.ToString(CultureInfo.InvariantCulture);
     }
 
-    internal static bool TryGetSubtitleTrackIdFromTransferKey(string key, out long trackId) =>
-        TryGetSubtitleTrackId(key, SubtitleTrackTransferKeyPrefix, allowOwnerSuffix: true, out trackId);
+    internal static bool TryGetSubtitleTrackIdFromTransferKey(string key, out long trackId, string prefix = "")
+    {
+        trackId = default;
+        return key.StartsWith(prefix, StringComparison.Ordinal) &&
+            TryGetSubtitleTrackId(key.AsSpan(prefix.Length), SubtitleTrackTransferKeyPrefix, allowOwnerSuffix: true, out trackId);
+    }
 
     internal static bool TryGetSubtitleTrackIdFromArtifactKey(string key, out long trackId) =>
         TryGetSubtitleTrackId(key, SubtitleTrackArtifactKeyPrefix, allowOwnerSuffix: false, out trackId);
 
     private static bool TryGetSubtitleTrackId(
-        string key,
+        ReadOnlySpan<char> key,
         string prefix,
         bool allowOwnerSuffix,
         out long trackId)
@@ -52,7 +57,7 @@ internal static class DownloadArtifactIdentity
             return false;
         }
 
-        var value = key.AsSpan(prefix.Length);
+        var value = key[prefix.Length..];
         if (allowOwnerSuffix)
         {
             var suffix = value.IndexOf("-owner-", StringComparison.Ordinal);

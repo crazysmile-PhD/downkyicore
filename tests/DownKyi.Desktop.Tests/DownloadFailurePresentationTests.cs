@@ -163,7 +163,7 @@ public sealed class DownloadFailurePresentationTests
     }
 
     [AvaloniaFact]
-    public Task MissingPublishedArtifactRequiresRecreatingTheTask()
+    public Task MissingPublishedArtifactOffersSelectiveDownload()
     {
         return AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -174,11 +174,19 @@ public sealed class DownloadFailurePresentationTests
                 OperationErrorKind.Validation));
             var details = DownloadActivityPresenter.FormatFailureDetails(failure);
 
-            Assert.False(failure.IsTransient);
-            Assert.Contains("已发布的下载文件已缺失或损坏", details, StringComparison.Ordinal);
-            Assert.Contains("移走或删除", details, StringComparison.Ordinal);
-            Assert.Contains("重新解析并建立任务", details, StringComparison.Ordinal);
-            Assert.DoesNotContain("点“重试”", details, StringComparison.Ordinal);
+            Assert.True(failure.IsTransient);
+            Assert.Contains("重新下载", details, StringComparison.Ordinal);
+            Assert.Contains("补回缺失的文件", details, StringComparison.Ordinal);
+            Assert.Contains("有效文件会保留", details, StringComparison.Ordinal);
+
+            var invalid = DownloadActivityPresenter.CreateFailure(new OperationError(
+                "download.validate.published-invalid",
+                "A previously published file is invalid.",
+                OperationErrorKind.Conflict));
+            Assert.True(invalid.IsTransient);
+            var invalidDetails = DownloadActivityPresenter.FormatFailureDetails(invalid);
+            Assert.Contains("移走损坏的文件", invalidDetails, StringComparison.Ordinal);
+            Assert.Contains("不会覆盖", invalidDetails, StringComparison.Ordinal);
         });
     }
 
@@ -273,7 +281,7 @@ public sealed class DownloadFailurePresentationTests
                 ("download.validate.subtitle", "所选字幕"),
                 ("download.validate.danmaku", "附加文件"),
                 ("download.publish.reconcile", "文件发布的状态无法安全确认"),
-                ("download.validate.published-missing", "原任务不能直接重试"),
+                ("download.validate.published-missing", "补回缺失的文件"),
                 ("download.transfer.legacy-cleanup-failed", "旧下载器")
             };
             foreach (var (code, expectedText) in expectations)

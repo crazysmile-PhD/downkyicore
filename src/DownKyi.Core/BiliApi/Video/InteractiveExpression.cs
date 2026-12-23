@@ -5,18 +5,18 @@ namespace DownKyi.Core.BiliApi.Video;
 internal sealed class InteractiveExpression
 {
     private readonly string _source;
-    private readonly IReadOnlySet<string> _variables;
+    private readonly IReadOnlyDictionary<string, int> _variables;
     private int _position;
     private int _depth;
 
-    private InteractiveExpression(string source, IReadOnlySet<string> variables)
+    private InteractiveExpression(string source, IReadOnlyDictionary<string, int> variables)
     {
         if (source.Length > 4096) throw Unsupported();
         _source = source;
         _variables = variables;
     }
 
-    public static object? ParseCondition(string source, IReadOnlySet<string> variables)
+    public static object? ParseCondition(string source, IReadOnlyDictionary<string, int> variables)
     {
         if (string.IsNullOrWhiteSpace(source)) return null;
         var parser = new InteractiveExpression(source, variables);
@@ -25,7 +25,7 @@ internal sealed class InteractiveExpression
         return result;
     }
 
-    public static object[] ParseActions(string source, IReadOnlySet<string> variables)
+    public static object[] ParseActions(string source, IReadOnlyDictionary<string, int> variables)
     {
         var parser = new InteractiveExpression(source, variables);
         var result = new List<object>();
@@ -94,7 +94,7 @@ internal sealed class InteractiveExpression
         while (_position < _source.Length &&
                (char.IsAsciiLetterOrDigit(_source[_position]) || _source[_position] == '_')) _position++;
         var name = _source[start.._position];
-        if (name.Length == 1 || !_variables.Contains(name)) throw Unsupported();
+        if (name.Length == 1 || !_variables.ContainsKey(name)) throw Unsupported();
         return name;
     }
 

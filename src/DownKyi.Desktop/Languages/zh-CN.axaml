@@ -231,7 +231,8 @@
     <system:String x:Key="DownloadFailureRuntimeDetails">下载服务无法继续运行。请重新启动应用；若仍失败，请在“设置 → 关于与反馈”导出诊断包。</system:String>
     <system:String x:Key="DownloadFailureLegacyDetails">此任务使用已移除的旧下载器，无法直接重试。请重新解析并建立任务。</system:String>
     <system:String x:Key="DownloadFailurePublicationRecoveryDetails">上次文件发布的状态无法安全确认，当前任务不能直接重试。请确认同名文件后删除此失败任务，再重新解析并建立任务。</system:String>
-    <system:String x:Key="DownloadFailurePublishedArtifactDetails">已发布的下载文件已缺失或损坏，原任务不能直接重试。若损坏的同名文件仍存在，请先将它移走或删除；再删除此失败任务，重新解析并建立任务。</system:String>
+    <system:String x:Key="DownloadFailurePublishedArtifactDetails">之前已保存的文件缺失。点击“重新下载”可补回缺失的文件，其他有效文件会保留。</system:String>
+    <system:String x:Key="DownloadFailureInvalidPublishedArtifactDetails">之前已保存的文件损坏或无法读取。请检查权限或移走损坏的文件，再点击“重新下载”。程序不会覆盖现有文件。</system:String>
     <system:String x:Key="DownloadFailureGenericDetails">暂时无法判断具体原因。可点“重新下载”；若再次失败，请在“设置 → 关于与反馈”导出诊断包。</system:String>
     <system:String x:Key="SubtitleDownloadFailed">字幕下载失败</system:String>
     <system:String x:Key="DownloadRuntimeUnavailable">下载服务启动失败，请重新启动应用并查看日志。</system:String>

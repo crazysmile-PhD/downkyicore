@@ -189,8 +189,8 @@ public sealed class PlayUrlEnvelopeContractTests
                 """);
         });
 
-        var selected = await client.GetInteractiveVideoFinalizedPlaybackAsync(
-            Keys, 1702204169, 1, "BV1fixture", 200,
+        var selected = await client.GetVideoFinalizedPlaybackAsync(
+            Keys, 1702204169, 1, "BV1fixture", 200, page: null,
             new FinalizedPlaybackSelection(80, 7, null, PlayUrlStreamKind.Dash, true),
             TestContext.Current.CancellationToken);
 

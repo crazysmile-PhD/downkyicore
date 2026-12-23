@@ -130,6 +130,7 @@ public sealed class ValidateStageTests
                 [1, 2, 3],
                 TestContext.Current.CancellationToken);
             context.CoverFile = cover;
+            context.RecordUnpublishedArtifact(DownloadArtifactIdentity.MainCoverTransferKey, cover);
             context.SubtitleFiles = null;
 
             var result = await new ValidateStage()
@@ -138,10 +139,10 @@ public sealed class ValidateStageTests
             Assert.True(result.IsSuccess);
             Assert.Equal(
                 DownloadActionResultStatus.NoResource,
-                context.ActionResults.Results[DownloadActionKind.Subtitle]);
+                context.ValidatedOutput!.Results[DownloadActionKind.Subtitle]);
             Assert.Equal(
                 DownloadActionResultStatus.Succeeded,
-                context.ActionResults.Results[DownloadActionKind.Cover]);
+                context.ValidatedOutput!.Results[DownloadActionKind.Cover]);
         }
         finally
         {
@@ -149,8 +150,10 @@ public sealed class ValidateStageTests
         }
     }
 
-    [Fact]
-    public async Task ValidateStageRejectsPartialSelectedSubtitleTrackCoverage()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateStageRequiresEachSelectedSubtitleTrackToBeAccountedFor(bool missingSecondTrack)
     {
         using var settings = new TestSettingsStore();
         var context = CreateContext(
@@ -158,7 +161,7 @@ public sealed class ValidateStageTests
             requestedContent: DownloadContentSelection.None with
             {
                 Subtitle = true,
-                SelectedSubtitleTrackIds = [11, 22]
+                SelectedSubtitleTrackIds = missingSecondTrack ? [11, 22] : [11]
             });
         var subtitle = Path.Combine(
             Path.GetTempPath(),
@@ -171,6 +174,10 @@ public sealed class ValidateStageTests
                 TestContext.Current.CancellationToken);
             context.SubtitleFiles = [subtitle];
             context.SubtitleTrackFiles = new Dictionary<long, string> { [11] = subtitle };
+            if (missingSecondTrack)
+            {
+                context.RecordUnpublishedArtifact(DownloadArtifactIdentity.GetSubtitleArtifactKey(11), subtitle);
+            }
 
             var result = await new ValidateStage()
                 .ExecuteAsync(context, TestContext.Current.CancellationToken);

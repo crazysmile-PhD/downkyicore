@@ -204,7 +204,7 @@ public static partial class VideoStreamApi
         long avid,
         string bvid,
         long cid,
-        int page,
+        int? page,
         FinalizedPlaybackSelection selection,
         CancellationToken cancellationToken = default)
     {
@@ -214,12 +214,9 @@ public static partial class VideoStreamApi
             throw SelectionUnavailable(selection);
         }
 
-        var webpage = await TryGetVideoWebPageAsync(
-            client,
-            avid,
-            bvid,
-            page,
-            cancellationToken).ConfigureAwait(false);
+        var webpage = page is { } pageNumber
+            ? await TryGetVideoWebPageAsync(client, avid, bvid, pageNumber, cancellationToken).ConfigureAwait(false)
+            : null;
         if (webpage is not null && FinalizedPlaybackResolver.TrySelect(
                 webpage,
                 supplement: null,
@@ -250,39 +247,6 @@ public static partial class VideoStreamApi
             quality => client.GetVideoPlayUrlAsync(
                 keys, unixTimeSeconds, avid, bvid, cid, quality, cancellationToken)).ConfigureAwait(false);
 
-        return FinalizedPlaybackResolver.TrySelect(supplemented, selection, out var selected)
-            ? selected
-            : throw SelectionUnavailable(selection);
-    }
-
-    public static async Task<PlayUrl?> GetInteractiveVideoFinalizedPlaybackAsync(
-        this IBilibiliApiClient client,
-        WbiKeys keys,
-        long unixTimeSeconds,
-        long avid,
-        string bvid,
-        long cid,
-        FinalizedPlaybackSelection selection,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(selection);
-        if (!selection.IsActionable)
-        {
-            throw SelectionUnavailable(selection);
-        }
-
-        var api = await client.GetVideoPlayUrlAsync(
-            keys, unixTimeSeconds, avid, bvid, cid, selection.ProbeQuality, cancellationToken)
-            .ConfigureAwait(false);
-        if (api == null)
-        {
-            return null;
-        }
-
-        var supplemented = await SupplementFinalizedAudioAsync(
-            [api], selection,
-            quality => client.GetVideoPlayUrlAsync(
-                keys, unixTimeSeconds, avid, bvid, cid, quality, cancellationToken)).ConfigureAwait(false);
         return FinalizedPlaybackResolver.TrySelect(supplemented, selection, out var selected)
             ? selected
             : throw SelectionUnavailable(selection);

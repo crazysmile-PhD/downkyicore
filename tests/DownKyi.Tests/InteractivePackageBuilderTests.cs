@@ -19,7 +19,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             {
                 downloaded.Add(cid);
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, TestContext.Current.CancellationToken);
         var package = result.RequireValue();
 
@@ -41,7 +41,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             async (_, path, cancellation) =>
             {
                 await File.WriteAllBytesAsync(path, bytes, cancellation).ConfigureAwait(false);
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, token, is360: true);
         var package = result.RequireValue();
         var media = Path.Combine(package, "videos");
@@ -64,7 +64,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             {
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
                 if (cid == 20) throw new IOException("injected segment failure");
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, TestContext.Current.CancellationToken));
 
         Assert.True(File.Exists(existing));
@@ -79,9 +79,9 @@ public sealed class InteractivePackageBuilderTests : IDisposable
         var result = await InteractivePackageBuilder.BuildAsync(CreateGraph(), _staging,
             async (cid, path, token) =>
             {
-                if (cid == 20) return OperationResult.Failure(failure);
+                if (cid == 20) return OperationResult.Failure<InteractiveSegmentAssets>(failure);
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, TestContext.Current.CancellationToken);
 
         Assert.False(result.IsSuccess);
@@ -97,7 +97,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             async (cid, path, token) =>
             {
                 await File.WriteAllBytesAsync(path, [], token).ConfigureAwait(false);
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, TestContext.Current.CancellationToken));
         Assert.Empty(Directory.GetDirectories(_staging));
     }
@@ -114,7 +114,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
         var called = false;
         await Assert.ThrowsAsync<NotSupportedException>(() => InteractivePackageBuilder.BuildAsync(
             original with { Nodes = nodes }, _staging,
-            (_, _, _) => { called = true; return Task.FromResult(OperationResult.Success()); }, TestContext.Current.CancellationToken));
+            (_, _, _) => { called = true; return Task.FromResult(OperationResult.Success(new InteractiveSegmentAssets(null, []))); }, TestContext.Current.CancellationToken));
         Assert.False(called);
         Assert.Empty(Directory.GetDirectories(_staging));
     }
@@ -129,7 +129,7 @@ public sealed class InteractivePackageBuilderTests : IDisposable
             {
                 await File.WriteAllBytesAsync(path, [1, 2, 3], token).ConfigureAwait(false);
                 await cancellation.CancelAsync().ConfigureAwait(false);
-                return OperationResult.Success();
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
             }, cancellation.Token));
         Assert.Empty(Directory.GetDirectories(_staging));
     }

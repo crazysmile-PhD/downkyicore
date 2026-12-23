@@ -73,7 +73,7 @@ public sealed class ReleaseSafetyRegressionTests
             "release_body: ${{ steps.release-notes.outputs.content }}",
             workflow,
             StringComparison.Ordinal);
-        Assert.Contains("body: ${{ needs.changelog.outputs.release_body }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("body: ${{ needs.prepare-release.outputs.release_body }}", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("git-cliff", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain($"v{RepositoryVersion}", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain($"'{RepositoryVersion}'", packageValidator, StringComparison.Ordinal);
@@ -89,7 +89,7 @@ public sealed class ReleaseSafetyRegressionTests
         Assert.Contains("ubuntu-24.04-arm", workflow, StringComparison.Ordinal);
         Assert.Contains("validate-linux-arm64:", workflow, StringComparison.Ordinal);
         Assert.Contains("linux-arm64-${{ matrix.kind }}.candidate.internal.transport.tar", workflow, StringComparison.Ordinal);
-        Assert.Contains("appimage-${{ matrix.cpu }}.transport.tar", workflow, StringComparison.Ordinal);
+        Assert.Contains("path: ${{ matrix.transport }}", workflow, StringComparison.Ordinal);
         Assert.Contains("pre-release-validation:", workflow, StringComparison.Ordinal);
         Assert.Contains("validate-build-run-artifacts.ps1", workflow, StringComparison.Ordinal);
         Assert.Contains("Transported AppImage lost non-owner execute permission", buildArtifactValidator, StringComparison.Ordinal);
@@ -106,6 +106,207 @@ public sealed class ReleaseSafetyRegressionTests
             packageValidator,
             StringComparison.Ordinal);
         Assert.DoesNotContain("& 7z", packageValidator, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PublishedReadbackRecoversOnlyFromTransientReadsUsingTheOriginalAssembly()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var artifacts = Directory.CreateDirectory(Path.Combine(root, "writer", "artifacts")).FullName;
+            WriteBuildArtifactInventoryFixture(artifacts);
+            var wrapper = Path.Combine(root, "readback.ps1");
+            File.WriteAllText(wrapper, """
+                param($Scripts, $Version)
+                $ErrorActionPreference = 'Stop'
+                $env:GITHUB_REPOSITORY = 'test/repo'
+                $env:GITHUB_RUN_ID = '987'
+                $env:GITHUB_RUN_ATTEMPT = '1'
+                $env:GITHUB_REF_NAME = "v$Version"
+                $env:GITHUB_SHA = 'a' * 40
+                $env:GH_TOKEN = 'test-only'
+                . "$Scripts/release-asset-evidence.ps1"
+                Set-Location -LiteralPath writer
+                & "$Scripts/assemble-release-assets.ps1" -ArtifactsDirectory artifacts -ExpectedVersion $Version -OutputDirectory public
+                $hash = Write-ReleaseEvidence -AssetDirectory public -OutputPath original.json
+                $assets = @(Get-ChildItem public -File | ForEach-Object {
+                    @{ name = $_.Name; size = $_.Length; digest = 'sha256:' + (Get-FileHash -LiteralPath $_.FullName).Hash }
+                })
+                $global:release = @{
+                    tag_name = "v$Version"; draft = $false; prerelease = $Version.Contains('-beta.')
+                    immutable = $true; assets = $assets
+                }
+                Rename-Item -LiteralPath public -NewName unavailable
+                $env:GITHUB_RUN_ATTEMPT = '2'
+
+                function Start-Sleep { $global:delays++ }
+                function Invoke-WebRequest {
+                    param($Method, $Uri, $Headers)
+                    $global:reads++
+                    if ($Method -cne 'Get' -or $Uri -cne "https://api.github.com/repos/test/repo/releases/tags/v$Version") {
+                        throw 'Expected only a GET for the original release tag.'
+                    }
+                    if ($global:scenario -eq 'timeout' -and $global:reads -eq 1) {
+                        throw [TimeoutException]::new()
+                    }
+                    $status = switch ($global:scenario) {
+                        'transient' { @(503, 429, 200)[$global:reads - 1] }
+                        'offline' { 503 }
+                        'forbidden' { 403 }
+                        default { 200 }
+                    }
+                    $body = $global:release | ConvertTo-Json -Depth 5
+                    if ($global:scenario -eq 'digest') { $body = $body.Replace('sha256:', 'sha256:0') }
+                    if ($global:scenario -eq 'malformed') { $body = '{' }
+                    @{ StatusCode = $status; Content = $body }
+                }
+
+                function Test-Readback($Case, $Attempts, $Success) {
+                    $global:scenario = $Case
+                    $global:reads = 0
+                    $global:delays = 0
+                    $evidence = Get-Content -LiteralPath original.json -Raw | ConvertFrom-Json
+                    switch ($Case) {
+                        'commit' { $evidence.commit = 'b' * 40 }
+                        'tag' { $evidence.tag = 'v0.0.0' }
+                        'repository' { $evidence.repository = 'other/repo' }
+                        'run' { $evidence.runId = '988' }
+                        'missing' { $evidence.assets = $evidence.assets[1..9] }
+                        'duplicate' { $evidence.assets[1] = $evidence.assets[0] }
+                    }
+                    $path = 'original.json'
+                    $expectedHash = $hash
+                    if ($Attempts -eq 0) {
+                        $path = 'changed.json'
+                        $evidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -NoNewline
+                        if ($Case -ne 'tampered') { $expectedHash = (Get-FileHash $path).Hash }
+                    }
+                    $failure = $null
+                    try {
+                        & "$Scripts/verify-published-release.ps1" -EvidencePath $path -EvidenceSha256 $expectedHash -ExpectedTag "v$Version"
+                    }
+                    catch { $failure = $_.Exception.Message }
+                    if (($null -eq $failure) -ne $Success -or $global:reads -ne $Attempts -or
+                        $global:delays -ne [Math]::Max(0, $Attempts - 1)) {
+                        throw "$Case failed with $global:reads read(s), $global:delays delay(s). $failure"
+                    }
+                }
+
+                Test-Readback 'success' 1 $true
+                Test-Readback 'transient' 3 $true
+                Test-Readback 'timeout' 2 $true
+                Test-Readback 'offline' 3 $false
+                foreach ($case in 'forbidden', 'digest', 'malformed') { Test-Readback $case 1 $false }
+                foreach ($case in 'commit', 'tag', 'repository', 'run', 'tampered', 'missing', 'duplicate') {
+                    Test-Readback $case 0 $false
+                }
+                """);
+            var result = RunPowerShell(wrapper, [Path.Combine(RepositoryRoot, "script"), RepositoryVersion], root);
+            Assert.True(result.ExitCode == 0, NormalizeDiagnostic(result));
+            Assert.False(Directory.Exists(Path.Combine(root, "public")));
+            Assert.True(File.Exists(Path.Combine(root, "writer", "unavailable", $"DownKyi-{RepositoryVersion}-verification.zip")));
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void EveryBuildTargetProducesACanonicalChecksum()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var packages = WriteBuildArtifactInventoryFixture(root);
+            var wrapper = Path.Combine(root, "checksum-all.ps1");
+            File.WriteAllText(wrapper, """
+                param($Scripts, $Version)
+                $ErrorActionPreference = 'Stop'
+                $plan = & "$Scripts/resolve-release-plan.ps1" -ExpectedVersion $Version -View BuildPlan
+                foreach ($platform in 'windows', 'linux', 'macos') {
+                    foreach ($target in $plan.matrices[$platform].include) {
+                        & "$Scripts/write-package-checksum.ps1" -PackagePath $target.name
+                    }
+                }
+                """);
+
+            var result = RunPowerShell(wrapper, [Path.Combine(RepositoryRoot, "script"), RepositoryVersion], root);
+            Assert.True(result.ExitCode == 0, NormalizeDiagnostic(result));
+            foreach (var package in packages)
+            {
+                var path = Path.Combine(root, package.Name);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+                Assert.Equal($"{hash}  {package.Name}{Environment.NewLine}", File.ReadAllText($"{path}.sha256"));
+            }
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void PlatformDownloadsAcceptMoreThanThreeLiteralNamesAndRejectGlobs()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var wrapper = Path.Combine(root, "pattern.ps1");
+            File.WriteAllText(wrapper, """
+                param($Catalog, $Last)
+                $ErrorActionPreference = 'Stop'
+                . $Catalog
+                Get-ReleaseArtifactPattern -Names @('one', 'two', 'three', $Last)
+                """);
+            var catalog = Path.Combine(RepositoryRoot, "script", "release-package-catalog.ps1");
+            var valid = RunPowerShell(wrapper, [catalog, "four"], root);
+            Assert.Equal(0, valid.ExitCode);
+            Assert.Equal("{one,two,three,four}", valid.StandardOutput.Trim());
+            Assert.NotEqual(0, RunPowerShell(wrapper, [catalog, "*.deb"], root).ExitCode);
+            Assert.NotEqual(0, RunPowerShell(wrapper, [catalog, "one"], root).ExitCode);
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void LinuxPackageRequiresOneExactName(bool expected, bool extra, bool succeeds)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            const string name = "downkyi_9.8.7~beta.2-1_arm64.deb";
+            File.WriteAllText(Path.Combine(root, "expected-publish-manifest-linux-arm64.json"), "{}");
+            if (expected)
+            {
+                File.WriteAllText(Path.Combine(root, name), "package");
+            }
+
+            if (extra)
+            {
+                File.WriteAllText(Path.Combine(root, "other_arm64.deb"), "other");
+            }
+
+            var result = RunPowerShell(Path.Combine(RepositoryRoot, "script", "get-linux-package.ps1"),
+                ["-Directory", root, "-ExpectedName", name], root);
+            Assert.Equal(succeeds, result.ExitCode == 0);
+            if (!succeeds)
+            {
+                Assert.Contains("Expected exactly one", NormalizeDiagnostic(result), StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
     }
 
     [Fact]
@@ -220,12 +421,12 @@ public sealed class ReleaseSafetyRegressionTests
 
         AssertArm64PromotionContract(workflow);
         Assert.Equal("ubuntu-24.04-arm", arm64Validation.Runner);
-        Assert.Equal("appimage-arm64-transport", arm64Validation.Pattern);
-        Assert.Equal($"downkyi_{RepositoryVersion}_linux_self-contained_arm64.deb", arm64Validation.Pattern2);
+        Assert.Equal($"{{appimage-arm64-transport,downkyi_{RepositoryVersion}_linux_self-contained_arm64.deb}}",
+            arm64Validation.Pattern);
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
-                "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-                "needs: [changelog, release-plan, build-windows, build-linux, build-macos, watermark-linux-runtime]",
+                ", validate-linux-arm64,",
+                ",",
                 StringComparison.Ordinal)));
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
@@ -271,10 +472,10 @@ public sealed class ReleaseSafetyRegressionTests
         Assert.Contains("linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar", linuxPublish, StringComparison.Ordinal);
         Assert.Contains("linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar", linuxPackages, StringComparison.Ordinal);
         Assert.Contains("dotnet publish ./src/DownKyi/DownKyi.csproj", linuxPublish, StringComparison.Ordinal);
-        Assert.Contains("cpu: [ x64, arm64 ]", linuxPublish, StringComparison.Ordinal);
+        Assert.Contains("fromJSON(needs.prepare-release.outputs.matrices).linuxRuntime", linuxPublish, StringComparison.Ordinal);
         Assert.DoesNotContain("kind: [ AppImage, deb, rpm ]", linuxPublish, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet publish ./src/DownKyi/DownKyi.csproj", linuxPackages, StringComparison.Ordinal);
-        Assert.Contains("needs: [changelog, build-linux-publish]", linuxPackages, StringComparison.Ordinal);
+        Assert.Contains("build-linux-publish", JobDependencies(linuxPackages));
         Assert.Contains("ubuntu-22.04-arm", linuxPublish, StringComparison.Ordinal);
         Assert.Contains("tools/linux_arm64/protoc", workflow, StringComparison.Ordinal);
         Assert.Contains("file artifacts/publish/linux-arm64/DownKyi | grep -qi 'ELF.*aarch64'", workflow, StringComparison.Ordinal);
@@ -699,6 +900,43 @@ public sealed class ReleaseSafetyRegressionTests
                 root);
             Assert.NotEqual(0, wrongVersion.ExitCode);
             Assert.Contains("does not match expected version", NormalizeDiagnostic(wrongVersion), StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(" ", "")]
+    [InlineData("\t", "")]
+    [InlineData("   ", "")]
+    [InlineData("  ", " ")]
+    [InlineData("  ", "\n\n")]
+    [InlineData("  ", ".different")]
+    public void InventoryAndAssemblyRejectNonCanonicalChecksumLines(string separator, string suffix)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var artifacts = Directory.CreateDirectory(Path.Combine(root, "artifacts")).FullName;
+            var package = WriteBuildArtifactInventoryFixture(artifacts)[0];
+            var path = Path.Combine(artifacts, package.Name);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+            File.WriteAllText($"{path}.sha256", $"{hash}{separator}{package.Name}{suffix}");
+            var output = Path.Combine(root, "public");
+
+            var inventory = RunPowerShell(Path.Combine(RepositoryRoot, "script", "validate-build-run-artifacts.ps1"),
+                ["-ArtifactDirectory", artifacts, "-Scope", "Inventory"], root);
+            var assembly = RunPowerShell(Path.Combine(RepositoryRoot, "script", "assemble-release-assets.ps1"),
+                ["-ArtifactsDirectory", artifacts, "-ExpectedVersion", RepositoryVersion, "-OutputDirectory", output], root);
+
+            Assert.NotEqual(0, inventory.ExitCode);
+            Assert.NotEqual(0, assembly.ExitCode);
+            Assert.Contains("SHA-256 sidecar", NormalizeDiagnostic(inventory), StringComparison.Ordinal);
+            Assert.Contains("SHA-256 sidecar", NormalizeDiagnostic(assembly), StringComparison.Ordinal);
+            Assert.False(Directory.Exists(output));
+            Assert.Empty(Directory.EnumerateDirectories(root, ".release-assets-*"));
         }
         finally
         {
@@ -1742,10 +1980,9 @@ public sealed class ReleaseSafetyRegressionTests
             "path: linux-arm64-${{ matrix.kind }}.candidate.internal.transport.tar",
             buildLinux,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("name: appimage-arm64-transport", buildLinux, StringComparison.Ordinal);
-        Assert.DoesNotContain("name: downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb", buildLinux, StringComparison.Ordinal);
-
-        Assert.Contains("needs: build-linux", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("if: ${{ matrix.kind != 'AppImage' && matrix.cpu == 'x64' }}", buildLinux, StringComparison.Ordinal);
+        Assert.Contains("if: ${{ matrix.kind == 'AppImage' && matrix.cpu == 'x64' }}", buildLinux, StringComparison.Ordinal);
+        Assert.Contains("build-linux", JobDependencies(validateArm64));
         Assert.Contains("name: linux-arm64-${{ matrix.kind }}-candidate", validateArm64, StringComparison.Ordinal);
         Assert.Contains("if: ${{ failure() }}", validateArm64, StringComparison.Ordinal);
         Assert.Contains(
@@ -1753,21 +1990,11 @@ public sealed class ReleaseSafetyRegressionTests
             validateArm64,
             StringComparison.Ordinal);
         Assert.Contains("path: candidate/*.failure-*", validateArm64, StringComparison.Ordinal);
-        Assert.Contains("name: appimage-arm64-transport", validateArm64, StringComparison.Ordinal);
-        Assert.Contains(
-            "name: downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb",
-            validateArm64,
-            StringComparison.Ordinal);
-
-        Assert.Contains(
-            "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-            preRelease,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "matrix: ${{ fromJSON(needs.release-plan.outputs.validation_matrix) }}",
-            preRelease,
-            StringComparison.Ordinal);
-        Assert.Contains("needs: [changelog, pre-release-validation]", release, StringComparison.Ordinal);
+        Assert.Contains("name: ${{ matrix.artifact }}", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("path: ${{ matrix.transport }}", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("candidate/${{ matrix.name }}.sha256", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("validate-linux-arm64", JobDependencies(preRelease));
+        Assert.Contains("pre-release-validation", JobDependencies(release));
         Assert.Contains(
             "./script/validate-build-run-artifacts.ps1",
             release,
@@ -1776,6 +2003,12 @@ public sealed class ReleaseSafetyRegressionTests
             "-Scope Inventory",
             release,
             StringComparison.Ordinal);
+    }
+
+    private static string[] JobDependencies(string job)
+    {
+        var needs = Assert.Single(job.Split('\n'), line => line.StartsWith("    needs: ", StringComparison.Ordinal));
+        return needs["    needs: ".Length..].Trim('[', ']').Split(',', StringSplitOptions.TrimEntries);
     }
 
     private static string GetWorkflowJob(string workflow, string jobName)

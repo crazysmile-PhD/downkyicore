@@ -22,6 +22,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
+using ImmediateUiDispatcher = DownKyi.Tests.DownloadPipelineTestSupport.ImmediateUiDispatcher;
 
 namespace DownKyi.Tests;
 
@@ -52,6 +53,8 @@ public sealed class DownloadManagerCoordinatorTests
             Audio = true,
             Danmaku = sidecars,
             Subtitle = sidecars,
+            SelectedSubtitleTrackIds = sidecars ? [11L] : null,
+            DefaultSubtitleTrackId = sidecars ? 11L : null,
             Cover = sidecars,
             DanmakuOutputFormat = sidecars
                 ? assOnly ? DownloadDanmakuOutputFormat.Ass : DownloadDanmakuOutputFormat.Xml
@@ -65,44 +68,8 @@ public sealed class DownloadManagerCoordinatorTests
         var taskId = new DownloadTaskId(item.DownloadBase.Id);
         await manager.StateWriter.StartAsync(taskId, token);
         var requestedPlayback = new List<string>();
-        var failedSidecar = false;
-        var api = new TestBilibiliApiClient
-        {
-            GetStringAsyncHandler = (request, _) =>
-            {
-                var address = request.RequestAddress;
-                if (address.Contains("/x/player/wbi/v2?", StringComparison.Ordinal))
-                    return Task.FromResult("""{"code":0,"data":{"interaction":{"graph_version":3},"options":{"is_360":PANORAMA},"subtitle":{"subtitles":[{"id":11,"lan":"zh","lan_doc":"Chinese","subtitle_url":"//example.test/subtitle-CID.json","type":0}]}}}"""
-                        .Replace("PANORAMA", panoramic ? "true" : "false", StringComparison.Ordinal)
-                        .Replace("CID", address.Contains("cid=20", StringComparison.Ordinal) ? "20" : "10", StringComparison.Ordinal));
-                if (address.Contains("/x/stein/edgeinfo_v2?", StringComparison.Ordinal))
-                    return Task.FromResult(address.Contains("edge_id=2", StringComparison.Ordinal)
-                        ? """{"code":0,"data":{"edge_id":2,"title":"end","is_leaf":1}}"""
-                        : """{"code":0,"data":{"edge_id":1,"title":"start","is_leaf":0,"edges":{"questions":[{"type":1,"duration":-1,"pause_video":1,"choices":[{"id":2,"cid":20,"option":"continue"}]}]}}}""");
-                if (address.Contains("/subtitle-", StringComparison.Ordinal))
-                    return Task.FromResult("""{"body":[{"from":0,"to":1,"content":"subtitle CID"}]}"""
-                        .Replace("CID", address.Contains("subtitle-20", StringComparison.Ordinal) ? "20" : "10", StringComparison.Ordinal));
-                requestedPlayback.Add(address);
-                return Task.FromResult("""{"code":0,"data":{"quality":80,"video_codecid":7,"durl":[{"order":1,"url":"https://example.invalid/media","size":5}]}}""");
-            },
-            GetBytesAsyncHandler = (request, _) =>
-            {
-                if (failSidecar && !failedSidecar && request.RequestAddress.Contains("oid=20", StringComparison.Ordinal))
-                {
-                    failedSidecar = true;
-                    throw new HttpRequestException("injected danmaku failure");
-                }
-                return Task.FromResult(request.RequestAddress.Contains("/web/view?", StringComparison.Ordinal)
-                    ? new DmWebViewReply { DmSge = new DmSegConfig { PageSize = 360_000, Total = 1 } }.ToByteArray()
-                    : new DmSegMobileReply
-                    {
-                        Elems = { new DanmakuElem { Id = 1, Progress = 500,
-                        Mode = 1, Fontsize = 25, Color = 0xFFFFFF, MidHash = "anonymous",
-                        Content = request.RequestAddress.Contains("oid=20", StringComparison.Ordinal) ? "comment 20" : "comment 10" } }
-                    }.ToByteArray());
-            },
-            DownloadFileAsyncHandler = (_, destination, cancellation) => File.WriteAllTextAsync(destination, "cover", cancellation)
-        };
+        var playerRequests = new List<int>();
+        var api = CreateInteractiveClient(panoramic, failSidecar, requestedPlayback, playerRequests);
         var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.OK, "fresh"));
         await using var serverLifetime = server.ConfigureAwait(true);
         var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
@@ -110,26 +77,7 @@ public sealed class DownloadManagerCoordinatorTests
             NullLogger<BuiltinTransferBackend>.Instance,
             _ => new DownloadRetryPolicyTests.StubAddressResolver(
                 new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "test", false)), []));
-        var resolver = new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, api);
-        var presenter = new DownloadActivityPresenter(manager.Storage, manager.StateWriter);
-        var media = new DownloadMediaStage(manager.Storage, manager.StateWriter,
-            new DownloadTransferArtifactInvalidator(manager.StateWriter, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
-            new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System,
-                NullLogger<DownloadTransferCoordinator>.Instance), resolver, presenter,
-            NullLogger<DownloadMediaStage>.Instance);
-        var mux = new MuxStage(presenter, new InteractiveTestMuxer(failSecondSegment), manager.StateWriter);
-        var history = DownloadHistoryService.CreateForSharedStore(manager.Store);
-        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
-            manager.Staging, manager.StateWriter, history);
-        var completion = new DownloadCompletionProjector(manager.State, manager.Storage, new InteractiveTestDispatcher());
-        var interactive = new InteractiveDownloadStage(api, new TestWbiKeyProvider(), manager.Storage,
-            resolver, media, mux, files, manager.StateWriter, completion,
-            new DownloadArtifactWriter(new TestWbiKeyProvider(), manager.StateWriter,
-                NullLogger<DownloadArtifactWriter>.Instance, api));
-        var pipeline = new DownloadPipeline(
-            new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging), [],
-            manager.StateWriter, files, new DownloadTaskShutdownRecovery(manager.TaskService, manager.StateWriter),
-            NullLogger<DownloadPipeline>.Instance, interactive);
+        var pipeline = CreateInteractiveTestPipeline(manager, settings, api, backend, failSecondSegment);
 
         await pipeline.ExecuteAsync(taskId, token);
 
@@ -159,6 +107,7 @@ public sealed class DownloadManagerCoordinatorTests
         }
         else
         {
+            Assert.Equal<int>(sidecars ? [10, 20] : [10], playerRequests);
             var package = Assert.Single(packages);
             Assert.True(File.Exists(Path.Combine(package, "index.html")));
             var playerPage = await File.ReadAllTextAsync(Path.Combine(package, "index.html"), token);
@@ -203,6 +152,7 @@ public sealed class DownloadManagerCoordinatorTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public async Task InteractivePauseDuringPackagePublicationResumesCompletedPackage(int interruptAtCheck)
     {
         var token = TestContext.Current.CancellationToken;
@@ -233,15 +183,22 @@ public sealed class DownloadManagerCoordinatorTests
             cancellationToken.ThrowIfCancellationRequested();
         })
         { StagingDirectory = original.StagingDirectory };
-        context.MarkArtifactsValidated();
+        context.ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(stagedPackage, alreadyPublished: false);
         var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
             manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
         if (interruptAtCheck == 0) await interruption.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            files.PublishInteractivePackageAsync(context, stagedPackage, interruption.Token));
+        if (interruptAtCheck == 3)
+        {
+            Assert.True((await files.PublishAsync(context, token)).IsSuccess);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                files.PublishAsync(context, interruption.Token));
+        }
         var interrupted = await manager.GetTaskAsync(item);
         Assert.Equal(interruptAtCheck == 2, interrupted.Output.PublishingArtifact != null);
-        Assert.True(Directory.Exists(stagedPackage));
+        Assert.Equal(interruptAtCheck != 3, Directory.Exists(stagedPackage));
         await manager.StateWriter.PauseAsync(id, token);
         await manager.StateWriter.ConfirmPausedAsync(id, token);
         await manager.StateWriter.ResumeAsync(id, token);
@@ -251,7 +208,7 @@ public sealed class DownloadManagerCoordinatorTests
         {
             GetStringAsyncHandler = (_, _) => throw new InvalidOperationException("A completed package must not request the graph again.")
         };
-        var pipeline = CreateInteractiveTestPipeline(manager, settings, api, out _);
+        var pipeline = CreateInteractiveTestPipeline(manager, settings, api);
         await pipeline.ExecuteAsync(id, token);
 
         var package = Assert.Single(Directory.GetDirectories(manager.DirectoryPath, "publication-resume - 互动影片-*"));
@@ -316,7 +273,7 @@ public sealed class DownloadManagerCoordinatorTests
                 throw new InvalidOperationException("Completed transfers must not request playback URLs.");
             }
         };
-        var pipeline = CreateInteractiveTestPipeline(manager, settings, api, out _);
+        var pipeline = CreateInteractiveTestPipeline(manager, settings, api);
         await pipeline.ExecuteAsync(id, token);
 
         var package = Assert.Single(Directory.GetDirectories(manager.DirectoryPath, "resumed-story - 互动影片-*"));
@@ -353,10 +310,15 @@ public sealed class DownloadManagerCoordinatorTests
         {
             GetStringAsyncHandler = (_, _) => throw new HttpRequestException("injected network outage")
         };
-        var pipeline = CreateInteractiveTestPipeline(manager, settings, api, out var interactive);
+        var keys = new TestWbiKeyProvider();
+        var writer = new DownloadArtifactWriter(keys, manager.StateWriter, NullLogger<DownloadArtifactWriter>.Instance, api);
+        var stage = new InteractiveDownloadStage(api, keys, [], new DownloadArtifactsStage(writer,
+            new DownloadActivityPresenter(manager.Storage, manager.StateWriter)));
         var execution = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging).Create(id);
-        var failure = await interactive.ExecuteAsync(execution, token);
+        var failure = await stage.ExecuteAsync(execution, token);
         Assert.Equal(DownKyi.Domain.Results.OperationErrorKind.Network, failure.Error!.Kind);
+
+        var pipeline = CreateInteractiveTestPipeline(manager, settings, api);
         await pipeline.ExecuteAsync(id, token);
 
         var failed = await manager.GetTaskAsync(item);
@@ -372,41 +334,77 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.NotEqual(started.Output.StagingToken, retried.Output.StagingToken);
     }
 
-    private static DownloadPipeline CreateInteractiveTestPipeline(
-        CoordinatorContext manager, TestSettingsStore settings, TestBilibiliApiClient api,
-        out InteractiveDownloadStage interactive)
+    private static TestBilibiliApiClient CreateInteractiveClient(
+        bool panoramic, bool failSidecar, List<string> requestedPlayback, List<int> playerRequests)
     {
-        var backend = new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider, settings.Store,
-            new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance),
-            NullLogger<BuiltinTransferBackend>.Instance);
-        var resolver = new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, api);
-        var presenter = new DownloadActivityPresenter(manager.Storage, manager.StateWriter);
-        var media = new DownloadMediaStage(manager.Storage, manager.StateWriter,
-            new DownloadTransferArtifactInvalidator(manager.StateWriter, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
-            new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(), TimeProvider.System,
-                NullLogger<DownloadTransferCoordinator>.Instance), resolver, presenter,
-            NullLogger<DownloadMediaStage>.Instance);
-        var mux = new MuxStage(presenter, new InteractiveTestMuxer(false), manager.StateWriter);
-        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
-            manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
-        var completion = new DownloadCompletionProjector(manager.State, manager.Storage, new InteractiveTestDispatcher());
-        interactive = new InteractiveDownloadStage(api, new TestWbiKeyProvider(), manager.Storage,
-            resolver, media, mux, files, manager.StateWriter, completion,
-            new DownloadArtifactWriter(new TestWbiKeyProvider(), manager.StateWriter,
-                NullLogger<DownloadArtifactWriter>.Instance, api));
-        return new DownloadPipeline(
-            new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging), [],
-            manager.StateWriter, files, new DownloadTaskShutdownRecovery(manager.TaskService, manager.StateWriter),
-            NullLogger<DownloadPipeline>.Instance, interactive);
+        var failedSidecar = false;
+        return new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                var address = request.RequestAddress;
+                if (address.Contains("/x/player/wbi/v2?", StringComparison.Ordinal))
+                {
+                    var cid = address.Contains("cid=20", StringComparison.Ordinal) ? 20 : 10;
+                    playerRequests.Add(cid);
+                    var tracks = cid == 10
+                        ? """[{"id":11,"lan":"en","lan_doc":"English","subtitle_url":"//example.test/subtitle-10.json","type":0}]"""
+                        : """
+                          [{"id":11,"lan":"zh","lan_doc":"Chinese","subtitle_url":"//example.test/wrong.json","type":0},
+                           {"id":22,"lan":"ai-en","lan_doc":"Auto","subtitle_url":"//example.test/wrong.json","type":1},
+                           {"id":33,"lan":"en","lan_doc":"English","subtitle_url":"//example.test/subtitle-20.json","type":0}]
+                          """;
+                    return Task.FromResult("""{"code":0,"data":{"interaction":{"graph_version":3},"options":{"is_360":PANORAMA},"subtitle":{"subtitles":TRACKS}}}"""
+                        .Replace("PANORAMA", panoramic ? "true" : "false", StringComparison.Ordinal)
+                        .Replace("TRACKS", tracks, StringComparison.Ordinal));
+                }
+                if (address.Contains("/wrong.json", StringComparison.Ordinal))
+                    throw new InvalidOperationException("The selected language and track type must follow the story.");
+                if (address.Contains("/x/stein/edgeinfo_v2?", StringComparison.Ordinal))
+                    return Task.FromResult(address.Contains("edge_id=2", StringComparison.Ordinal)
+                        ? """{"code":0,"data":{"edge_id":2,"title":"end","is_leaf":1}}"""
+                        : """{"code":0,"data":{"edge_id":1,"title":"start","is_leaf":0,"edges":{"questions":[{"type":1,"duration":-1,"pause_video":1,"choices":[{"id":2,"cid":20,"option":"continue"}]}]}}}""");
+                if (address.Contains("/subtitle-", StringComparison.Ordinal))
+                    return Task.FromResult("""{"body":[{"from":0,"to":1,"content":"subtitle CID"}]}"""
+                        .Replace("CID", address.Contains("subtitle-20", StringComparison.Ordinal) ? "20" : "10", StringComparison.Ordinal));
+                requestedPlayback.Add(address);
+                return Task.FromResult("""{"code":0,"data":{"quality":80,"video_codecid":7,"durl":[{"order":1,"url":"https://example.invalid/media","size":5}]}}""");
+            },
+            GetBytesAsyncHandler = (request, _) =>
+            {
+                if (failSidecar && !failedSidecar && request.RequestAddress.Contains("oid=20", StringComparison.Ordinal))
+                {
+                    failedSidecar = true;
+                    throw new HttpRequestException("injected danmaku failure");
+                }
+                return Task.FromResult(request.RequestAddress.Contains("/web/view?", StringComparison.Ordinal)
+                    ? new DmWebViewReply { DmSge = new DmSegConfig { PageSize = 360_000, Total = 1 } }.ToByteArray()
+                    : new DmSegMobileReply
+                    {
+                        Elems = { new DanmakuElem { Id = 1, Progress = 500,
+                        Mode = 1, Fontsize = 25, Color = 0xFFFFFF, MidHash = "anonymous",
+                        Content = request.RequestAddress.Contains("oid=20", StringComparison.Ordinal) ? "comment 20" : "comment 10" } }
+                    }.ToByteArray());
+            },
+            DownloadFileAsyncHandler = (_, destination, cancellation) => File.WriteAllTextAsync(destination, "cover", cancellation)
+        };
     }
 
-    private sealed class InteractiveTestDispatcher : IUiDispatcher
+    private static DownloadPipeline CreateInteractiveTestPipeline(
+        CoordinatorContext manager, TestSettingsStore settings, TestBilibiliApiClient api,
+        ITransferBackend? backend = null, bool failSecondSegment = false)
     {
-        public Task InvokeAsync(Action action)
-        {
-            action();
-            return Task.CompletedTask;
-        }
+        var logger = new DownloadDiagnosticLogger(NullLogger<DownloadDiagnosticLogger>.Instance);
+        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
+            manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
+        var factory = new DownloadRuntimeFactory(
+            TestLoginCookieStore.EmptyProvider, manager.State, manager.Storage, manager.StateWriter,
+            new DownloadTransferArtifactInvalidator(manager.StateWriter, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
+            manager.TaskService, manager.TaskService, new TestDesktopInteractionContext().Notifications,
+            new ImmediateUiDispatcher(), settings.Store, new TestWbiKeyProvider(), logger,
+            new InteractiveTestMuxer(failSecondSegment), files, NullLoggerFactory.Instance, api, manager.Staging);
+        return factory.CreatePipeline(backend ?? new BuiltinTransferBackend(TestLoginCookieStore.EmptyProvider,
+            settings.Store, logger, NullLogger<BuiltinTransferBackend>.Instance));
     }
 
     private sealed class InteractiveTestMuxer(bool failSecond) : IFfmpegMediaMuxer
@@ -524,6 +522,117 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.Contains(logger.Entries, e => e.Message.Contains($"attempt={attempt}; previousError=download.transfer.resume-rejected; mode=fresh", StringComparison.Ordinal));
         Assert.Contains(logger.Entries, e => e.Message.Contains("event=download.playback.resolve", StringComparison.Ordinal) && e.Message.Contains(attempt, StringComparison.Ordinal));
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("private-token", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("missing", 1)]
+    [InlineData("valid", 0)]
+    [InlineData("damaged", 0)]
+    [InlineData("unavailable", 1)]
+    [InlineData("collision", 1)]
+    public async Task DownloadAgainRepairsOnlyMissingPublishedFiles(string coverState, int expectedRequests)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var item = manager.CreateDownloadingItem("repair", DownloadStatus.WaitForDownload);
+        item.DownloadBase.Avid = 1;
+        item.DownloadBase.Bvid = "BV1fixture";
+        item.DownloadBase.Cid = 2;
+        item.DownloadBase.Resolution.Id = 80;
+        item.DownloadBase.VideoCodecName = "H.264/AVC";
+        item.DownloadBase.CoverUrl = "https://example.test/main.jpg";
+        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
+        {
+            Video = true,
+            Cover = true,
+            MediaKind = DownloadMediaKind.Dash
+        };
+        item.Downloading.PlayStreamType = PlayStreamType.Video;
+        manager.State.AddDownloading(item);
+        await manager.Storage.AddDownloadingAsync(item, token);
+        var id = new DownloadTaskId(item.DownloadBase.Id);
+        await manager.StateWriter.StartAsync(id, token);
+        var media = manager.CreateFile("repair.mp4", "original media");
+        var cover = manager.CreateFile("repair.Cover.jpg", "original cover");
+        await RecordAsync("cover", cover);
+        await RecordAsync("media", media);
+        await manager.StateWriter.FailAsync(id, new DownloadFailure("download.validate.published-missing", "Missing", false), token);
+        if (coverState == "damaged")
+        {
+            await File.WriteAllBytesAsync(cover, [], token);
+        }
+        else if (coverState != "valid")
+        {
+            File.Delete(cover);
+        }
+
+        var requests = 0;
+        var fileService = new DownloadTaskFileService(
+            NullLogger<DownloadTaskFileService>.Instance, manager.Staging, manager.StateWriter,
+            DownloadHistoryService.CreateForSharedStore(manager.Store));
+
+        await manager.Coordinator.ToggleAsync(item, token);
+        await manager.StateWriter.StartAsync(id, token);
+        await DownloadPipelineTestSupport.RunRecoveryWithoutMediaSourceAsync(
+            id, manager.TaskService, manager.State, manager.Storage, manager.StateWriter,
+            settings.Store, manager.Staging!, fileService,
+            async (_, destination, cancellationToken) =>
+            {
+                requests++;
+                if (coverState == "unavailable")
+                {
+                    throw new HttpRequestException("Missing", null, HttpStatusCode.NotFound);
+                }
+                if (coverState == "collision")
+                {
+                    await File.WriteAllTextAsync(cover, "foreign", cancellationToken).ConfigureAwait(true);
+                }
+                await File.WriteAllTextAsync(destination, "restored cover", cancellationToken).ConfigureAwait(true);
+            });
+
+        Assert.Equal(expectedRequests, requests);
+        Assert.Equal("original media", await File.ReadAllTextAsync(media, token));
+        if (coverState is "missing" or "valid")
+        {
+            var history = Assert.Single(manager.State.Downloaded).HistoryRecord;
+            Assert.Equal(media, history.PublishedArtifacts["media"]);
+            Assert.Equal(cover, history.PublishedArtifacts["cover"]);
+            Assert.Equal(coverState == "valid" ? "original cover" : "restored cover", await File.ReadAllTextAsync(cover, token));
+            Assert.Null(await manager.Store.FindAsync(id, token));
+            return;
+        }
+
+        Assert.Empty(manager.State.Downloaded);
+        var failed = await manager.GetTaskAsync(item);
+        Assert.Equal(DownloadPhase.Failed, failed.Phase);
+        Assert.Equal(cover, failed.Output.PublishedArtifacts["cover"]);
+        Assert.NotNull(failed.Failure);
+        Assert.True(failed.Failure.IsTransient);
+        if (coverState == "damaged")
+        {
+            Assert.Equal("download.validate.published-invalid", failed.Failure.Code);
+            Assert.Empty(await File.ReadAllBytesAsync(cover, token));
+        }
+        else if (coverState == "collision")
+        {
+            Assert.Equal("download.publish.collision", failed.Failure.Code);
+            Assert.Equal("foreign", await File.ReadAllTextAsync(cover, token));
+        }
+        else
+        {
+            Assert.Equal("download.validate.published-missing", failed.Failure.Code);
+            Assert.False(File.Exists(cover));
+        }
+
+        async Task RecordAsync(string key, string path)
+        {
+            var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(true);
+            var publishing = new DownloadPublishingArtifact(key, Path.GetFileName(path), bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)));
+            await manager.StateWriter.BeginPublishingArtifactAsync(id, publishing, token).ConfigureAwait(true);
+            await manager.StateWriter.RecordPublishedArtifactAsync(id, publishing, path, token).ConfigureAwait(true);
+        }
     }
 
     [Fact]
@@ -1266,16 +1375,6 @@ public sealed class DownloadManagerCoordinatorTests
             if (Directory.Exists(_directory))
             {
                 Directory.Delete(_directory, recursive: true);
-            }
-        }
-
-        private sealed class ImmediateUiDispatcher : IUiDispatcher
-        {
-            public Task InvokeAsync(Action action)
-            {
-                ArgumentNullException.ThrowIfNull(action);
-                action();
-                return Task.CompletedTask;
             }
         }
     }

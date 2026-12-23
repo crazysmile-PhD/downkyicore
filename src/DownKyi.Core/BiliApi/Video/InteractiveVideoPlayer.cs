@@ -3,23 +3,28 @@ using System.Text.Json;
 
 namespace DownKyi.Core.BiliApi.Video;
 
-public static class InteractiveVideoPlayer
+public sealed class InteractiveVideoPlayer
 {
+    private readonly InteractiveVideoGraph _graph;
+    private readonly Dictionary<string, object> _nodes = new(StringComparer.Ordinal);
+
     public static string CreateHtml(InteractiveVideoGraph graph, IReadOnlyDictionary<long, string> mediaPaths,
-        bool is360 = false, InteractivePlayerAssets? assets = null)
+        bool is360 = false, InteractivePlayerAssets? assets = null) =>
+        new InteractiveVideoPlayer(graph, mediaPaths).CreateHtml(is360, assets);
+
+    public InteractiveVideoPlayer(InteractiveVideoGraph graph, IReadOnlyDictionary<long, string> mediaPaths)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(mediaPaths);
         if (!graph.Nodes.TryGetValue(graph.StartEdgeId, out var root))
             throw new ArgumentException("The graph does not contain its initial node.", nameof(graph));
 
-        var variables = root.Variables ?? [];
-        var names = ValidateInitialVariables(root, variables);
+        var variableTypes = GetVariableTypes(root);
 
-        var nodes = new Dictionary<string, object>(StringComparer.Ordinal);
+        _graph = graph;
         foreach (var node in graph.Nodes.Values)
         {
-            ValidateVariables(node, variables);
+            if (!ReferenceEquals(node, root)) ValidateVariables(node, variableTypes);
             if (!mediaPaths.TryGetValue(node.Cid, out var path))
                 throw new ArgumentException("A graph node is missing its media file.", nameof(mediaPaths));
             if (node.Questions.Count > 1) throw Unsupported();
@@ -35,14 +40,14 @@ public static class InteractiveVideoPlayer
                     target = choice.EdgeId.ToString(CultureInfo.InvariantCulture),
                     x = question.Type == 2 ? choice.X / question.Width * 100 : null,
                     y = question.Type == 2 ? choice.Y / question.Height * 100 : null,
-                    condition = InteractiveExpression.ParseCondition(choice.Condition, names),
-                    actions = InteractiveExpression.ParseActions(choice.NativeAction, names),
+                    condition = InteractiveExpression.ParseCondition(choice.Condition, variableTypes),
+                    actions = InteractiveExpression.ParseActions(choice.NativeAction, variableTypes),
                     isDefault = choice.IsDefault
                 };
             }).ToArray() ?? [];
             if (node.IsLeaf == (choices.Length > 0))
                 throw new ArgumentException("The graph has an invalid terminal node.", nameof(graph));
-            nodes.Add(node.EdgeId.ToString(CultureInfo.InvariantCulture), new
+            _nodes.Add(node.EdgeId.ToString(CultureInfo.InvariantCulture), new
             {
                 title = node.Title,
                 media = EncodeRelativePath(path),
@@ -54,26 +59,19 @@ public static class InteractiveVideoPlayer
                 choices
             });
         }
+    }
 
+    public string CreateHtml(bool is360, InteractivePlayerAssets? assets)
+    {
+        var graph = _graph;
+        var variables = graph.Nodes[graph.StartEdgeId].Variables ?? [];
         var model = JsonSerializer.Serialize(new
         {
             start = graph.StartEdgeId.ToString(CultureInfo.InvariantCulture),
             version = graph.GraphVersion.ToString(CultureInfo.InvariantCulture),
             panorama = is360,
             cover = assets?.CoverPath == null ? null : EncodeRelativePath(assets.CoverPath),
-            sidecars = assets?.Segments.ToDictionary(
-                pair => pair.Key.ToString(CultureInfo.InvariantCulture),
-                pair => new
-                {
-                    subtitle = pair.Value.Subtitle,
-                    danmaku = pair.Value.Danmaku.Select(item => new
-                    {
-                        time = item.Time,
-                        mode = item.Mode,
-                        color = item.Color,
-                        text = item.Text
-                    })
-                }),
+            sidecars = assets?.Segments,
             allowBacktracking = !graph.Nodes.Values.Any(node => node.NoBacktracking || node.NoTutorial),
             allowProgress = !graph.Nodes.Values.Any(node => node.NoTutorial),
             variables = variables.Select(variable => new
@@ -84,31 +82,35 @@ public static class InteractiveVideoPlayer
                 shown = variable.IsShown,
                 name = variable.Name
             }),
-            nodes
-        });
+            nodes = _nodes
+        }, JsonSerializerOptions.Web);
         return HtmlPrefix + model + HtmlSuffix + InteractivePanoramaPlayer.Script +
                InteractiveVideoExtrasPlayer.Script + "</script></body></html>";
     }
 
-    private static HashSet<string> ValidateInitialVariables(InteractiveVideoNode root, IReadOnlyList<InteractiveVideoVariable> variables)
+    private static Dictionary<string, int> GetVariableTypes(InteractiveVideoNode root)
     {
         if (root.HasHiddenVariables && root.Variables == null) throw Unsupported();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var variable in variables)
-            if (!IsVariableName(variable.Id) || !names.Add(variable.Id) || variable.Type is not (1 or 2) ||
-                variable.SkipOverwrite != 0 || !double.IsFinite(variable.Value)) throw Unsupported();
-        return names;
+        var types = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var variable in root.Variables ?? [])
+        {
+            if (!IsVariableName(variable.Id) || !types.TryAdd(variable.Id, variable.Type) ||
+                variable.Type is not (1 or 2) || variable.SkipOverwrite != 0 || !double.IsFinite(variable.Value))
+                throw Unsupported();
+        }
+
+        return types;
     }
 
-    private static void ValidateVariables(InteractiveVideoNode node, IReadOnlyList<InteractiveVideoVariable> root)
+    private static void ValidateVariables(InteractiveVideoNode node, Dictionary<string, int> types)
     {
         if (node.HasHiddenVariables && node.Variables == null) throw Unsupported();
         var variables = node.Variables ?? [];
-        if (variables.Count != root.Count) throw Unsupported();
+        if (variables.Count != types.Count) throw Unsupported();
         foreach (var variable in variables)
         {
-            var initial = root.FirstOrDefault(item => item.Id == variable.Id);
-            if (initial == null || variable.Type != initial.Type || variable.SkipOverwrite != 0) throw Unsupported();
+            if (!types.TryGetValue(variable.Id, out var type) || type != variable.Type || variable.SkipOverwrite != 0)
+                throw Unsupported();
         }
     }
 

@@ -19,6 +19,25 @@ namespace DownKyi.Tests;
 public sealed class DownloadMediaStageTests
 {
     [Fact]
+    public async Task MissingPublishedMediaRequestsTheVideoAgain()
+    {
+        using var fixture = await MediaStageFixture.CreateAsync(
+            CreateVideoOnlyPlayUrl(),
+            downloadAudio: false,
+            downloadVideo: true).ConfigureAwait(true);
+        var context = fixture.Context;
+        var missing = context.Input.OutputBasePath + ".mp4";
+        Assert.True(context.RestorePublishedArtifact("media", missing, TestContext.Current.CancellationToken).IsSuccess);
+        Assert.True(context.NeedsPendingMedia);
+
+        var result = await fixture.Stage.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Single(fixture.Backend.Requests);
+        Assert.True(File.Exists(context.VideoFile));
+    }
+
+    [Fact]
     public void MediaStageDetectsDurlWhenDashEnvelopeIsOnlyTheDefaultEmptyObject()
     {
         var playUrl = new PlayUrl

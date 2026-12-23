@@ -4,17 +4,40 @@ using DownKyi.Application.Settings;
 using DownKyi.Application.Time;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
+using DownKyi.Core.Utils;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Time;
 using DownKyi.Models;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.DownloadManager;
+using StubMuxer = DownKyi.Tests.DownloadPipelineTestSupport.StubMuxer;
 
 namespace DownKyi.Tests;
 
 public sealed class MuxFailureRecoveryTests
 {
+    [Fact]
+    public async Task PublishedMediaRestoresHistorySizeWithoutMuxingAgain()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
+        await using var testLifetime = test.ConfigureAwait(true);
+        var published = test.Execution.Input.OutputBasePath + ".mp4";
+        await File.WriteAllBytesAsync(published, [1, 2, 3], token).ConfigureAwait(true);
+        Assert.True(test.Execution.RestorePublishedArtifact("media", published, token).IsSuccess);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure(
+            "Unexpected mux operation.", FfmpegOperationFailureKind.ProcessFailure));
+
+        var result = await stage.ExecuteAsync(test.Execution, token).ConfigureAwait(true);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Null(test.Muxer?.MergeEmbeddedAudioMode);
+        Assert.Null(test.Muxer?.ConcatEmbeddedAudioMode);
+        var task = await test.GetTaskAsync().ConfigureAwait(true);
+        Assert.Equal(Format.FormatFileSize(3), task.Output.FileSizeText);
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
@@ -508,49 +531,6 @@ public sealed class MuxFailureRecoveryTests
             _settings.Dispose();
             Directory.Delete(_directory, recursive: true);
             return ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class StubMuxer(FfmpegOperationResult result) : IFfmpegMediaMuxer
-    {
-        public FfmpegEmbeddedAudioMode? ConcatEmbeddedAudioMode { get; private set; }
-
-        public FfmpegEmbeddedAudioMode? MergeEmbeddedAudioMode { get; private set; }
-
-        public string? ConcatCover { get; private set; }
-
-        public string? MergeCover { get; private set; }
-
-        public IReadOnlyList<FfmpegConcatSegment>? ConcatSegments { get; private set; }
-
-        public Task<FfmpegOperationResult> ConcatDurlVideosAsync(
-            VideoApplicationSettings videoSettings,
-            IReadOnlyList<FfmpegConcatSegment> segments,
-            string outputVideo,
-            bool overwriteDestination,
-            Action<string>? action = null,
-            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
-            string? cover = null,
-            CancellationToken cancellationToken = default)
-        {
-            ConcatEmbeddedAudioMode = embeddedAudioMode;
-            ConcatCover = cover;
-            ConcatSegments = segments;
-            return Task.FromResult(result);
-        }
-
-        public Task<FfmpegOperationResult> MergeMediaAsync(
-            string? audio,
-            string? video,
-            string destination,
-            bool overwriteDestination,
-            FfmpegEmbeddedAudioMode embeddedAudioMode = FfmpegEmbeddedAudioMode.Optional,
-            string? cover = null,
-            CancellationToken cancellationToken = default)
-        {
-            MergeEmbeddedAudioMode = embeddedAudioMode;
-            MergeCover = cover;
-            return Task.FromResult(result);
         }
     }
 

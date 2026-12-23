@@ -57,7 +57,11 @@ internal sealed class ResolvePlaybackStage : IDownloadPipelineStage
             if (context.StagingDirectory != null)
             {
                 Directory.CreateDirectory(context.StagingDirectory);
-                await AdoptRecordedTransfersAsync(context, cancellationToken).ConfigureAwait(true);
+                if (!context.HasFinalMedia && !context.IsInteractive)
+                {
+                    await AdoptRecordedTransfersAsync(context, cancellationToken).ConfigureAwait(true);
+                }
+
                 path = context.StagingDirectory;
             }
         }

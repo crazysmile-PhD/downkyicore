@@ -77,14 +77,22 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
 
     public IDownloadRuntime? Create()
     {
-        var settingsSnapshot = _settingsStore.Current;
-        var network = settingsSnapshot.Network;
-        ITransferBackend transferBackend = new BuiltinTransferBackend(
+        var network = _settingsStore.Current.Network;
+        var transferBackend = new BuiltinTransferBackend(
             _cookieProvider,
             _settingsStore,
             _diagnosticLogger,
             _loggerFactory.CreateLogger<BuiltinTransferBackend>());
+        return new DownloadOrchestrator(
+            CreatePipeline(transferBackend),
+            _stateWriter,
+            _taskScheduler,
+            network.MaxCurrentDownloads,
+            _loggerFactory.CreateLogger<DownloadOrchestrator>());
+    }
 
+    internal DownloadPipeline CreatePipeline(ITransferBackend transferBackend)
+    {
         var artifactWriter = new DownloadArtifactWriter(
             _wbiKeyProvider,
             _stateWriter,
@@ -116,12 +124,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 var limits = _settingsStore.Current.Network;
                 return limits.MaxOverallDownloadLimit > 0 || limits.MaxDownloadLimit > 0;
             });
-        var mediaStage = new DownloadMediaStage(
-            _projectionStore, _stateWriter, _artifactInvalidator, transferCoordinator,
-            playbackResolver, presenter, _loggerFactory.CreateLogger<DownloadMediaStage>());
-        var muxStage = new MuxStage(presenter, _ffmpegProcessor, _stateWriter);
-        var interactive = new InteractiveDownloadStage(_client, _wbiKeyProvider, _projectionStore,
-            playbackResolver, mediaStage, muxStage, _fileService, _stateWriter, completionProjector, artifactWriter);
+        var artifacts = new DownloadArtifactsStage(artifactWriter, presenter);
         IDownloadPipelineStage[] stages =
         [
             new ResolvePlaybackStage(
@@ -129,32 +132,36 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 presenter,
                 playbackResolver,
                 _loggerFactory.CreateLogger<ResolvePlaybackStage>()),
-            mediaStage,
-            new DownloadArtifactsStage(artifactWriter, presenter),
-            muxStage,
-            new ValidateStage(),
-            new FinalizeStage(
+            new DownloadMediaStage(
                 _projectionStore,
                 _stateWriter,
-                completionProjector,
-                _fileService,
-                TimeProvider.System,
-                _loggerFactory.CreateLogger<FinalizeStage>())
+                _artifactInvalidator,
+                transferCoordinator,
+                playbackResolver,
+                presenter,
+                _loggerFactory.CreateLogger<DownloadMediaStage>()),
+            artifacts,
+            new MuxStage(
+                presenter,
+                _ffmpegProcessor,
+                _stateWriter),
+            new ValidateStage()
         ];
-        var pipeline = new DownloadPipeline(
-                contextFactory,
-                stages,
-                _stateWriter,
-                _fileService,
-                shutdownRecovery,
-                _loggerFactory.CreateLogger<DownloadPipeline>(),
-                interactive);
-        return new DownloadOrchestrator(
-            pipeline,
+        var finalize = new FinalizeStage(
+            _projectionStore,
             _stateWriter,
-            _taskScheduler,
-            network.MaxCurrentDownloads,
-            _loggerFactory.CreateLogger<DownloadOrchestrator>());
+            completionProjector,
+            _fileService,
+            TimeProvider.System,
+            _loggerFactory.CreateLogger<FinalizeStage>());
+        var interactive = new InteractiveDownloadStage(_client, _wbiKeyProvider, stages, artifacts);
+        return new DownloadPipeline(
+            contextFactory,
+            [.. stages, finalize],
+            [interactive, finalize],
+            _stateWriter,
+            _fileService,
+            shutdownRecovery,
+            _loggerFactory.CreateLogger<DownloadPipeline>());
     }
-
 }

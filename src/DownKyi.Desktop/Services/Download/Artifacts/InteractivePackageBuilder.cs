@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Core.BiliApi.Video;
@@ -16,13 +15,15 @@ internal static class InteractivePackageBuilder
     public static async Task<OperationResult<string>> BuildAsync(
         InteractiveVideoGraph graph,
         string stagingDirectory,
-        Func<long, string, CancellationToken, Task<OperationResult>> downloadMedia,
+        Func<long, string, CancellationToken, Task<OperationResult<InteractiveSegmentAssets>>> downloadSegment,
         CancellationToken cancellationToken,
-        bool is360 = false)
+        bool is360 = false,
+        string? coverFile = null,
+        string? nfoFile = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingDirectory);
-        ArgumentNullException.ThrowIfNull(downloadMedia);
+        ArgumentNullException.ThrowIfNull(downloadSegment);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!Directory.Exists(stagingDirectory) ||
@@ -34,7 +35,8 @@ internal static class InteractivePackageBuilder
         var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct().ToDictionary(
             cid => cid,
             cid => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4");
-        var html = InteractiveVideoPlayer.CreateHtml(graph, mediaPaths, is360);
+        var player = new InteractiveVideoPlayer(graph, mediaPaths);
+        var segments = new Dictionary<long, InteractiveSegmentAssets>();
         var packagePath = Path.Combine(stagingDirectory, $"interactive-{Guid.NewGuid():N}");
         if (Directory.Exists(packagePath) || File.Exists(packagePath))
         {
@@ -50,13 +52,14 @@ internal static class InteractivePackageBuilder
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var destination = Path.Combine(mediaDirectory, Path.GetFileName(relativePath));
-                var result = await downloadMedia(cid, destination, cancellationToken).ConfigureAwait(false);
-                if (!result.IsSuccess)
+                var result = await downloadSegment(cid, destination, cancellationToken).ConfigureAwait(false);
+                if (!result.TryGetValue(out var assets))
                 {
                     Directory.Delete(packagePath, recursive: true);
-                    return OperationResult.Failure<string>(result.Error ?? OperationError.Unexpected(
-                        "download.interactive.segment", "An interactive video segment failed."));
+                    return OperationResult.Failure<string>(result.Error!);
                 }
+
+                segments.Add(cid, assets);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!DownloadFileIntegrity.Check(destination).IsUsable ||
                     (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0)
@@ -65,14 +68,21 @@ internal static class InteractivePackageBuilder
                 }
             }
 
-            var htmlPath = Path.Combine(packagePath, "index.html");
-            using (var stream = new FileStream(htmlPath, FileMode.CreateNew, FileAccess.Write,
-                             FileShare.None, 81920, FileOptions.Asynchronous))
-            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            string? cover = null;
+            if (coverFile != null)
             {
-                await writer.WriteAsync(html.AsMemory(), cancellationToken).ConfigureAwait(false);
+                var extension = Path.GetExtension(coverFile);
+                cover = "cover" + (DownloadOutputLayout.IsImageExtension(extension) ? extension : ".img");
+                File.Move(coverFile, Path.Combine(packagePath, cover));
+            }
+            if (nfoFile != null)
+            {
+                File.Move(nfoFile, Path.Combine(packagePath, "video.nfo"));
             }
 
+            var html = player.CreateHtml(is360, new InteractivePlayerAssets(cover, segments));
+            await DownloadArtifactWriter.WriteStagedTextAsync(
+                Path.Combine(packagePath, "index.html"), html, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return OperationResult.Success(packagePath);
         }
