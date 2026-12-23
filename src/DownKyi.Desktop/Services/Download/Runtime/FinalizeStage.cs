@@ -45,7 +45,7 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
     {
         ArgumentNullException.ThrowIfNull(context);
         context.EnsureActive(cancellationToken);
-        if (context.ValidatedOutput == null)
+        if (context.ValidatedOutput is not { } validated)
         {
             return DownloadStageResult.Failure(
                 "download.finalize.unvalidated",
@@ -53,9 +53,9 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
                 OperationErrorKind.Validation);
         }
 
-        if (!context.ValidatedOutput.HasUsableOutput(context))
+        if (!validated.HasUsableOutput(context))
         {
-            var destinations = DownloadTaskFileService.CheckPublishedDestinations(context);
+            var destinations = DownloadTaskFileService.CheckPublishedDestinations(context, validated);
             if (!destinations.IsSuccess)
             {
                 return OperationResult.Failure<DownloadStageResult>(destinations.Error!);

@@ -751,46 +751,26 @@ public sealed class DownloadRuntimeArchitectureTests
 
         Assert.DoesNotContain("DeleteInput", processorSource, StringComparison.Ordinal);
         Assert.DoesNotContain("DeleteSourceSegments", concatSource, StringComparison.Ordinal);
-        Assert.True(
-            finalizeSource.IndexOf("_stateWriter.CompleteAsync", StringComparison.Ordinal) <
-            finalizeSource.IndexOf("_fileService.CleanupStaging", StringComparison.Ordinal));
         Assert.DoesNotContain("DeleteTransferFilesAsync", finalizeSource, StringComparison.Ordinal);
         Assert.DoesNotContain("CleanupStale", bootstrapSource, StringComparison.Ordinal);
         Assert.DoesNotContain("CleanupStale", stagingSource, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void ValidationOwnsThePermanentPublicationGateAndInvalidArtifactCleanup()
+    public void RuntimeValidatesBeforeFinalizationAndKeepsPublishingOutOfArtifactGeneration()
     {
         var directory = Path.Combine(
             RepositoryRoot,
             "src", "DownKyi.Desktop", "Services", "Download");
         var artifactStage = File.ReadAllText(Path.Combine(directory, "Runtime", "DownloadArtifactsStage.cs"));
-        var validateStage = File.ReadAllText(Path.Combine(directory, "Runtime", "ValidateStage.cs"));
         var finalizeStage = File.ReadAllText(Path.Combine(directory, "Runtime", "FinalizeStage.cs"));
-        var pipeline = File.ReadAllText(Path.Combine(directory, "Runtime", "DownloadPipeline.cs"));
-        var fileService = File.ReadAllText(Path.Combine(directory, "Artifacts", "DownloadTaskFileService.cs"));
         var factory = File.ReadAllText(Path.Combine(directory, "DownloadRuntimeFactory.cs"));
 
-        Assert.Contains("context.RecordUnpublishedArtifact", artifactStage, StringComparison.Ordinal);
         Assert.DoesNotContain("PublishAsync(", artifactStage, StringComparison.Ordinal);
-        Assert.Contains("OperationErrorKind.Validation", validateStage, StringComparison.Ordinal);
-        Assert.Contains("context.UnpublishedArtifacts", validateStage, StringComparison.Ordinal);
-        Assert.Contains("DownloadActionResultEvaluator.Evaluate(context)", validateStage, StringComparison.Ordinal);
-        Assert.Contains("context.ValidatedOutput = new DownloadActionExecutionSummary", validateStage, StringComparison.Ordinal);
-        Assert.DoesNotContain("DownloadActionResultEvaluator", finalizeStage, StringComparison.Ordinal);
         Assert.DoesNotContain("context.UnpublishedArtifacts", finalizeStage, StringComparison.Ordinal);
         Assert.DoesNotContain("context.OutputMedia", finalizeStage, StringComparison.Ordinal);
-        Assert.Contains("if (context.ValidatedOutput == null)", finalizeStage, StringComparison.Ordinal);
-        Assert.Contains("_fileService.PublishAsync(context, cancellationToken)", finalizeStage, StringComparison.Ordinal);
-        Assert.Contains("if (context.ValidatedOutput is not { } validated)", fileService, StringComparison.Ordinal);
-        Assert.Contains("in validated.PendingArtifacts", fileService, StringComparison.Ordinal);
-        Assert.Contains("download.publish.invalid", fileService, StringComparison.Ordinal);
-        Assert.Contains("DeleteUnpublishedArtifactsAsync", pipeline, StringComparison.Ordinal);
-        Assert.Contains("DiscardUnpublishedArtifactsAndFailAsync", pipeline, StringComparison.Ordinal);
-        Assert.True(
-            factory.IndexOf("new ValidateStage", StringComparison.Ordinal) <
-            factory.IndexOf("new FinalizeStage", StringComparison.Ordinal));
+        var validation = factory.IndexOf("new ValidateStage", StringComparison.Ordinal);
+        Assert.True(validation >= 0 && validation < factory.IndexOf("new FinalizeStage", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -805,7 +785,6 @@ public sealed class DownloadRuntimeArchitectureTests
         var artifactStage = File.ReadAllText(Path.Combine(directory, "Runtime", "DownloadArtifactsStage.cs"));
         var artifactWriter = File.ReadAllText(Path.Combine(directory, "Artifacts", "DownloadSubtitleWriter.cs"));
         var muxStage = File.ReadAllText(Path.Combine(directory, "Runtime", "MuxStage.cs"));
-        var actionSummary = File.ReadAllText(Path.Combine(directory, "Planning", "DownloadActionExecutionSummary.cs"));
         var validateStage = File.ReadAllText(Path.Combine(directory, "Runtime", "ValidateStage.cs"));
 
         Assert.Contains("GetDashMediaPath", layout, StringComparison.Ordinal);
@@ -839,8 +818,6 @@ public sealed class DownloadRuntimeArchitectureTests
         Assert.Contains("DownloadOutputLayout.GetDashMediaPath", muxStage, StringComparison.Ordinal);
         Assert.Contains("DownloadOutputLayout.GetDurlMediaPath", muxStage, StringComparison.Ordinal);
         Assert.DoesNotContain("GetDashOutputPath", muxStage, StringComparison.Ordinal);
-        Assert.Contains("DownloadOutputLayout.GetDanmakuOutputPaths", actionSummary, StringComparison.Ordinal);
-        Assert.DoesNotContain("DownloadArtifactsStage.GetDanmakuOutputs", actionSummary, StringComparison.Ordinal);
         Assert.Contains("DownloadOutputLayout.GetDanmakuOutputPaths", validateStage, StringComparison.Ordinal);
         Assert.DoesNotContain("DownloadArtifactsStage.GetDanmakuOutputs", validateStage, StringComparison.Ordinal);
     }

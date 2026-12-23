@@ -157,8 +157,6 @@ internal sealed class DownloadExecutionContext
 
     public string? PublishedMediaPath => PublishedArtifacts.GetValueOrDefault("media");
 
-    public bool HasUsablePublishedMedia() => PublishedMediaPath is { } path && CheckPublishedFile(path).IsUsable;
-
     public bool HasFinalMedia => PublishedMediaPath != null || VerifiedPendingArtifact is { Key: "media" };
 
     public bool TryReuseStagedMedia()
