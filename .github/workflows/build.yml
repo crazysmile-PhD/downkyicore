@@ -136,9 +136,7 @@ jobs:
       - name: Validate exact release subject
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion $env:RELEASE_TAG -SubjectSha '${{ github.sha }}'
+        run: ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion $env:GITHUB_REF_NAME -SubjectSha $env:GITHUB_SHA
       - name: Resolve version and matrices from the package catalog
         id: release-contract
         shell: pwsh
@@ -734,7 +732,10 @@ jobs:
     permissions:
       contents: write
     needs: [prepare-release, pre-release-validation]
-    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    outputs:
+      evidence_name: ${{ steps.evidence.outputs.name }}
+      evidence_sha256: ${{ steps.evidence.outputs.sha256 }}
     steps:
       - name: Checkout release validators
         uses: $/.github/actions/checkout
@@ -757,6 +758,20 @@ jobs:
             -ArtifactsDirectory artifacts `
             -ExpectedVersion '${{ needs.prepare-release.outputs.version }}' `
             -OutputDirectory artifacts/release-assets
+      - name: Record the exact assets before publication
+        id: evidence
+        shell: pwsh
+        run: |
+          . ./script/release-asset-evidence.ps1
+          $hash = Write-ReleaseEvidence -AssetDirectory ./artifacts/release-assets -OutputPath ./release-evidence.json
+          "name=release-evidence-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+      - name: Preserve the original release evidence
+        uses: $/.github/actions/upload-artifact
+        with:
+          name: ${{ steps.evidence.outputs.name }}
+          path: release-evidence.json
+          if-no-files-found: error
       - name: Release
         uses: $/.github/actions/release
         with:
@@ -769,20 +784,37 @@ jobs:
           name: ${{ needs.prepare-release.outputs.release_name }}
           prerelease: ${{ needs.prepare-release.outputs.prerelease }}
           replacesArtifacts: false
+
+  verify-release:
+    name: Verify published release
+    runs-on: ${{ vars.UBUNTU_X64_RUNNER }}
+    needs: release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release validators
+        uses: $/.github/actions/checkout
+        with:
+          fetch-depth: 0
+      - name: Recheck the annotated tag and publishing commit
+        shell: pwsh
+        env:
+          EVIDENCE_NAME: ${{ needs.release.outputs.evidence_name }}
+        run: |
+          ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion $env:GITHUB_REF_NAME -SubjectSha $env:GITHUB_SHA
+          if (-not $env:EVIDENCE_NAME) { throw 'Missing release evidence name.' }
+      - name: Download the publishing attempt's evidence
+        uses: $/.github/actions/download-artifact
+        with:
+          name: ${{ needs.release.outputs.evidence_name }}
+          path: evidence
       - name: Verify published release identity
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          EVIDENCE_SHA256: ${{ needs.release.outputs.evidence_sha256 }}
         run: |
-          $releaseJsonPath = './artifacts/published-release.json'
-          gh api `
-            -H 'Accept: application/vnd.github+json' `
-            -H 'X-GitHub-Api-Version: 2026-03-10' `
-            "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:GITHUB_REF_NAME" > $releaseJsonPath
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Unable to read back the published GitHub Release.'
-          }
           ./script/verify-published-release.ps1 `
-            -ReleaseJsonPath $releaseJsonPath `
-            -AssetDirectory ./artifacts/release-assets `
+            -EvidencePath ./evidence/release-evidence.json `
+            -EvidenceSha256 $env:EVIDENCE_SHA256 `
             -ExpectedTag $env:GITHUB_REF_NAME

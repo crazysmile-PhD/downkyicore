@@ -90,7 +90,7 @@ try {
         }
     )
 
-    $archiveName = "DownKyi-$ExpectedVersion-verification.zip"
+    $archiveName = Get-VerificationArchiveName -ExpectedVersion $ExpectedVersion
     New-VerificationArchive -Files $verificationFiles -DestinationPath (Join-Path $stagingPath $archiveName)
     Move-Item -LiteralPath $stagingPath -Destination $outputPath
 }

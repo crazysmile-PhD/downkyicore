@@ -109,6 +109,108 @@ public sealed class ReleaseSafetyRegressionTests
     }
 
     [Fact]
+    public void PublishedReadbackRecoversOnlyFromTransientReadsUsingTheOriginalAssembly()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var artifacts = Directory.CreateDirectory(Path.Combine(root, "artifacts")).FullName;
+            WriteBuildArtifactInventoryFixture(artifacts);
+            var wrapper = Path.Combine(root, "readback.ps1");
+            File.WriteAllText(wrapper, """
+                param($Scripts, $Version)
+                $ErrorActionPreference = 'Stop'
+                $env:GITHUB_REPOSITORY = 'test/repo'
+                $env:GITHUB_RUN_ID = '987'
+                $env:GITHUB_RUN_ATTEMPT = '1'
+                $env:GITHUB_REF_NAME = "v$Version"
+                $env:GITHUB_SHA = 'a' * 40
+                $env:GH_TOKEN = 'test-only'
+                . "$Scripts/release-asset-evidence.ps1"
+                & "$Scripts/assemble-release-assets.ps1" -ArtifactsDirectory artifacts -ExpectedVersion $Version -OutputDirectory public
+                $hash = Write-ReleaseEvidence -AssetDirectory public -OutputPath original.json
+                $assets = @(Get-ChildItem public -File | ForEach-Object {
+                    @{ name = $_.Name; size = $_.Length; digest = 'sha256:' + (Get-FileHash -LiteralPath $_.FullName).Hash }
+                })
+                $global:release = @{
+                    tag_name = "v$Version"; draft = $false; prerelease = $Version.Contains('-beta.')
+                    immutable = $true; assets = $assets
+                }
+                Rename-Item -LiteralPath public -NewName unavailable
+                $env:GITHUB_RUN_ATTEMPT = '2'
+
+                function Start-Sleep { $global:delays++ }
+                function Invoke-WebRequest {
+                    param($Method, $Uri, $Headers)
+                    $global:reads++
+                    if ($Method -cne 'Get' -or $Uri -cne "https://api.github.com/repos/test/repo/releases/tags/v$Version") {
+                        throw 'Expected only a GET for the original release tag.'
+                    }
+                    if ($global:scenario -eq 'timeout' -and $global:reads -eq 1) {
+                        throw [TimeoutException]::new()
+                    }
+                    $status = switch ($global:scenario) {
+                        'transient' { @(503, 429, 200)[$global:reads - 1] }
+                        'offline' { 503 }
+                        'forbidden' { 403 }
+                        default { 200 }
+                    }
+                    $body = $global:release | ConvertTo-Json -Depth 5
+                    if ($global:scenario -eq 'digest') { $body = $body.Replace('sha256:', 'sha256:0') }
+                    if ($global:scenario -eq 'malformed') { $body = '{' }
+                    @{ StatusCode = $status; Content = $body }
+                }
+
+                function Test-Readback($Case, $Attempts, $Success) {
+                    $global:scenario = $Case
+                    $global:reads = 0
+                    $global:delays = 0
+                    $evidence = Get-Content -LiteralPath original.json -Raw | ConvertFrom-Json
+                    switch ($Case) {
+                        'commit' { $evidence.commit = 'b' * 40 }
+                        'tag' { $evidence.tag = 'v0.0.0' }
+                        'repository' { $evidence.repository = 'other/repo' }
+                        'run' { $evidence.runId = '988' }
+                        'missing' { $evidence.assets = $evidence.assets[1..9] }
+                        'duplicate' { $evidence.assets[1] = $evidence.assets[0] }
+                    }
+                    $path = 'original.json'
+                    $expectedHash = $hash
+                    if ($Attempts -eq 0) {
+                        $path = 'changed.json'
+                        $evidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -NoNewline
+                        if ($Case -ne 'tampered') { $expectedHash = (Get-FileHash $path).Hash }
+                    }
+                    $failure = $null
+                    try {
+                        & "$Scripts/verify-published-release.ps1" -EvidencePath $path -EvidenceSha256 $expectedHash -ExpectedTag "v$Version"
+                    }
+                    catch { $failure = $_.Exception.Message }
+                    if (($null -eq $failure) -ne $Success -or $global:reads -ne $Attempts -or
+                        $global:delays -ne [Math]::Max(0, $Attempts - 1)) {
+                        throw "$Case failed with $global:reads read(s), $global:delays delay(s). $failure"
+                    }
+                }
+
+                Test-Readback 'success' 1 $true
+                Test-Readback 'transient' 3 $true
+                Test-Readback 'timeout' 2 $true
+                Test-Readback 'offline' 3 $false
+                foreach ($case in 'forbidden', 'digest', 'malformed') { Test-Readback $case 1 $false }
+                foreach ($case in 'commit', 'tag', 'repository', 'run', 'tampered', 'missing', 'duplicate') {
+                    Test-Readback $case 0 $false
+                }
+                """);
+            var result = RunPowerShell(wrapper, [Path.Combine(RepositoryRoot, "script"), RepositoryVersion], root);
+            Assert.True(result.ExitCode == 0, NormalizeDiagnostic(result));
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Fact]
     public void EveryBuildTargetProducesACanonicalChecksum()
     {
         var root = CreateTemporaryDirectory();

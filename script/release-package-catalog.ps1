@@ -81,6 +81,12 @@ function Get-ReleasePackageCatalog {
     )
 }
 
+function Get-VerificationArchiveName {
+    param([Parameter(Mandatory)][string]$ExpectedVersion)
+
+    "DownKyi-$ExpectedVersion-verification.zip"
+}
+
 function Get-ReleaseArtifactPattern {
     param([Parameter(Mandatory)][string[]]$Names)
 

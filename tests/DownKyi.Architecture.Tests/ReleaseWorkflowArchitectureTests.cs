@@ -185,8 +185,35 @@ public sealed class ReleaseWorkflowArchitectureTests
             string.Join('\n', release),
             "./script/validate-build-run-artifacts.ps1",
             "./script/assemble-release-assets.ps1",
-            "artifacts: artifacts/release-assets/*",
-            "./script/verify-published-release.ps1");
+            "Write-ReleaseEvidence",
+            "uses: $/.github/actions/upload-artifact",
+            "artifacts: artifacts/release-assets/*");
+    }
+
+    [Fact]
+    public void ReleaseReadbackConsumesOnlyThePublishingAttemptsEvidenceWithReadAccess()
+    {
+        var lines = NormalizeWorkflowLines(ReadWorkflow("build.yml"));
+        var publisher = GetYamlBlock(lines, "  release:", 2);
+        var verifier = GetYamlBlock(lines, "  verify-release:", 2);
+
+        AssertJobConditionContains(publisher, "github.event_name == 'push'", "startsWith(github.ref, 'refs/tags/')");
+        Assert.Single(lines, line => line.Trim() == "contents: write");
+        Assert.Contains("      contents: write", publisher);
+        Assert.Contains("          if-no-files-found: error", publisher);
+        Assert.Contains("          name: ${{ steps.evidence.outputs.name }}", publisher);
+        Assert.Contains("      evidence_name: ${{ steps.evidence.outputs.name }}", publisher);
+        Assert.Contains("      evidence_sha256: ${{ steps.evidence.outputs.sha256 }}", publisher);
+        AssertDependencies(verifier, "release");
+        Assert.Contains("      contents: read", verifier);
+        Assert.Contains("          name: ${{ needs.release.outputs.evidence_name }}", verifier);
+        Assert.Contains("          EVIDENCE_SHA256: ${{ needs.release.outputs.evidence_sha256 }}", verifier);
+        Assert.DoesNotContain(verifier, line => line.Contains("run_attempt", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("/actions/release", StringComparison.Ordinal) ||
+            line.Contains("assemble-release-assets", StringComparison.Ordinal) ||
+            line.Contains("continue-on-error", StringComparison.Ordinal));
+        AssertInOrder(string.Join('\n', verifier),
+            "validate-release-subject.ps1", "actions/download-artifact", "verify-published-release.ps1", "-EvidencePath");
     }
 
     [Fact]
