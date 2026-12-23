@@ -78,10 +78,10 @@ internal sealed class DownloadExecutionContext
                 return InvalidDestination();
             }
 
-            var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
-                ? DownloadFileIntegrity.CheckXml(path, "i", published: true, cancellationToken)
-                : DownloadFileIntegrity.CheckArtifact(key, path, published: true);
-            if (!integrity.IsUsable || DownloadFileStamp.Read(path, isPackage) != stamp)
+            var usable = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
+                ? DownloadFileIntegrity.CheckXml(path, "i", published: true, cancellationToken).IsUsable
+                : isPackage || DownloadFileIntegrity.Check(path, published: true).IsUsable;
+            if (!usable || !stamp.Matches(path))
             {
                 return InvalidDestination();
             }
@@ -117,7 +117,7 @@ internal sealed class DownloadExecutionContext
     {
         if (_publishedStamps.TryGetValue(path, out var expected))
         {
-            return DownloadFileStamp.Read(path, expected.IsPackage) == expected
+            return expected.Matches(path)
                 ? DownloadFileIntegrityResult.Valid()
                 : DownloadFileIntegrityResult.Invalid("The published file changed.");
         }

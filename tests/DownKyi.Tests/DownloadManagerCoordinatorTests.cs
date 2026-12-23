@@ -158,22 +158,9 @@ public sealed class DownloadManagerCoordinatorTests
         var token = TestContext.Current.CancellationToken;
         using var manager = new CoordinatorContext(useStaging: true);
         using var settings = new TestSettingsStore();
-        var item = manager.CreateDownloadingItem("publication-resume", DownloadStatus.WaitForDownload);
-        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
-        {
-            Video = true,
-            MediaKind = DownloadMediaKind.Dash
-        };
-        item.Downloading.PlayStreamType = PlayStreamType.InteractiveVideo;
-        await manager.Storage.AddDownloadingAsync(item, token);
-        var id = new DownloadTaskId(item.DownloadBase.Id);
-        var started = await manager.StateWriter.StartAsync(id, token);
-        var original = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging).Create(id);
-        var stagedPackage = Path.Combine(original.StagingDirectory!,
-            Path.GetFileName(started.Output.BasePath) + " - 互动影片-" + started.Output.StagingToken[..8]);
-        Directory.CreateDirectory(Path.Combine(stagedPackage, "videos"));
-        await File.WriteAllTextAsync(Path.Combine(stagedPackage, "index.html"), "complete player", token);
-        await File.WriteAllTextAsync(Path.Combine(stagedPackage, "videos", "10.mp4"), "complete segment", token);
+        var (item, original, stagedPackage) = await PrepareInteractivePackageAsync(manager, settings, token);
+        var id = original.TaskId;
+        var html = await File.ReadAllTextAsync(Path.Combine(stagedPackage, "index.html"), token);
 
         using var interruption = CancellationTokenSource.CreateLinkedTokenSource(token);
         var checks = 0;
@@ -212,13 +199,104 @@ public sealed class DownloadManagerCoordinatorTests
         await pipeline.ExecuteAsync(id, token);
 
         var package = Assert.Single(Directory.GetDirectories(manager.DirectoryPath, "publication-resume - 互动影片-*"));
-        Assert.Equal("complete player", await File.ReadAllTextAsync(Path.Combine(package, "index.html"), token));
-        Assert.Equal("complete segment", await File.ReadAllTextAsync(Path.Combine(package, "videos", "10.mp4"), token));
+        Assert.Equal(html, await File.ReadAllTextAsync(Path.Combine(package, "index.html"), token));
+        Assert.True(File.Exists(Path.Combine(package, "videos", "10.mp4")));
+        Assert.True(File.Exists(Path.Combine(package, "videos", "20.mp4")));
         var history = await manager.Storage.GetDownloadedPageAsync(null, 10, token);
         var record = Assert.Single(history.Items, entry => entry.Id == id);
         Assert.Equal(DownKyi.Core.Utils.Format.FormatFileSize(
             Directory.EnumerateFiles(package, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length)),
             record.FileSizeText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InteractiveResumeRejectsMissingSharedSegmentEvenWithAnotherMp4(bool published)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var (item, context, staged) = await PrepareInteractivePackageAsync(manager, settings, token);
+        var id = context.TaskId;
+        var destination = Path.Combine(manager.DirectoryPath, Path.GetFileName(staged));
+        if (published)
+        {
+            var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
+                manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
+            context.ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(staged, alreadyPublished: false);
+            Assert.True((await files.PublishAsync(context, token)).IsSuccess);
+        }
+
+        await manager.StateWriter.PauseAsync(id, token);
+        await manager.StateWriter.ConfirmPausedAsync(id, token);
+        var videos = Path.Combine(published ? destination : staged, "videos");
+        File.Move(Path.Combine(videos, "20.mp4"), Path.Combine(videos, "99.mp4"));
+        await manager.StateWriter.ResumeAsync(id, token);
+        await manager.StateWriter.StartAsync(id, token);
+
+        await CreateInteractiveTestPipeline(manager, settings, new TestBilibiliApiClient()).ExecuteAsync(id, token);
+
+        Assert.DoesNotContain((await manager.Storage.GetDownloadedPageAsync(null, 10, token)).Items, entry => entry.Id == id);
+        Assert.Equal(DownloadPhase.Failed, (await manager.GetTaskAsync(item)).Phase);
+        Assert.Equal(published, Directory.Exists(destination));
+        if (published)
+        {
+            Assert.True(File.Exists(Path.Combine(videos, "10.mp4")));
+            Assert.True(File.Exists(Path.Combine(videos, "99.mp4")));
+        }
+    }
+
+    [Fact]
+    public async Task InteractivePublicationRechecksRequiredSegmentsAfterFingerprinting()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var (_, original, staged) = await PrepareInteractivePackageAsync(manager, settings, token);
+        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
+            manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
+        var context = new DownloadExecutionContext(original.TaskId, original.Input, (id, cancellation) =>
+        {
+            original.EnsureActive(cancellation);
+            if (manager.Storage.GetRequiredSnapshot(id).Output.PublishingArtifact != null)
+            {
+                File.Delete(Path.Combine(staged, "videos", "20.mp4"));
+            }
+        })
+        {
+            StagingDirectory = original.StagingDirectory,
+            ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(staged, alreadyPublished: false)
+        };
+
+        var result = await files.PublishAsync(context, token);
+
+        Assert.Equal("download.publish.reconcile", result.Error?.Code);
+        Assert.False(Directory.Exists(Path.Combine(manager.DirectoryPath, Path.GetFileName(staged))));
+        var pending = manager.Storage.GetRequiredSnapshot(original.TaskId);
+        Assert.Empty(pending.Output.PublishedArtifacts);
+        Assert.False((await files.ReconcilePublishingAsync(pending, token)).CanRun);
+    }
+
+    private static async Task<(DownloadingItem Item, DownloadExecutionContext Context, string Staged)> PrepareInteractivePackageAsync(
+        CoordinatorContext manager, TestSettingsStore settings, CancellationToken token)
+    {
+        var item = manager.CreateDownloadingItem("publication-resume", DownloadStatus.WaitForDownload);
+        item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
+        {
+            Video = true,
+            MediaKind = DownloadMediaKind.Dash
+        };
+        item.Downloading.PlayStreamType = PlayStreamType.InteractiveVideo;
+        await manager.Storage.AddDownloadingAsync(item, token).ConfigureAwait(true);
+        var id = new DownloadTaskId(item.DownloadBase.Id);
+        var started = await manager.StateWriter.StartAsync(id, token).ConfigureAwait(true);
+        var context = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging).Create(id);
+        var name = Path.GetFileName(started.Output.BasePath) + " - 互动影片-" + started.Output.StagingToken[..8];
+        var staged = Path.Combine(context.StagingDirectory!, name);
+        var prepared = await InteractivePackageBuilderTests.CreateTestPackageAsync(context.StagingDirectory!, token).ConfigureAwait(true);
+        Directory.Move(prepared, staged);
+        return (item, context, staged);
     }
 
     [Fact]

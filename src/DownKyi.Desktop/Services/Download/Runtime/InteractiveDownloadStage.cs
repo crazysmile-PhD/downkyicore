@@ -51,7 +51,9 @@ internal sealed class InteractiveDownloadStage(
             }
 
             context.ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(package, alreadyPublished: false);
-            return DownloadStageResult.Success(Name);
+            return context.ValidatedOutput == null
+                ? Failure("互动影片播放页无效或剧情片段不完整。")
+                : DownloadStageResult.Success(Name);
         }
         catch (OperationCanceledException exception) when (exception is not DownloadPausedException)
         {

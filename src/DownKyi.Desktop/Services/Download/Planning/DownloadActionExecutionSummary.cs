@@ -21,6 +21,15 @@ internal enum DownloadActionResultStatus
 
 internal sealed record ValidatedDownloadArtifact(string Key, string Path, bool AlreadyPublished)
 {
+    public DownloadFileStamp? PackageStamp { get; init; }
+
+    public DownloadFileIntegrityResult CheckStaged() =>
+        Key != DownloadArtifactIdentity.InteractivePackageKey
+            ? DownloadFileIntegrity.Check(Path)
+            : PackageStamp?.Matches(Path) == true
+                ? DownloadFileIntegrityResult.Valid()
+                : DownloadFileIntegrityResult.Invalid("The interactive package is incomplete or has changed.");
+
     public DownloadActionKind? Action => Key switch
     {
         "media" or DownloadArtifactIdentity.InteractivePackageKey => DownloadActionKind.Media,
@@ -37,10 +46,18 @@ internal sealed record DownloadActionExecutionSummary(
     ImmutableDictionary<DownloadActionKind, DownloadActionResultStatus> Results,
     ImmutableArray<ValidatedDownloadArtifact> Artifacts)
 {
-    public static DownloadActionExecutionSummary InteractivePackage(string path, bool alreadyPublished) =>
-        new(ImmutableDictionary<DownloadActionKind, DownloadActionResultStatus>.Empty
-                .Add(DownloadActionKind.Media, DownloadActionResultStatus.Succeeded),
-            [new ValidatedDownloadArtifact(DownloadArtifactIdentity.InteractivePackageKey, path, alreadyPublished)]);
+    public static DownloadActionExecutionSummary? InteractivePackage(string path, bool alreadyPublished)
+    {
+        var stamp = alreadyPublished ? null : DownloadFileStamp.Read(path, isPackage: true);
+        if (!alreadyPublished && stamp == null) return null;
+
+        var package = new ValidatedDownloadArtifact(DownloadArtifactIdentity.InteractivePackageKey, path, alreadyPublished)
+        {
+            PackageStamp = stamp
+        };
+        return new DownloadActionExecutionSummary(ImmutableDictionary<DownloadActionKind, DownloadActionResultStatus>.Empty
+            .Add(DownloadActionKind.Media, DownloadActionResultStatus.Succeeded), [package]);
+    }
 
     public IEnumerable<ValidatedDownloadArtifact> PendingArtifacts =>
         Artifacts.Where(artifact => !artifact.AlreadyPublished);
@@ -50,5 +67,5 @@ internal sealed record DownloadActionExecutionSummary(
             Artifacts.Where(artifact => artifact.Action == result.Key).All(artifact =>
                 context.PublishedArtifacts.TryGetValue(artifact.Key, out var destination)
                     ? context.CheckPublishedFile(destination).IsUsable
-                    : !artifact.AlreadyPublished && DownloadFileIntegrity.CheckArtifact(artifact.Key, artifact.Path).IsUsable));
+                    : !artifact.AlreadyPublished && artifact.CheckStaged().IsUsable));
 }

@@ -118,7 +118,7 @@ internal sealed class DownloadTaskFileService
                 continue;
             }
 
-            var result = await PublishArtifactAsync(context, artifact.Key, artifact.Path, cancellationToken).ConfigureAwait(true);
+            var result = await PublishArtifactAsync(context, artifact, cancellationToken).ConfigureAwait(true);
             if (!result.IsSuccess)
             {
                 return result;
@@ -142,8 +142,7 @@ internal sealed class DownloadTaskFileService
 
     private async Task<OperationResult> PublishArtifactAsync(
         DownloadExecutionContext context,
-        string key,
-        string stagedFile,
+        ValidatedDownloadArtifact artifact,
         CancellationToken cancellationToken)
     {
         if (_staging == null || _stateWriter == null || context.StagingDirectory == null)
@@ -151,7 +150,8 @@ internal sealed class DownloadTaskFileService
             throw new InvalidOperationException("Task-private staging is required for publication.");
         }
 
-        var fullSource = Path.GetFullPath(stagedFile);
+        var key = artifact.Key;
+        var fullSource = Path.GetFullPath(artifact.Path);
         var stagingPath = Path.GetFullPath(context.StagingDirectory);
         var comparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -162,7 +162,7 @@ internal sealed class DownloadTaskFileService
 
         var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
             ? context.CheckDanmakuXml(fullSource, cancellationToken)
-            : DownloadFileIntegrity.CheckArtifact(key, fullSource);
+            : artifact.CheckStaged();
         if (!integrity.IsUsable)
         {
             return OperationResult.Failure(new OperationError(
@@ -175,7 +175,7 @@ internal sealed class DownloadTaskFileService
         var destination = Path.Combine(outputRoot, Path.GetFileName(fullSource));
         context.EnsureActive(cancellationToken);
         var isPackage = key == DownloadArtifactIdentity.InteractivePackageKey;
-        var stamp = DownloadFileStamp.Read(fullSource, isPackage);
+        var stamp = isPackage ? artifact.PackageStamp : DownloadFileStamp.Read(fullSource);
         if (stamp == null)
         {
             return OperationResult.Failure(new OperationError(
@@ -219,7 +219,7 @@ internal sealed class DownloadTaskFileService
         }
 
         context.EnsureActive(cancellationToken);
-        if (DownloadFileStamp.Read(fullSource, isPackage) != stamp || !isPackage && stamp.Value.Length != publishing.Length)
+        if (!stamp.Value.Matches(fullSource) || !isPackage && stamp.Value.Length != publishing.Length)
         {
             return OperationResult.Failure(new OperationError(
                 "download.publish.reconcile",
@@ -419,7 +419,7 @@ internal sealed class DownloadTaskFileService
             }
 
             var actual = await FingerprintAsync(expected.Key, path, cancellationToken).ConfigureAwait(false);
-            return actual == expected && DownloadFileStamp.Read(path, isPackage) == stamp;
+            return actual == expected && stamp.Matches(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

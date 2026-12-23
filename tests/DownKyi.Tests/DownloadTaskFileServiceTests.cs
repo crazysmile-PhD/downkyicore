@@ -52,10 +52,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             await projections.AddDownloadingAsync(item, token);
             await writer.StartAsync(taskId, token);
             var context = new DownloadExecutionContextFactory(projections, settings, staging).Create(taskId);
-            var package = Path.Combine(context.StagingDirectory!, "story");
-            Directory.CreateDirectory(Path.Combine(package, "videos"));
-            await File.WriteAllTextAsync(Path.Combine(package, "index.html"), "player", token);
-            await File.WriteAllBytesAsync(Path.Combine(package, "videos", "10.mp4"), [1, 2, 3], token);
+            var package = await InteractivePackageBuilderTests.CreateTestPackageAsync(context.StagingDirectory!, token);
             context.ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(package, alreadyPublished: false);
             var service = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance, staging, writer, history);
             using (var connection = CreateConnection(databasePath))
@@ -71,7 +68,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             }
 
             await Assert.ThrowsAnyAsync<Exception>(() => service.PublishAsync(context, token));
-            var destination = Path.Combine(_directory, "story");
+            var destination = Path.Combine(_directory, Path.GetFileName(package));
             Assert.False(Directory.Exists(package));
             Assert.True(File.Exists(Path.Combine(destination, "index.html")));
             Assert.True(File.Exists(Path.Combine(destination, "videos", "10.mp4")));

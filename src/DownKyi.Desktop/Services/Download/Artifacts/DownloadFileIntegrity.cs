@@ -1,26 +1,16 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Xml;
 using System.Xml.Linq;
+using DownKyi.Core.BiliApi.Video;
 
 namespace DownKyi.Services.Download;
 
 internal static class DownloadFileIntegrity
 {
-    public static DownloadFileIntegrityResult CheckArtifact(string key, string path, bool published = false)
-    {
-        if (key != DownloadArtifactIdentity.InteractivePackageKey)
-        {
-            return Check(path, published: published);
-        }
-
-        return DownloadFileStamp.Read(path, isPackage: true) != null
-            ? DownloadFileIntegrityResult.Valid()
-            : DownloadFileIntegrityResult.Invalid("The interactive package is incomplete or redirected.");
-    }
-
     public static DownloadFileIntegrityResult Check(
         string? file,
         long expectedBytes = 0,
@@ -147,29 +137,73 @@ internal static class DownloadFileIntegrity
     }
 }
 
-internal readonly record struct DownloadFileStamp(long Length, DateTime LastWriteUtc, bool IsPackage = false)
+internal readonly record struct DownloadFileStamp(long Length, DateTime LastWriteUtc)
 {
+    private Dictionary<string, DownloadFileStamp>? Segments { get; init; }
+
     public static DownloadFileStamp? Read(string path, bool isPackage = false)
     {
         if (isPackage)
         {
-            var directory = new DirectoryInfo(path);
-            var videos = new DirectoryInfo(Path.Combine(path, "videos"));
-            if (!directory.Exists || (directory.Attributes & FileAttributes.ReparsePoint) != 0 ||
-                !videos.Exists || (videos.Attributes & FileAttributes.ReparsePoint) != 0 ||
-                !videos.EnumerateFiles("*.mp4").Any() ||
-                Read(Path.Combine(path, "index.html")) is not { } index)
-            {
-                return null;
-            }
-
-            return index with { IsPackage = true };
+            return ReadPackage(path);
         }
 
         var file = new FileInfo(path);
         return file.Exists && file.Length > 0 && (file.Attributes & FileAttributes.ReparsePoint) == 0
             ? new DownloadFileStamp(file.Length, file.LastWriteTimeUtc)
             : null;
+    }
+
+    public bool Matches(string path)
+    {
+        if (Segments == null)
+        {
+            return Read(path) == this;
+        }
+
+        var videos = Path.Combine(path, "videos");
+        return IsDirectory(path) && IsDirectory(videos) &&
+            Read(Path.Combine(path, "index.html")) == new DownloadFileStamp(Length, LastWriteUtc) &&
+            Segments.All(pair => Read(Path.Combine(videos, pair.Key)) == pair.Value);
+    }
+
+    private static DownloadFileStamp? ReadPackage(string path)
+    {
+        try
+        {
+            var videos = Path.Combine(path, "videos");
+            var page = Path.Combine(path, "index.html");
+            if (!IsDirectory(path) || !IsDirectory(videos) || Read(page) is not { } index)
+            {
+                return null;
+            }
+
+            using var html = File.OpenText(page);
+            var segments = new Dictionary<string, DownloadFileStamp>(StringComparer.Ordinal);
+            foreach (var name in InteractiveVideoPlayer.ReadSegmentFiles(html))
+            {
+                var file = Path.Combine(videos, name);
+                if (Read(file) is not { } stamp || !DownloadFileIntegrity.Check(file, published: true).IsUsable)
+                {
+                    return null;
+                }
+
+                segments.Add(name, stamp);
+            }
+
+            return index with { Segments = segments };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidDataException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsDirectory(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        return directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) == 0;
     }
 }
 

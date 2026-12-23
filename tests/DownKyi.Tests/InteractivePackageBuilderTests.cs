@@ -134,6 +134,49 @@ public sealed class InteractivePackageBuilderTests : IDisposable
         Assert.Empty(Directory.GetDirectories(_staging));
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("error")]
+    [InlineData("invalid-index")]
+    [InlineData("wrong-reference")]
+    public async Task InvalidStoryOrSegmentCannotProduceValidatedOutput(string damage)
+    {
+        Directory.CreateDirectory(_staging);
+        var token = TestContext.Current.CancellationToken;
+        var package = await CreateTestPackageAsync(_staging, token);
+        var index = Path.Combine(package, "index.html");
+        var segment = Path.Combine(package, "videos", "20.mp4");
+        switch (damage)
+        {
+            case "empty":
+                await File.WriteAllBytesAsync(segment, [], token);
+                break;
+            case "error":
+                await File.WriteAllTextAsync(segment, "<html>error</html>", token);
+                break;
+            case "invalid-index":
+                await File.WriteAllTextAsync(index, "const story ={broken};", token);
+                break;
+            case "wrong-reference":
+                var html = await File.ReadAllTextAsync(index, token);
+                await File.WriteAllTextAsync(index, html.Replace("videos/20.mp4", "videos/10.mp4", StringComparison.Ordinal), token);
+                break;
+        }
+
+        Assert.Null(DownloadActionExecutionSummary.InteractivePackage(package, alreadyPublished: false));
+    }
+
+    internal static async Task<string> CreateTestPackageAsync(string stagingDirectory, CancellationToken token)
+    {
+        var result = await InteractivePackageBuilder.BuildAsync(CreateGraph(), stagingDirectory,
+            async (_, destination, cancellation) =>
+            {
+                await File.WriteAllBytesAsync(destination, [1, 2, 3], cancellation).ConfigureAwait(false);
+                return OperationResult.Success(new InteractiveSegmentAssets(null, []));
+            }, token).ConfigureAwait(false);
+        return result.RequireValue();
+    }
+
     private static InteractiveVideoGraph CreateGraph() => new(1, 1,
         new Dictionary<long, InteractiveVideoNode>
         {

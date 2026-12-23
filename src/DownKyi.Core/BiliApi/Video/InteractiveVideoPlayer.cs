@@ -5,6 +5,7 @@ namespace DownKyi.Core.BiliApi.Video;
 
 public sealed class InteractiveVideoPlayer
 {
+    private const string StoryDeclaration = "const story =";
     private readonly InteractiveVideoGraph _graph;
     private readonly Dictionary<string, object> _nodes = new(StringComparer.Ordinal);
 
@@ -84,9 +85,43 @@ public sealed class InteractiveVideoPlayer
             }),
             nodes = _nodes
         }, JsonSerializerOptions.Web);
-        return HtmlPrefix + model + HtmlSuffix + InteractivePanoramaPlayer.Script +
+        return HtmlPrefix + "\n" + StoryDeclaration + model + HtmlSuffix + InteractivePanoramaPlayer.Script +
                InteractiveVideoExtrasPlayer.Script + "</script></body></html>";
     }
+
+    public static string SegmentPath(long cid) => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4";
+
+    public static IReadOnlySet<string> ReadSegmentFiles(TextReader html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        while (html.ReadLine() is { } line)
+        {
+            if (!line.StartsWith(StoryDeclaration, StringComparison.Ordinal)) continue;
+            if (line[^1] != ';') break;
+
+            var story = JsonSerializer.Deserialize<StoryMedia>(line.AsSpan(StoryDeclaration.Length..^1), JsonSerializerOptions.Web);
+            if (story?.Nodes == null || story.Start == null || !story.Nodes.ContainsKey(story.Start)) break;
+
+            var files = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in story.Nodes.Values)
+            {
+                if (node == null || !long.TryParse(node.Cid, NumberStyles.None, CultureInfo.InvariantCulture, out var cid) ||
+                    cid <= 0 || node.Media != SegmentPath(cid))
+                {
+                    throw new InvalidDataException("An interactive node has an invalid media reference.");
+                }
+
+                files.Add(Path.GetFileName(node.Media));
+            }
+
+            return files;
+        }
+
+        throw new InvalidDataException("The player does not contain a readable interactive story.");
+    }
+
+    private sealed record StoryMedia(string Start, Dictionary<string, NodeMedia> Nodes);
+    private sealed record NodeMedia(string Cid, string Media);
 
     private static Dictionary<string, int> GetVariableTypes(InteractiveVideoNode root)
     {
@@ -153,7 +188,6 @@ public sealed class InteractiveVideoPlayer
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>互动影片</title><style>body{font-family:system-ui,sans-serif;background:#17171d;color:#fff;max-width:960px;margin:2rem auto;padding:0 1rem}#stage{position:relative}video{display:block;width:100%;background:#000}video.panorama-controls{height:44px}#panorama{display:block;width:100%;aspect-ratio:16/9;background:#000;touch-action:none;cursor:grab}#panorama[hidden]{display:none}#panorama:active{cursor:grabbing}button{font:inherit;padding:.7rem 1rem;margin:.4rem .4rem .4rem 0;cursor:pointer}#overlay{position:absolute;inset:0;pointer-events:none}#overlay button{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto;max-width:40%}#status{color:#ffcf8b}</style></head><body>
 <h1 id="title">互动影片</h1><img id="cover" hidden alt="影片封面" style="max-width:240px;max-height:160px"><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls playsinline></video><div id="danmaku" style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div><div id="subtitles" style="position:absolute;bottom:8%;left:8%;right:8%;text-align:center;white-space:pre-line;color:white;text-shadow:0 1px 3px black,0 0 4px black;pointer-events:none"></div><div id="overlay"></div></div><button id="toggleDanmaku" type="button" hidden>弹幕：开</button><button id="toggleSubtitle" type="button" hidden>字幕：开</button><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div><button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
-const story =
 """;
 
     private const string HtmlSuffix = """

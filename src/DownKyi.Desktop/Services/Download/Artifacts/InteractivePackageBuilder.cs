@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -32,9 +31,8 @@ internal static class InteractivePackageBuilder
             throw new IOException("The task staging directory is unavailable or redirected.");
         }
 
-        var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct().ToDictionary(
-            cid => cid,
-            cid => $"videos/{cid.ToString(CultureInfo.InvariantCulture)}.mp4");
+        var mediaPaths = graph.Nodes.Values.Select(node => node.Cid).Distinct()
+            .ToDictionary(cid => cid, InteractiveVideoPlayer.SegmentPath);
         var player = new InteractiveVideoPlayer(graph, mediaPaths);
         var segments = new Dictionary<long, InteractiveSegmentAssets>();
         var packagePath = Path.Combine(stagingDirectory, $"interactive-{Guid.NewGuid():N}");
