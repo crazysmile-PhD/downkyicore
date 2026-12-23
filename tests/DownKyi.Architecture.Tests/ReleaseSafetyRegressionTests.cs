@@ -73,7 +73,7 @@ public sealed class ReleaseSafetyRegressionTests
             "release_body: ${{ steps.release-notes.outputs.content }}",
             workflow,
             StringComparison.Ordinal);
-        Assert.Contains("body: ${{ needs.changelog.outputs.release_body }}", workflow, StringComparison.Ordinal);
+        Assert.Contains("body: ${{ needs.prepare-release.outputs.release_body }}", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("git-cliff", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain($"v{RepositoryVersion}", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain($"'{RepositoryVersion}'", packageValidator, StringComparison.Ordinal);
@@ -89,7 +89,7 @@ public sealed class ReleaseSafetyRegressionTests
         Assert.Contains("ubuntu-24.04-arm", workflow, StringComparison.Ordinal);
         Assert.Contains("validate-linux-arm64:", workflow, StringComparison.Ordinal);
         Assert.Contains("linux-arm64-${{ matrix.kind }}.candidate.internal.transport.tar", workflow, StringComparison.Ordinal);
-        Assert.Contains("appimage-${{ matrix.cpu }}.transport.tar", workflow, StringComparison.Ordinal);
+        Assert.Contains("path: ${{ matrix.transport }}", workflow, StringComparison.Ordinal);
         Assert.Contains("pre-release-validation:", workflow, StringComparison.Ordinal);
         Assert.Contains("validate-build-run-artifacts.ps1", workflow, StringComparison.Ordinal);
         Assert.Contains("Transported AppImage lost non-owner execute permission", buildArtifactValidator, StringComparison.Ordinal);
@@ -106,6 +106,102 @@ public sealed class ReleaseSafetyRegressionTests
             packageValidator,
             StringComparison.Ordinal);
         Assert.DoesNotContain("& 7z", packageValidator, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryBuildTargetProducesACanonicalChecksum()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var packages = WriteBuildArtifactInventoryFixture(root);
+            var wrapper = Path.Combine(root, "checksum-all.ps1");
+            File.WriteAllText(wrapper, """
+                param($Scripts, $Version)
+                $ErrorActionPreference = 'Stop'
+                $plan = & "$Scripts/resolve-release-plan.ps1" -ExpectedVersion $Version -View BuildPlan
+                foreach ($platform in 'windows', 'linux', 'macos') {
+                    foreach ($target in $plan.matrices[$platform].include) {
+                        & "$Scripts/write-package-checksum.ps1" -PackagePath $target.name
+                    }
+                }
+                """);
+
+            var result = RunPowerShell(wrapper, [Path.Combine(RepositoryRoot, "script"), RepositoryVersion], root);
+            Assert.True(result.ExitCode == 0, NormalizeDiagnostic(result));
+            foreach (var package in packages)
+            {
+                var path = Path.Combine(root, package.Name);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+                Assert.Equal($"{hash}  {package.Name}{Environment.NewLine}", File.ReadAllText($"{path}.sha256"));
+            }
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void PlatformDownloadsAcceptMoreThanThreeLiteralNamesAndRejectGlobs()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var wrapper = Path.Combine(root, "pattern.ps1");
+            File.WriteAllText(wrapper, """
+                param($Catalog, $Last)
+                $ErrorActionPreference = 'Stop'
+                . $Catalog
+                Get-ReleaseArtifactPattern -Names @('one', 'two', 'three', $Last)
+                """);
+            var catalog = Path.Combine(RepositoryRoot, "script", "release-package-catalog.ps1");
+            var valid = RunPowerShell(wrapper, [catalog, "four"], root);
+            Assert.Equal(0, valid.ExitCode);
+            Assert.Equal("{one,two,three,four}", valid.StandardOutput.Trim());
+            Assert.NotEqual(0, RunPowerShell(wrapper, [catalog, "*.deb"], root).ExitCode);
+            Assert.NotEqual(0, RunPowerShell(wrapper, [catalog, "one"], root).ExitCode);
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void LinuxPackageRequiresOneExactName(bool expected, bool extra, bool succeeds)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            const string name = "downkyi_9.8.7~beta.2-1_arm64.deb";
+            File.WriteAllText(Path.Combine(root, "expected-publish-manifest-linux-arm64.json"), "{}");
+            if (expected)
+            {
+                File.WriteAllText(Path.Combine(root, name), "package");
+            }
+
+            if (extra)
+            {
+                File.WriteAllText(Path.Combine(root, "other_arm64.deb"), "other");
+            }
+
+            var result = RunPowerShell(Path.Combine(RepositoryRoot, "script", "get-linux-package.ps1"),
+                ["-Directory", root, "-ExpectedName", name], root);
+            Assert.Equal(succeeds, result.ExitCode == 0);
+            if (!succeeds)
+            {
+                Assert.Contains("Expected exactly one", NormalizeDiagnostic(result), StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
     }
 
     [Fact]
@@ -220,12 +316,12 @@ public sealed class ReleaseSafetyRegressionTests
 
         AssertArm64PromotionContract(workflow);
         Assert.Equal("ubuntu-24.04-arm", arm64Validation.Runner);
-        Assert.Equal("appimage-arm64-transport", arm64Validation.Pattern);
-        Assert.Equal($"downkyi_{RepositoryVersion}_linux_self-contained_arm64.deb", arm64Validation.Pattern2);
+        Assert.Equal($"{{appimage-arm64-transport,downkyi_{RepositoryVersion}_linux_self-contained_arm64.deb}}",
+            arm64Validation.Pattern);
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
-                "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-                "needs: [changelog, release-plan, build-windows, build-linux, build-macos, watermark-linux-runtime]",
+                ", validate-linux-arm64,",
+                ",",
                 StringComparison.Ordinal)));
         Assert.ThrowsAny<Exception>(() => AssertArm64PromotionContract(
             workflow.Replace(
@@ -271,10 +367,10 @@ public sealed class ReleaseSafetyRegressionTests
         Assert.Contains("linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar", linuxPublish, StringComparison.Ordinal);
         Assert.Contains("linux-${{ matrix.cpu }}.canonical-publish.internal.transport.tar", linuxPackages, StringComparison.Ordinal);
         Assert.Contains("dotnet publish ./src/DownKyi/DownKyi.csproj", linuxPublish, StringComparison.Ordinal);
-        Assert.Contains("cpu: [ x64, arm64 ]", linuxPublish, StringComparison.Ordinal);
+        Assert.Contains("fromJSON(needs.prepare-release.outputs.matrices).linuxRuntime", linuxPublish, StringComparison.Ordinal);
         Assert.DoesNotContain("kind: [ AppImage, deb, rpm ]", linuxPublish, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet publish ./src/DownKyi/DownKyi.csproj", linuxPackages, StringComparison.Ordinal);
-        Assert.Contains("needs: [changelog, build-linux-publish]", linuxPackages, StringComparison.Ordinal);
+        Assert.Contains("build-linux-publish", JobDependencies(linuxPackages));
         Assert.Contains("ubuntu-22.04-arm", linuxPublish, StringComparison.Ordinal);
         Assert.Contains("tools/linux_arm64/protoc", workflow, StringComparison.Ordinal);
         Assert.Contains("file artifacts/publish/linux-arm64/DownKyi | grep -qi 'ELF.*aarch64'", workflow, StringComparison.Ordinal);
@@ -1779,10 +1875,9 @@ public sealed class ReleaseSafetyRegressionTests
             "path: linux-arm64-${{ matrix.kind }}.candidate.internal.transport.tar",
             buildLinux,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("name: appimage-arm64-transport", buildLinux, StringComparison.Ordinal);
-        Assert.DoesNotContain("name: downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb", buildLinux, StringComparison.Ordinal);
-
-        Assert.Contains("needs: build-linux", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("if: ${{ matrix.kind != 'AppImage' && matrix.cpu == 'x64' }}", buildLinux, StringComparison.Ordinal);
+        Assert.Contains("if: ${{ matrix.kind == 'AppImage' && matrix.cpu == 'x64' }}", buildLinux, StringComparison.Ordinal);
+        Assert.Contains("build-linux", JobDependencies(validateArm64));
         Assert.Contains("name: linux-arm64-${{ matrix.kind }}-candidate", validateArm64, StringComparison.Ordinal);
         Assert.Contains("if: ${{ failure() }}", validateArm64, StringComparison.Ordinal);
         Assert.Contains(
@@ -1790,21 +1885,11 @@ public sealed class ReleaseSafetyRegressionTests
             validateArm64,
             StringComparison.Ordinal);
         Assert.Contains("path: candidate/*.failure-*", validateArm64, StringComparison.Ordinal);
-        Assert.Contains("name: appimage-arm64-transport", validateArm64, StringComparison.Ordinal);
-        Assert.Contains(
-            "name: downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb",
-            validateArm64,
-            StringComparison.Ordinal);
-
-        Assert.Contains(
-            "needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-            preRelease,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "matrix: ${{ fromJSON(needs.release-plan.outputs.validation_matrix) }}",
-            preRelease,
-            StringComparison.Ordinal);
-        Assert.Contains("needs: [changelog, pre-release-validation]", release, StringComparison.Ordinal);
+        Assert.Contains("name: ${{ matrix.artifact }}", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("path: ${{ matrix.transport }}", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("candidate/${{ matrix.name }}.sha256", validateArm64, StringComparison.Ordinal);
+        Assert.Contains("validate-linux-arm64", JobDependencies(preRelease));
+        Assert.Contains("pre-release-validation", JobDependencies(release));
         Assert.Contains(
             "./script/validate-build-run-artifacts.ps1",
             release,
@@ -1813,6 +1898,12 @@ public sealed class ReleaseSafetyRegressionTests
             "-Scope Inventory",
             release,
             StringComparison.Ordinal);
+    }
+
+    private static string[] JobDependencies(string job)
+    {
+        var needs = Assert.Single(job.Split('\n'), line => line.StartsWith("    needs: ", StringComparison.Ordinal));
+        return needs["    needs: ".Length..].Trim('[', ']').Split(',', StringSplitOptions.TrimEntries);
     }
 
     private static string GetWorkflowJob(string workflow, string jobName)

@@ -19,6 +19,8 @@ internal static class ReleasePackageCatalogTestSupport
             .ToArray();
     }
 
+    public static JsonDocument LoadBuildPlan(string version) => RunProjection(version, "BuildPlan");
+
     public static ReleaseValidationMatrix LoadValidationMatrix(string version)
     {
         using var document = RunProjection(version, "ValidationMatrix");
@@ -26,9 +28,7 @@ internal static class ReleasePackageCatalogTestSupport
             .Select(target => new ReleaseValidationTarget(
                 target.GetProperty("scope").GetString()!,
                 target.GetProperty("os").GetString()!,
-                target.GetProperty("pattern").GetString()!,
-                target.GetProperty("pattern2").GetString()!,
-                target.GetProperty("pattern3").GetString()!))
+                target.GetProperty("pattern").GetString()!))
             .ToArray();
         return new ReleaseValidationMatrix(targets);
     }
@@ -98,6 +98,4 @@ internal sealed record ReleaseValidationMatrix(IReadOnlyList<ReleaseValidationTa
 internal sealed record ReleaseValidationTarget(
     string Scope,
     string Runner,
-    string Pattern,
-    string Pattern2,
-    string Pattern3);
+    string Pattern);

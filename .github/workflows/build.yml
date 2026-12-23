@@ -116,15 +116,18 @@ jobs:
             artifacts/test-flight-recorder
           if-no-files-found: ignore
 
-  changelog:
-    name: Read version changelog
+  prepare-release:
+    name: Prepare release
     runs-on: ${{ vars.UBUNTU_X64_RUNNER }}
     needs: release-gate
     if: ${{ always() && needs.release-gate.result == 'success' }}
     outputs:
       release_body: ${{ steps.release-notes.outputs.content }}
-      release_name: ${{ steps.release-version.outputs.name }}
-      prerelease: ${{ steps.release-version.outputs.prerelease }}
+      release_name: ${{ steps.release-contract.outputs.name }}
+      prerelease: ${{ steps.release-contract.outputs.prerelease }}
+      version: ${{ steps.release-contract.outputs.version }}
+      native_version: ${{ steps.release-contract.outputs.native_version }}
+      matrices: ${{ steps.release-contract.outputs.matrices }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -133,15 +136,23 @@ jobs:
       - name: Validate exact release subject
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
-        run: ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion '${{ github.ref_name }}' -SubjectSha '${{ github.sha }}'
-      - name: Resolve release version
-        id: release-version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./script/validate-release-subject.ps1 -SubjectDirectory . -ReleaseVersion $env:RELEASE_TAG -SubjectSha '${{ github.sha }}'
+      - name: Resolve version and matrices from the package catalog
+        id: release-contract
         shell: pwsh
         run: |
           $version = (Get-Content -LiteralPath ./version.txt -Raw).Trim()
-          $release = ./script/resolve-release-version.ps1 -Version $version
-          "name=$($release.ReleaseName)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
-          "prerelease=$($release.IsPrerelease.ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          $plan = ./script/resolve-release-plan.ps1 -ExpectedVersion $version -View BuildPlan
+          $release = $plan.release
+          @(
+            "version=$($release.Version)"
+            "native_version=$($release.NativePackageVersion)"
+            "name=$($release.ReleaseName)"
+            "prerelease=$($release.IsPrerelease.ToString().ToLowerInvariant())"
+            "matrices=$($plan.matrices | ConvertTo-Json -Depth 6 -Compress)"
+          ) | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
       - name: Read release notes from CHANGELOG.md
         id: release-notes
         shell: pwsh
@@ -152,35 +163,13 @@ jobs:
             Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
           Write-Output $notes
 
-  release-plan:
-    name: Resolve release contract
-    runs-on: ${{ vars.UBUNTU_X64_RUNNER }}
-    needs: changelog
-    outputs:
-      validation_matrix: ${{ steps.release-contract.outputs.validation_matrix }}
-    steps:
-      - name: Checkout release contract
-        uses: $/.github/actions/checkout
-      - name: Export validation matrix from the package catalog
-        id: release-contract
-        shell: pwsh
-        run: |
-          $version = (Get-Content -LiteralPath ./version.txt -Raw).Trim()
-          $matrix = ./script/resolve-release-plan.ps1 `
-            -ExpectedVersion $version `
-            -View ValidationMatrix `
-            -AsJson
-          "validation_matrix=$matrix" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
-
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 240
-    needs: changelog
+    needs: prepare-release
     strategy:
       fail-fast: false
-      matrix:
-        cpu: [ x64, x86 ]
-        kind: [ zip ]
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).windows }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -192,12 +181,6 @@ jobs:
         uses: $/.github/actions/setup-python
         with:
           python-version-file: .python-version
-      - name: Read Version Text
-        id: version
-        shell: pwsh
-        run: |
-          $version = (Get-Content -Raw version.txt).Trim()
-          "content=$version" >> $env:GITHUB_OUTPUT
       - name: Install Pupnet
         shell: pwsh
         run: ./script/install-pupnet.ps1 -ToolPath ./.tools
@@ -211,7 +194,7 @@ jobs:
           -c Release
           -r win-${{ matrix.cpu }}
           --self-contained
-          -p:Version=${{ steps.version.outputs.content }}
+          -p:Version=${{ needs.prepare-release.outputs.version }}
           -p:DebugType=None
           -p:DebugSymbols=false
           -o ./artifacts/publish/win-${{ matrix.cpu }}
@@ -222,45 +205,45 @@ jobs:
           ./script/validate-publish-output.ps1 `
             -PublishDirectory "artifacts/publish/win-${{ matrix.cpu }}" `
             -RuntimeIdentifier "win-${{ matrix.cpu }}" `
-            -ExpectedVersion "${{ steps.version.outputs.content }}" `
+            -ExpectedVersion "${{ needs.prepare-release.outputs.version }}" `
             -OutputPath "script/pupnet/output/expected-publish-manifest-win-${{ matrix.cpu }}.json"
       - name: Test published FFmpeg watermark paths
         shell: pwsh
         run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory "artifacts/publish/win-${{ matrix.cpu }}/ffmpeg"
       - name: Package
         run: |
-          & "$env:GITHUB_WORKSPACE\.tools\pupnet.exe" DownKyi.pupnet.conf --app-version ${{ steps.version.outputs.content }} --kind ${{ matrix.kind }} -r win-${{ matrix.cpu }} -y
+          & "$env:GITHUB_WORKSPACE\.tools\pupnet.exe" DownKyi.pupnet.conf --app-version ${{ needs.prepare-release.outputs.version }} --kind ${{ matrix.kind }} -r win-${{ matrix.cpu }} -y
         working-directory: ./script/pupnet
         env:
           CANONICAL_PUBLISH_DIRECTORY: ${{ github.workspace }}/artifacts/publish/win-${{ matrix.cpu }}
       - name: Validate packaged runtime
         shell: pwsh
         run: |
-          $package = "script/pupnet/output/DownKyi-${{ steps.version.outputs.content }}-1.win-${{ matrix.cpu }}.${{ matrix.kind }}"
+          $package = "script/pupnet/output/${{ matrix.name }}"
           ./script/validate-release-package.ps1 `
             -PackagePath $package `
             -PackageKind "${{ matrix.kind }}" `
             -RuntimeIdentifier "win-${{ matrix.cpu }}" `
             -ExpectedManifestPath "script/pupnet/output/expected-publish-manifest-win-${{ matrix.cpu }}.json" `
-            -OutputPath "script/pupnet/output/publish-manifest-win-${{ matrix.cpu }}.json"
+            -OutputPath "script/pupnet/output/${{ matrix.manifest }}"
           ./script/write-package-checksum.ps1 -PackagePath $package
       - name: Upload build artifacts ${{ matrix.kind }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: DownKyi-${{ steps.version.outputs.content }}-1.win-${{ matrix.cpu }}.${{ matrix.kind }}
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
           path: |
-            script/pupnet/output/DownKyi-${{ steps.version.outputs.content }}-1.win-${{ matrix.cpu }}.${{ matrix.kind }}
-            script/pupnet/output/DownKyi-${{ steps.version.outputs.content }}-1.win-${{ matrix.cpu }}.${{ matrix.kind }}.sha256
-            script/pupnet/output/publish-manifest-win-${{ matrix.cpu }}.json
+            script/pupnet/output/${{ matrix.name }}
+            script/pupnet/output/${{ matrix.name }}.sha256
+            script/pupnet/output/${{ matrix.manifest }}
   build-linux-publish:
     runs-on: ${{ matrix.cpu == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 240
-    needs: changelog
+    needs: prepare-release
     strategy:
       fail-fast: false
-      matrix:
-        cpu: [ x64, arm64 ]
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).linuxRuntime }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -272,10 +255,6 @@ jobs:
         uses: $/.github/actions/setup-python
         with:
           python-version-file: .python-version
-      - name: Read Version Text
-        id: version
-        run: |
-          echo "content=$(tr -d '\r\n' < version.txt)" >> "$GITHUB_OUTPUT"
       - name: Install FFmpeg source build prerequisites
         run: |
           sudo apt-get update
@@ -291,7 +270,7 @@ jobs:
           -c Release
           -r linux-${{ matrix.cpu }}
           --self-contained
-          -p:Version=${{ steps.version.outputs.content }}
+          -p:Version=${{ needs.prepare-release.outputs.version }}
           -p:DebugType=None
           -p:DebugSymbols=false
           -o ./artifacts/publish/linux-${{ matrix.cpu }}
@@ -302,7 +281,7 @@ jobs:
           ./script/validate-publish-output.ps1 `
             -PublishDirectory "artifacts/publish/linux-${{ matrix.cpu }}" `
             -RuntimeIdentifier "linux-${{ matrix.cpu }}" `
-            -ExpectedVersion "${{ steps.version.outputs.content }}" `
+            -ExpectedVersion "${{ needs.prepare-release.outputs.version }}" `
             -OutputPath "script/pupnet/output/expected-publish-manifest-linux-${{ matrix.cpu }}.json"
       - name: Verify native ARM64 publish host tool and target architecture
         if: ${{ matrix.cpu == 'arm64' }}
@@ -330,17 +309,12 @@ jobs:
           retention-days: 1
   watermark-linux-runtime:
     name: Published FFmpeg watermark runtime (${{ matrix.cpu }})
-    needs: build-linux-publish
+    needs: [prepare-release, build-linux-publish]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - cpu: x64
-            runner: ubuntu-26.04
-          - cpu: arm64
-            runner: ubuntu-26.04-arm
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).linuxRuntime }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -365,43 +339,11 @@ jobs:
         shell: pwsh
         run: ./script/test-ffmpeg-watermark.ps1 -ToolDirectory "artifacts/publish/linux-${{ matrix.cpu }}/ffmpeg"
   build-linux:
-    runs-on: ${{ matrix.os }}
-    needs: [changelog, build-linux-publish]
+    runs-on: ubuntu-22.04
+    needs: [prepare-release, build-linux-publish]
     strategy:
       fail-fast: false
-      matrix:
-        cpu: [ x64, arm64 ]
-        kind: [ AppImage, deb, rpm ]
-        type: [ self-contained ]
-        include:
-          - kind: AppImage
-            cpu: x64
-            os: ubuntu-22.04
-            package-tail: .x86_64
-            package-head: DownKyi-
-          - kind: deb
-            cpu: x64
-            os: ubuntu-22.04
-            package-tail: _amd64
-            package-head: downkyi_
-          - kind: rpm
-            cpu: x64
-            os: ubuntu-22.04
-            package-tail: .x86_64
-            package-head: downkyi_
-          - kind: AppImage
-            cpu: arm64
-            os: ubuntu-22.04
-            package-tail: .aarch64
-            package-head: DownKyi-
-          - kind: deb
-            cpu: arm64
-            os: ubuntu-22.04
-            package-tail: _arm64
-            package-head: downkyi_
-        exclude:
-          - kind: rpm
-            cpu: arm64
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).linux }}
     steps:
       - name: Checkout packagers
         uses: $/.github/actions/checkout
@@ -409,10 +351,6 @@ jobs:
         uses: $/.github/actions/setup-dotnet
         with:
           global-json-file: global.json
-      - name: Read Version Text
-        id: version
-        run: |
-          echo "content=$(tr -d '\r\n' < version.txt)" >> "$GITHUB_OUTPUT"
       - name: Install Pupnet and package validators
         run: |
           pwsh ./script/install-pupnet.ps1 -ToolPath ./.tools
@@ -439,10 +377,9 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $version = ./script/resolve-release-version.ps1 -Version '${{ steps.version.outputs.content }}'
           Push-Location ./script/pupnet
           try {
-            & "$env:GITHUB_WORKSPACE/.tools/pupnet" DownKyi.pupnet.conf --app-version $version.NativePackageVersion --kind '${{ matrix.kind }}' -r 'linux-${{ matrix.cpu }}' -y
+            & "$env:GITHUB_WORKSPACE/.tools/pupnet" DownKyi.pupnet.conf --app-version '${{ needs.prepare-release.outputs.native_version }}' --kind '${{ matrix.kind }}' -r 'linux-${{ matrix.cpu }}' -y
             if ($LASTEXITCODE -ne 0) { throw 'PupNet packaging failed.' }
           }
           finally {
@@ -450,27 +387,23 @@ jobs:
           }
         env:
           CANONICAL_PUBLISH_DIRECTORY: ${{ github.workspace }}/artifacts/publish/linux-${{ matrix.cpu }}
-      - name: Change Name
+      - name: Require the exact native package and rename for release
         shell: pwsh
         run: |
-          $version = ./script/resolve-release-version.ps1 -Version '${{ steps.version.outputs.content }}'
-          $source = "script/pupnet/output/${{ matrix.package-head }}$($version.NativePackageVersion)-1${{ matrix.package-tail }}.${{ matrix.kind }}"
-          $destination = "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}"
-          Rename-Item -LiteralPath $source -NewName $destination
+          $source = ./script/get-linux-package.ps1 -Directory script/pupnet/output -ExpectedName '${{ matrix.nativeName }}'
+          Rename-Item -LiteralPath $source.FullName -NewName '${{ matrix.name }}' -ErrorAction Stop
       - name: Validate packaged runtime
         if: ${{ matrix.cpu == 'x64' }}
         shell: pwsh
         run: |
-          $package = Get-ChildItem "script/pupnet/output" -File -Filter "*${{ matrix.package-tail }}.${{ matrix.kind }}" |
-            Select-Object -First 1
-          if ($null -eq $package) { throw "Expected Linux package was not produced." }
+          $package = "script/pupnet/output/${{ matrix.name }}"
           ./script/validate-release-package.ps1 `
-            -PackagePath $package.FullName `
+            -PackagePath $package `
             -PackageKind "${{ matrix.kind }}" `
             -RuntimeIdentifier "linux-${{ matrix.cpu }}" `
             -ExpectedManifestPath "script/pupnet/output/expected-publish-manifest-linux-${{ matrix.cpu }}.json" `
-            -OutputPath "script/pupnet/output/publish-manifest-linux-${{ matrix.cpu }}-${{ matrix.kind }}.json"
-          ./script/write-package-checksum.ps1 -PackagePath $package.FullName
+            -OutputPath "script/pupnet/output/${{ matrix.manifest }}"
+          ./script/write-package-checksum.ps1 -PackagePath $package
       - name: Upload Linux package validation diagnostics
         if: ${{ failure() && matrix.cpu == 'x64' }}
         uses: $/.github/actions/upload-artifact
@@ -482,32 +415,34 @@ jobs:
         if: ${{ matrix.cpu == 'arm64' }}
         run: |
           tar -C script/pupnet/output -cf "linux-arm64-${{ matrix.kind }}.candidate.internal.transport.tar" \
-            "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}" \
+            "${{ matrix.name }}" \
             "expected-publish-manifest-linux-arm64.json"
       - name: Create permission-preserving AppImage transport
         if: ${{ matrix.kind == 'AppImage' && matrix.cpu == 'x64' }}
         run: |
-          tar -C script/pupnet/output -cf "appimage-${{ matrix.cpu }}.transport.tar" \
-            "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}" \
-            "${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}.sha256" \
-            "publish-manifest-linux-${{ matrix.cpu }}-${{ matrix.kind }}.json"
+          tar -C script/pupnet/output -cf "${{ matrix.transport }}" \
+            "${{ matrix.name }}" \
+            "${{ matrix.name }}.sha256" \
+            "${{ matrix.manifest }}"
       - name: Upload build artifacts ${{ matrix.kind }}
         if: ${{ matrix.kind != 'AppImage' && matrix.cpu == 'x64' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: ${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
           path: |
-            script/pupnet/output/${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}
-            script/pupnet/output/${{ matrix.package-head }}${{ steps.version.outputs.content }}_linux_${{ matrix.type }}${{ matrix.package-tail }}.${{ matrix.kind }}.sha256
-            script/pupnet/output/publish-manifest-linux-${{ matrix.cpu }}-${{ matrix.kind }}.json
+            script/pupnet/output/${{ matrix.name }}
+            script/pupnet/output/${{ matrix.name }}.sha256
+            script/pupnet/output/${{ matrix.manifest }}
       - name: Upload permission-preserving AppImage transport
         if: ${{ matrix.kind == 'AppImage' && matrix.cpu == 'x64' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: appimage-${{ matrix.cpu }}-transport
-          path: appimage-${{ matrix.cpu }}.transport.tar
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          path: ${{ matrix.transport }}
       - name: Upload ARM64 native-validation candidate transport
         if: ${{ matrix.cpu == 'arm64' }}
         uses: $/.github/actions/upload-artifact
@@ -517,22 +452,13 @@ jobs:
           retention-days: 1
   validate-linux-arm64:
     runs-on: ubuntu-24.04-arm
-    needs: build-linux
+    needs: [prepare-release, build-linux]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - kind: AppImage
-            package-filter: '*.aarch64.AppImage'
-          - kind: deb
-            package-filter: '*_arm64.deb'
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).linuxArm64 }}
     steps:
       - name: Checkout validators
         uses: $/.github/actions/checkout
-      - name: Read Version Text
-        id: version
-        run: |
-          echo "content=$(tr -d '\r\n' < version.txt)" >> "$GITHUB_OUTPUT"
       - name: Install native AppImage validation dependencies
         run: |
           sudo apt-get update
@@ -550,17 +476,16 @@ jobs:
       - name: Validate native ARM64 package
         shell: pwsh
         run: |
-          $packages = @(Get-ChildItem candidate -File -Filter "${{ matrix.package-filter }}")
-          if ($packages.Count -ne 1) { throw "Expected exactly one ARM64 ${{ matrix.kind }} package, found $($packages.Count)." }
+          $package = ./script/get-linux-package.ps1 -Directory candidate -ExpectedName '${{ matrix.name }}'
           $expectedManifest = "candidate/expected-publish-manifest-linux-arm64.json"
-          $approvedManifest = "candidate/publish-manifest-linux-arm64-${{ matrix.kind }}.json"
+          $approvedManifest = "candidate/${{ matrix.manifest }}"
           ./script/validate-release-package.ps1 `
-            -PackagePath $packages[0].FullName `
+            -PackagePath $package.FullName `
             -PackageKind "${{ matrix.kind }}" `
             -RuntimeIdentifier linux-arm64 `
             -ExpectedManifestPath $expectedManifest `
             -OutputPath $approvedManifest
-          ./script/write-package-checksum.ps1 -PackagePath $packages[0].FullName
+          ./script/write-package-checksum.ps1 -PackagePath $package.FullName
       - name: Upload ARM64 package validation diagnostics
         if: ${{ failure() }}
         uses: $/.github/actions/upload-artifact
@@ -571,39 +496,36 @@ jobs:
       - name: Create validated ARM64 AppImage transport
         if: ${{ matrix.kind == 'AppImage' }}
         run: |
-          tar -C candidate -cf appimage-arm64.transport.tar \
-            "DownKyi-${{ steps.version.outputs.content }}_linux_self-contained.aarch64.AppImage" \
-            "DownKyi-${{ steps.version.outputs.content }}_linux_self-contained.aarch64.AppImage.sha256" \
-            "publish-manifest-linux-arm64-AppImage.json"
+          tar -C candidate -cf ${{ matrix.transport }} \
+            "${{ matrix.name }}" \
+            "${{ matrix.name }}.sha256" \
+            "${{ matrix.manifest }}"
       - name: Upload validated ARM64 AppImage transport
         if: ${{ matrix.kind == 'AppImage' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: appimage-arm64-transport
-          path: appimage-arm64.transport.tar
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          path: ${{ matrix.transport }}
       - name: Upload validated ARM64 Debian package
         if: ${{ matrix.kind == 'deb' }}
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
           path: |
-            candidate/downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb
-            candidate/downkyi_${{ steps.version.outputs.content }}_linux_self-contained_arm64.deb.sha256
-            candidate/publish-manifest-linux-arm64-deb.json
+            candidate/${{ matrix.name }}
+            candidate/${{ matrix.name }}.sha256
+            candidate/${{ matrix.manifest }}
   build-macos:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
-    needs: changelog
+    needs: prepare-release
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - cpu: x64
-            os: macos-15-intel
-          - cpu: arm64
-            os: macos-15
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).macos }}
     steps:
       - name: Checkout
         uses: $/.github/actions/checkout
@@ -706,7 +628,7 @@ jobs:
             -PublishDirectory "script/macos/哔哩下载姬.app/Contents/MacOS" `
             -RuntimeIdentifier "osx-${{ matrix.cpu }}" `
             -ExpectedVersion "${{ steps.macos-app.outputs.version }}" `
-            -OutputPath "script/macos/publish-manifest-osx-${{ matrix.cpu }}.json"
+            -OutputPath "script/macos/${{ matrix.manifest }}"
       - name: Create DMG
         run: |
           chmod +x create-dmg.sh
@@ -715,57 +637,58 @@ jobs:
       - name: Sign DMG
         if: ${{ env.HAS_MACOS_SIGNING == 'true' }}
         run: |
-          ./sign-dmg.sh DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
+          ./sign-dmg.sh ${{ matrix.name }}
         working-directory: ./script/macos
       - name: Verify signed DMG
         if: ${{ env.HAS_MACOS_SIGNING == 'true' }}
         run: |
-          ./verify-dmg.sh DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
+          ./verify-dmg.sh ${{ matrix.name }}
         working-directory: ./script/macos
       - name: Notarize DMG
         if: ${{ env.HAS_MACOS_SIGNING == 'true' }}
         run: |
-          xcrun notarytool submit DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg --apple-id "${{ secrets.APPLE_ID }}" --team-id "${{ secrets.TEAM_ID }}" --password "${{ secrets.APP_SPECIFIC_PASSWORD }}" --wait
-          xcrun stapler staple DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
+          xcrun notarytool submit ${{ matrix.name }} --apple-id "${{ secrets.APPLE_ID }}" --team-id "${{ secrets.TEAM_ID }}" --password "${{ secrets.APP_SPECIFIC_PASSWORD }}" --wait
+          xcrun stapler staple ${{ matrix.name }}
         working-directory: ./script/macos
       - name: Verify notarized DMG
         if: ${{ env.HAS_MACOS_SIGNING == 'true' }}
         run: |
-          ./verify-dmg.sh DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
+          ./verify-dmg.sh ${{ matrix.name }}
         working-directory: ./script/macos
         env:
           MACOS_VERIFY_NOTARIZATION: true
       - name: Validate mounted and installed macOS package contracts
         run: |
           ./validate-dmg-package.sh \
-            DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg \
+            ${{ matrix.name }} \
             ${{ steps.macos-app.outputs.version }} \
             osx-${{ matrix.cpu }} \
-            publish-manifest-osx-${{ matrix.cpu }}.json
+            ${{ matrix.manifest }}
         working-directory: ./script/macos
         env:
           MACOS_VERIFY_GATEKEEPER: ${{ env.HAS_MACOS_SIGNING == 'true' }}
       - name: Hash DMG
         shell: pwsh
         run: |
-          $package = "script/macos/DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg"
+          $package = "script/macos/${{ matrix.name }}"
           ./script/write-package-checksum.ps1 -PackagePath $package
       - name: Upload build artifacts
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         uses: $/.github/actions/upload-artifact
         with:
-          name: DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
           path: |
-            script/macos/DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg
-            script/macos/DownKyi-${{ steps.macos-app.outputs.version }}-osx-${{ matrix.cpu }}.dmg.sha256
-            script/macos/publish-manifest-osx-${{ matrix.cpu }}.json
+            script/macos/${{ matrix.name }}
+            script/macos/${{ matrix.name }}.sha256
+            script/macos/${{ matrix.manifest }}
   pre-release-validation:
     name: Pre-release artifacts (${{ matrix.scope }})
-    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]
+    needs: [prepare-release, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]
     if: ${{ github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.release-plan.outputs.validation_matrix) }}
+      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).validation }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout release validators
@@ -781,20 +704,6 @@ jobs:
         uses: $/.github/actions/download-artifact
         with:
           pattern: ${{ matrix.pattern }}
-          path: artifacts
-          merge-multiple: true
-      - name: Download second platform release artifact
-        if: ${{ matrix.pattern2 != '' }}
-        uses: $/.github/actions/download-artifact
-        with:
-          pattern: ${{ matrix.pattern2 }}
-          path: artifacts
-          merge-multiple: true
-      - name: Download third platform release artifact
-        if: ${{ matrix.pattern3 != '' }}
-        uses: $/.github/actions/download-artifact
-        with:
-          pattern: ${{ matrix.pattern3 }}
           path: artifacts
           merge-multiple: true
       - name: Install Linux package validation dependencies
@@ -824,7 +733,7 @@ jobs:
     runs-on: ${{ vars.UBUNTU_X64_RUNNER }}
     permissions:
       contents: write
-    needs: [changelog, pre-release-validation]
+    needs: [prepare-release, pre-release-validation]
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     steps:
       - name: Checkout release validators
@@ -844,10 +753,9 @@ jobs:
       - name: Assemble public release assets
         shell: pwsh
         run: |
-          $version = (Get-Content -LiteralPath ./version.txt -Raw).Trim()
           ./script/assemble-release-assets.ps1 `
             -ArtifactsDirectory artifacts `
-            -ExpectedVersion $version `
+            -ExpectedVersion '${{ needs.prepare-release.outputs.version }}' `
             -OutputDirectory artifacts/release-assets
       - name: Release
         uses: $/.github/actions/release
@@ -855,11 +763,11 @@ jobs:
           allowUpdates: false
           artifactErrorsFailBuild: true
           artifacts: artifacts/release-assets/*
-          body: ${{ needs.changelog.outputs.release_body }}
+          body: ${{ needs.prepare-release.outputs.release_body }}
           immutableCreate: true
-          makeLatest: ${{ needs.changelog.outputs.prerelease == 'true' && 'false' || 'legacy' }}
-          name: ${{ needs.changelog.outputs.release_name }}
-          prerelease: ${{ needs.changelog.outputs.prerelease }}
+          makeLatest: ${{ needs.prepare-release.outputs.prerelease == 'true' && 'false' || 'legacy' }}
+          name: ${{ needs.prepare-release.outputs.release_name }}
+          prerelease: ${{ needs.prepare-release.outputs.prerelease }}
           replacesArtifacts: false
       - name: Verify published release identity
         shell: pwsh
