@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ExpectedVersion,
 
-    [ValidateSet('PackageCatalog', 'ValidationMatrix')]
+    [ValidateSet('PackageCatalog', 'BuildPlan', 'ValidationMatrix')]
     [string]$View = 'PackageCatalog',
 
     [switch]$AsJson
@@ -17,16 +17,18 @@ $result = switch ($View) {
         @(Get-ReleasePackageCatalog -ExpectedVersion $ExpectedVersion)
         break
     }
+    'BuildPlan' {
+        Get-ReleaseBuildPlan -ExpectedVersion $ExpectedVersion
+        break
+    }
     'ValidationMatrix' {
-        [pscustomobject]@{
-            include = @(Get-ReleaseValidationMatrix -ExpectedVersion $ExpectedVersion)
-        }
+        (Get-ReleaseBuildPlan -ExpectedVersion $ExpectedVersion).matrices.validation
         break
     }
 }
 
 if ($AsJson) {
-    $result | ConvertTo-Json -Depth 5 -Compress
+    $result | ConvertTo-Json -Depth 8 -Compress
 }
 else {
     $result

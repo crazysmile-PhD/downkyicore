@@ -7,7 +7,6 @@ using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Downloads;
 using DownKyi.Domain.Downloads;
 using DownKyi.Platform;
-using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -56,14 +55,15 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
         IReadOnlyList<DownloadTask> startupTasks = [];
         try
         {
-            var state = await LoadStartupStateAsync(cancellationToken).ConfigureAwait(false);
+            var state = await _projectionStore.GetDownloadingStateAsync(cancellationToken).ConfigureAwait(false);
             if (_fileService != null)
             {
                 await _fileService.RecoverStagingCleanupAsync(cancellationToken).ConfigureAwait(false);
             }
 
             var blocked = new HashSet<DownloadTaskId>();
-            foreach (var task in state.UnfinishedTasks.Where(task =>
+            var refreshRequired = false;
+            foreach (var task in state.Tasks.Where(task =>
                          task.Transfer.HasLegacyProvenance))
             {
                 blocked.Add(task.Id);
@@ -72,6 +72,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     continue;
                 }
 
+                refreshRequired = true;
                 if (_fileService == null)
                 {
                     await MarkLegacyCleanupFailedAsync(task, cancellationToken).ConfigureAwait(false);
@@ -101,28 +102,25 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                 }
             }
 
-            if (blocked.Count > 0)
-            {
-                state = await LoadStartupStateAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             if (_fileService != null)
             {
-                foreach (var task in state.UnfinishedTasks.Where(task =>
+                foreach (var task in state.Tasks.Where(task =>
                              task.Output.PublishingArtifact != null &&
                              !blocked.Contains(task.Id)))
                 {
                     try
                     {
-                        var (_, canRun) = await _fileService
+                        var (reconciled, canRun) = await _fileService
                             .ReconcileAtStartupAsync(task, cancellationToken)
                             .ConfigureAwait(false);
+                        refreshRequired |= reconciled.Version != task.Version;
                         if (!canRun)
                         {
                             blocked.Add(task.Id);
                             if (task.Phase is DownloadPhase.Queued or DownloadPhase.Downloading
                                 or DownloadPhase.Pausing or DownloadPhase.Failed)
                             {
+                                refreshRequired = true;
                                 await _stateWriter.FailAsync(task.Id, new DownloadFailure(
                                         "download.publish.reconcile",
                                         "Pending publication could not be safely reconciled.", false),
@@ -132,23 +130,24 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     }
                     catch (Exception exception) when (IsRecoverableBoundaryFailure(exception))
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         blocked.Add(task.Id);
+                        refreshRequired = true;
                         _logger.LogErrorMessage("Pending publication recovery failed.", exception);
                     }
                 }
-
-                state = await LoadStartupStateAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            if (blocked.Count > 0)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (refreshRequired)
             {
-                state = await LoadStartupStateAsync(cancellationToken).ConfigureAwait(false);
+                state = await _projectionStore.GetDownloadingStateAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            startupTasks = state.UnfinishedTasks.Where(task => !blocked.Contains(task.Id)).ToArray();
+            startupTasks = state.Tasks.Where(task => !blocked.Contains(task.Id)).ToArray();
             await _uiDispatcher.InvokeAsync(() =>
             {
-                _downloadLists.AddDownloadingRange(state.DownloadingItems);
+                _downloadLists.AddDownloadingRange(state.Projections);
             }).ConfigureAwait(false);
 
             _downloadRuntime = _downloadRuntimeFactory.Create()
@@ -269,16 +268,6 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
         }
     }
 
-    private async Task<DownloadStartupState> LoadStartupStateAsync(CancellationToken cancellationToken)
-    {
-        var downloadingState = await _projectionStore
-            .GetDownloadingStateAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return new DownloadStartupState(
-            downloadingState.Tasks,
-            downloadingState.Projections);
-    }
-
     private static bool IsRecoverableBoundaryFailure(Exception exception) =>
         exception is not OutOfMemoryException
             and not StackOverflowException
@@ -308,7 +297,9 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     .ConfigureAwait(false);
             }
 
-            if (task.Phase == DownloadPhase.Queued)
+            if (task.Phase == DownloadPhase.Queued &&
+                _projectionStore.TryGetSnapshot(taskId, out var current) &&
+                current.Phase == DownloadPhase.Queued)
             {
                 await runtime.EnqueueAsync(taskId, cancellationToken).ConfigureAwait(false);
             }
@@ -331,8 +322,4 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
         _downloadRuntime?.Dispose();
         _downloadRuntime = null;
     }
-
-    private sealed record DownloadStartupState(
-        IReadOnlyList<DownloadTask> UnfinishedTasks,
-        IReadOnlyList<DownloadingItem> DownloadingItems);
 }

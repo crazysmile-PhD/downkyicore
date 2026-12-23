@@ -27,7 +27,7 @@ if ($ExpectedVersion -cne $repositoryVersion) {
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $artifactRoot 'pre-release-validation'
 }
-$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory, $PWD.ProviderPath)
 
 . (Join-Path $PSScriptRoot 'release-package-catalog.ps1')
 $packageSpecs = @(Get-ReleasePackageCatalog -ExpectedVersion $ExpectedVersion)
@@ -105,20 +105,9 @@ function Assert-PackageIntegrity {
         }
     }
 
-    $sidecar = Get-Content -LiteralPath $sidecarPath -Raw
-    $match = [Text.RegularExpressions.Regex]::Match(
-        $sidecar,
-        '\A([a-fA-F0-9]{64})  ([^\r\n]+)\r?\n?\z',
-        [Text.RegularExpressions.RegexOptions]::CultureInvariant)
-    if (-not $match.Success) {
-        throw "Malformed SHA-256 sidecar: $([IO.Path]::GetFileName($sidecarPath))"
-    }
-    if ($match.Groups[2].Value -cne $Spec.Name) {
-        throw "SHA-256 sidecar names $($match.Groups[2].Value), expected $($Spec.Name)."
-    }
-
+    $expectedHash = & (Join-Path $PSScriptRoot 'read-package-checksum.ps1') -Path $sidecarPath -PackageName $Spec.Name
     $actualHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
-    if (-not [String]::Equals($actualHash, $match.Groups[1].Value, [StringComparison]::OrdinalIgnoreCase)) {
+    if (-not [String]::Equals($actualHash, $expectedHash, [StringComparison]::OrdinalIgnoreCase)) {
         throw "Downloaded release package does not match its SHA-256 sidecar: $($Spec.Name)"
     }
 

@@ -501,6 +501,67 @@ public sealed class DownloadPipelineCommitBoundaryTests
     }
 
     [Fact]
+    public async Task ClearedCoverHintCannotRevokeAnIntactValidatedDelivery()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            validateArtifacts: false,
+            requestedContent: DownloadContentSelection.None with { Cover = true }).ConfigureAwait(true);
+        var cover = await harness.StageCoverAsync(token).ConfigureAwait(true);
+        var validation = await new ValidateStage().ExecuteAsync(harness.Context, token).ConfigureAwait(true);
+        Assert.True(validation.IsSuccess, validation.Error?.Message);
+        harness.Context.CoverFile = null;
+
+        var result = await harness.FinalizeStage.ExecuteAsync(harness.Context, token).ConfigureAwait(true);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Equal(cover, harness.Store.History?.PublishedArtifacts["cover"]);
+        Assert.True(File.Exists(cover));
+    }
+
+    [Fact]
+    public async Task AnUntrackedCoverCannotAuthorizePublishingAnNfo()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            validateArtifacts: false,
+            requestedContent: DownloadContentSelection.None with { Cover = true }).ConfigureAwait(true);
+        var nfo = harness.Context.WorkingBasePath + ".nfo";
+        await File.WriteAllTextAsync(nfo, "<movie/>", token).ConfigureAwait(true);
+        harness.Context.RecordUnpublishedArtifact("nfo", nfo);
+        harness.Context.CoverFile = harness.Context.WorkingBasePath + ".jpg";
+        await File.WriteAllBytesAsync(harness.Context.CoverFile, [5], token).ConfigureAwait(true);
+
+        var validation = await new ValidateStage().ExecuteAsync(harness.Context, token).ConfigureAwait(true);
+        var publish = await harness.FileService.PublishAsync(harness.Context, token).ConfigureAwait(true);
+
+        Assert.Equal("download.validate.no-resource", validation.Error?.Code);
+        Assert.Equal("download.publish.unvalidated", publish.Error?.Code);
+        Assert.True(File.Exists(nfo));
+        Assert.Empty(harness.Store.Current!.Output.PublishedArtifacts);
+        Assert.Null(harness.Store.History);
+    }
+
+    [Fact]
+    public async Task EmptyRequiredMediaCannotPassValidationWithAValidCover()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            validateArtifacts: false,
+            requestedContent: DownloadContentSelection.None with { Video = true, Cover = true }).ConfigureAwait(true);
+        var cover = await harness.StageCoverAsync(token).ConfigureAwait(true);
+        await File.WriteAllBytesAsync(harness.Output, [], token).ConfigureAwait(true);
+
+        var result = await DownloadPipeline.ExecuteStagesAsync(
+            [new ValidateStage(), harness.FinalizeStage], harness.Context, token).ConfigureAwait(true);
+
+        Assert.Equal("download.validate.media", result.Result.Error?.Code);
+        Assert.False(File.Exists(cover));
+        Assert.Empty(harness.Store.Current!.Output.PublishedArtifacts);
+        Assert.Null(harness.Store.History);
+    }
+
+    [Fact]
     public async Task CoverWithoutAvailableSubtitlesCompletesWithoutMedia()
     {
         var token = TestContext.Current.CancellationToken;

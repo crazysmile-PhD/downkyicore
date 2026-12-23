@@ -13,65 +13,37 @@ internal enum DownloadActionKind
     Cover
 }
 
-internal static class DownloadActionResultEvaluator
-{
-    public static ImmutableDictionary<DownloadActionKind, DownloadActionResultStatus> Evaluate(DownloadExecutionContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        var results = ImmutableDictionary.CreateBuilder<DownloadActionKind, DownloadActionResultStatus>();
-
-        Add(DownloadActionKind.Media, context.NeedsMedia, DownloadActionResultStatus.Failed);
-        Add(DownloadActionKind.Danmaku, context.NeedsDanmaku, DownloadActionResultStatus.Failed);
-        Add(DownloadActionKind.Subtitle, context.NeedsSubtitle, DownloadActionResultStatus.NoResource);
-        Add(DownloadActionKind.Cover, context.NeedsCover, DownloadActionResultStatus.NoResource);
-        return results.ToImmutable();
-
-        void Add(DownloadActionKind action, bool requested, DownloadActionResultStatus unavailable)
-        {
-            if (requested)
-            {
-                results.Add(action, HasOutput(context, action) ? DownloadActionResultStatus.Succeeded : unavailable);
-            }
-        }
-    }
-
-    public static bool HasOutput(DownloadExecutionContext context, DownloadActionKind action) =>
-        action switch
-        {
-            DownloadActionKind.Media => context.HasUsablePublishedMedia()
-                                        || context.MediaSucceeded && DownloadFileIntegrity.Check(context.OutputMedia).IsUsable,
-            DownloadActionKind.Danmaku => DownloadOutputLayout.GetDanmakuOutputPaths(
-                    context.WorkingBasePath,
-                    context.Input.DanmakuSettings.OutputFormat)
-                .All(output => context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind))
-                               || DownloadFileIntegrity.Check(output.File).IsUsable),
-            DownloadActionKind.Subtitle => HasUsableSubtitle(context),
-            DownloadActionKind.Cover => context.HasPublished("cover")
-                                        || context.HasPublished("page-cover")
-                                        || DownloadFileIntegrity.Check(context.CoverFile).IsUsable
-                                        || DownloadFileIntegrity.Check(context.PageCoverFile).IsUsable,
-            _ => throw new ArgumentOutOfRangeException(nameof(action))
-        };
-
-    private static bool HasUsableSubtitle(DownloadExecutionContext context) =>
-        context.PublishedArtifacts.Any(artifact =>
-            artifact.Key.StartsWith("subtitle:", StringComparison.Ordinal)
-            && context.CheckPublishedFile(artifact.Value).IsUsable)
-        || context.SubtitleFiles?.Any(file => DownloadFileIntegrity.Check(file).IsUsable) == true;
-}
-
 internal enum DownloadActionResultStatus
 {
     Succeeded,
-    NoResource,
-    Failed
+    NoResource
+}
+
+internal sealed record ValidatedDownloadArtifact(string Key, string Path, bool AlreadyPublished)
+{
+    public DownloadActionKind? Action => Key switch
+    {
+        "media" => DownloadActionKind.Media,
+        DownloadArtifactIdentity.DanmakuAssTransferKey or DownloadArtifactIdentity.DanmakuXmlTransferKey =>
+            DownloadActionKind.Danmaku,
+        DownloadArtifactIdentity.MainCoverTransferKey or DownloadArtifactIdentity.PageCoverTransferKey =>
+            DownloadActionKind.Cover,
+        _ when Key.StartsWith("subtitle:", StringComparison.Ordinal) => DownloadActionKind.Subtitle,
+        _ => null
+    };
 }
 
 internal sealed record DownloadActionExecutionSummary(
     ImmutableDictionary<DownloadActionKind, DownloadActionResultStatus> Results,
-    ImmutableArray<KeyValuePair<string, string>> PendingArtifacts)
+    ImmutableArray<ValidatedDownloadArtifact> Artifacts)
 {
+    public IEnumerable<ValidatedDownloadArtifact> PendingArtifacts =>
+        Artifacts.Where(artifact => !artifact.AlreadyPublished);
+
     public bool HasUsableOutput(DownloadExecutionContext context) =>
-        Results.Any(result => result.Value == DownloadActionResultStatus.Succeeded
-                              && DownloadActionResultEvaluator.HasOutput(context, result.Key));
+        Results.Any(result => result.Value == DownloadActionResultStatus.Succeeded &&
+            Artifacts.Where(artifact => artifact.Action == result.Key).All(artifact =>
+                context.PublishedArtifacts.TryGetValue(artifact.Key, out var destination)
+                    ? context.CheckPublishedFile(destination).IsUsable
+                    : !artifact.AlreadyPublished && DownloadFileIntegrity.Check(artifact.Path).IsUsable));
 }

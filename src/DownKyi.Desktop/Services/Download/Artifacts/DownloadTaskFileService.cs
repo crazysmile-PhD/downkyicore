@@ -103,30 +103,34 @@ internal sealed class DownloadTaskFileService
                 OperationErrorKind.Validation));
         }
 
-        var published = CheckPublishedDestinations(context);
-        if (!published.IsSuccess || validated.PendingArtifacts.IsEmpty)
+        var published = CheckPublishedDestinations(context, validated);
+        if (!published.IsSuccess || validated.Artifacts.All(artifact => artifact.AlreadyPublished))
         {
             return published;
         }
 
-        foreach (var (key, stagedFile) in validated.PendingArtifacts)
+        foreach (var artifact in validated.PendingArtifacts)
         {
-            if (context.PublishedArtifacts.ContainsKey(key))
+            if (context.PublishedArtifacts.ContainsKey(artifact.Key))
             {
                 continue;
             }
 
-            var result = await PublishFileAsync(context, key, stagedFile, cancellationToken).ConfigureAwait(true);
+            var result = await PublishFileAsync(context, artifact.Key, artifact.Path, cancellationToken).ConfigureAwait(true);
             if (!result.IsSuccess)
             {
                 return result;
             }
         }
 
-        return CheckPublishedDestinations(context);
+        return CheckPublishedDestinations(context, validated);
     }
 
-    internal static OperationResult CheckPublishedDestinations(DownloadExecutionContext context) =>
+    internal static OperationResult CheckPublishedDestinations(
+        DownloadExecutionContext context,
+        DownloadActionExecutionSummary validated) =>
+        validated.Artifacts.All(artifact => !artifact.AlreadyPublished ||
+            context.PublishedArtifacts.TryGetValue(artifact.Key, out var path) && path == artifact.Path) &&
         context.PublishedArtifacts.Values.All(path => context.CheckPublishedFile(path).IsUsable)
             ? OperationResult.Success()
             : OperationResult.Failure(new OperationError(

@@ -65,63 +65,64 @@ public sealed class ReleaseWorkflowArchitectureTests
         Assert.DoesNotContain("artifacts: artifacts/*", workflow, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ReleaseWorkflowUsesOnePackageChecksumSidecarOwner()
+    [Theory]
+    [InlineData("9.8.7", "9.8.7")]
+    [InlineData("9.8.7-beta.2", "9.8.7~beta.2")]
+    public void BuildAndValidationCoverTheSamePackages(string version, string nativeVersion)
     {
-        var releaseWorkflow = File.ReadAllText(
-            Path.Combine(RepositoryRoot, ".github", "workflows", "build.yml"));
-        var checksumWriter = File.ReadAllText(
-            Path.Combine(RepositoryRoot, "script", "write-package-checksum.ps1"));
+        var packages = ReleasePackageCatalogTestSupport.LoadPackages(version);
+        using var plan = ReleasePackageCatalogTestSupport.LoadBuildPlan(version);
+        var matrices = plan.RootElement.GetProperty("matrices");
+        JsonElement[] Targets(string name) =>
+            matrices.GetProperty(name).GetProperty("include").EnumerateArray().ToArray();
 
-        Assert.Equal(4, Regex.Count(releaseWorkflow, "write-package-checksum\\.ps1"));
-        Assert.DoesNotContain("Get-FileHash", releaseWorkflow, StringComparison.Ordinal);
-        Assert.Contains("Get-FileHash", checksumWriter, StringComparison.Ordinal);
-        Assert.Contains(".ToLowerInvariant()", checksumWriter, StringComparison.Ordinal);
-        Assert.Contains("$hash  $($package.Name)", checksumWriter, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ReleasePackageIdentityHasOneScriptOwner()
-    {
-        var packages = ReleasePackageCatalogTestSupport.LoadPackages("9.8.7");
-        var validationMatrix = ReleasePackageCatalogTestSupport.LoadValidationMatrix("9.8.7");
-        var validator = File.ReadAllText(
-            Path.Combine(RepositoryRoot, "script", "validate-build-run-artifacts.ps1"));
-        var assembler = File.ReadAllText(
-            Path.Combine(RepositoryRoot, "script", "assemble-release-assets.ps1"));
-        var resolver = File.ReadAllText(
-            Path.Combine(RepositoryRoot, "script", "resolve-release-plan.ps1"));
-
+        var builds = Targets("windows").Concat(Targets("linux")).Concat(Targets("macos")).ToArray();
         Assert.Equal(9, packages.Length);
-        Assert.Equal(packages.Length, packages.Select(package => package.PackageName).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(packages.Length, builds.Length);
         Assert.Equal(packages.Length, packages.Select(package => package.ManifestName).Distinct(StringComparer.Ordinal).Count());
-
-        var expectedScopes = packages.Select(package => package.Scope)
-            .Append("Inventory")
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        Assert.Equal(
-            expectedScopes,
-            validationMatrix.Include.Select(target => target.Scope).Order(StringComparer.Ordinal).ToArray());
-
-        var matrixArtifacts = validationMatrix.Include
-            .SelectMany(target => new[] { target.Pattern, target.Pattern2, target.Pattern3 })
-            .Where(pattern => pattern.Length > 0 && pattern != "*")
-            .ToHashSet(StringComparer.Ordinal);
         foreach (var package in packages)
         {
-            var artifactName = package.Transport is null
-                ? package.PackageName
-                : package.Transport.Replace(".transport.tar", "-transport", StringComparison.Ordinal);
-            Assert.Contains(artifactName, matrixArtifacts);
+            var build = Assert.Single(builds, row => row.GetProperty("name").GetString() == package.PackageName);
+            Assert.Equal(package.Scope, build.GetProperty("scope").GetString());
+            Assert.Equal(package.RuntimeIdentifier.Split('-')[1], build.GetProperty("cpu").GetString());
+            Assert.Equal(package.Kind, build.GetProperty("kind").GetString());
+            Assert.Equal(package.ManifestName, build.GetProperty("manifest").GetString());
+            Assert.Equal(package.Transport, build.GetProperty("transport").GetString());
+            var artifact = package.Transport?.Replace(".transport.tar", "-transport", StringComparison.Ordinal)
+                ?? package.PackageName;
+            Assert.Equal(artifact, build.GetProperty("artifact").GetString());
         }
 
-        Assert.Contains("Get-ReleasePackageCatalog", validator, StringComparison.Ordinal);
-        Assert.Contains("Get-ReleasePackageCatalog", assembler, StringComparison.Ordinal);
-        Assert.Contains("Get-ReleaseValidationMatrix", resolver, StringComparison.Ordinal);
-        Assert.DoesNotContain("publish-manifest-win-x64.json", validator, StringComparison.Ordinal);
-        Assert.DoesNotContain("publish-manifest-win-x64.json", assembler, StringComparison.Ordinal);
+        Assert.Equal(
+            new[]
+            {
+                $"DownKyi-{nativeVersion}-1.aarch64.AppImage", $"DownKyi-{nativeVersion}-1.x86_64.AppImage",
+                $"downkyi_{nativeVersion}-1.x86_64.rpm", $"downkyi_{nativeVersion}-1_amd64.deb",
+                $"downkyi_{nativeVersion}-1_arm64.deb"
+            },
+            Targets("linux").Select(row => row.GetProperty("nativeName").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            Targets("linux").Where(row => row.GetProperty("cpu").GetString() == "arm64").Select(row => row.GetRawText()),
+            Targets("linuxArm64").Select(row => row.GetRawText()));
+        Assert.Equal(
+            ["arm64:ubuntu-26.04-arm", "x64:ubuntu-26.04"],
+            Targets("linuxRuntime").Select(row => $"{row.GetProperty("cpu")}:{row.GetProperty("runner")}").Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["arm64:macos-15", "x64:macos-15-intel"],
+            Targets("macos").Select(row => $"{row.GetProperty("cpu")}:{row.GetProperty("os")}").Order(StringComparer.Ordinal));
+
+        var scopes = Targets("validation");
+        Assert.Equal("*", Assert.Single(scopes, row => row.GetProperty("scope").GetString() == "Inventory")
+            .GetProperty("pattern").GetString());
+        var byScope = builds.GroupBy(row => row.GetProperty("scope").GetString(), StringComparer.Ordinal).ToArray();
+        Assert.Equal(byScope.Length + 1, scopes.Length);
+        foreach (var scope in byScope)
+        {
+            var target = Assert.Single(scopes, row => row.GetProperty("scope").GetString() == scope.Key);
+            var names = scope.Select(row => row.GetProperty("artifact").GetString()).ToArray();
+            var expected = names.Length == 1 ? names[0] : "{" + string.Join(',', names) + "}";
+            Assert.Equal(expected, target.GetProperty("pattern").GetString());
+        }
     }
 
     [Fact]
@@ -138,17 +139,16 @@ public sealed class ReleaseWorkflowArchitectureTests
             2);
         var releasePlan = GetYamlBlock(
             workflow.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'),
-            "  release-plan:",
+            "  prepare-release:",
             2);
 
-        Assert.Contains(
-            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-            preRelease);
+        AssertDependencies(preRelease, "prepare-release", "build-windows", "build-linux", "validate-linux-arm64",
+            "build-macos", "watermark-linux-runtime");
         Assert.Contains("      fail-fast: false", preRelease);
-        Assert.Contains("      matrix: ${{ fromJSON(needs.release-plan.outputs.validation_matrix) }}", preRelease);
+        Assert.Contains("      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices).validation }}", preRelease);
         Assert.Contains(releasePlan, line => line.Contains("./script/resolve-release-plan.ps1", StringComparison.Ordinal));
-        Assert.Contains(releasePlan, line => line.Contains("validation_matrix=$matrix", StringComparison.Ordinal));
-        Assert.Contains("      - name: Download all artifacts from this Build run", preRelease);
+        Assert.Contains("          pattern: ${{ matrix.pattern }}", preRelease);
+        Assert.Contains("        if: ${{ matrix.scope == 'Inventory' }}", preRelease);
         Assert.Contains("          merge-multiple: true", preRelease);
         Assert.Contains(
             preRelease,
@@ -173,7 +173,7 @@ public sealed class ReleaseWorkflowArchitectureTests
             diagnosticsUpload);
         Assert.Contains("          if-no-files-found: ignore", diagnosticsUpload);
 
-        Assert.Contains("    needs: [changelog, pre-release-validation]", release);
+        AssertDependencies(release, "prepare-release", "pre-release-validation");
         Assert.Contains(
             release,
             line => line.Contains("./script/validate-build-run-artifacts.ps1", StringComparison.Ordinal));
@@ -185,8 +185,35 @@ public sealed class ReleaseWorkflowArchitectureTests
             string.Join('\n', release),
             "./script/validate-build-run-artifacts.ps1",
             "./script/assemble-release-assets.ps1",
-            "artifacts: artifacts/release-assets/*",
-            "./script/verify-published-release.ps1");
+            "Write-ReleaseEvidence",
+            "uses: $/.github/actions/upload-artifact",
+            "artifacts: artifacts/release-assets/*");
+    }
+
+    [Fact]
+    public void ReleaseReadbackConsumesOnlyThePublishingAttemptsEvidenceWithReadAccess()
+    {
+        var lines = NormalizeWorkflowLines(ReadWorkflow("build.yml"));
+        var publisher = GetYamlBlock(lines, "  release:", 2);
+        var verifier = GetYamlBlock(lines, "  verify-release:", 2);
+
+        AssertJobConditionContains(publisher, "github.event_name == 'push'", "startsWith(github.ref, 'refs/tags/')");
+        Assert.Single(lines, line => line.Trim() == "contents: write");
+        Assert.Contains("      contents: write", publisher);
+        Assert.Contains("          if-no-files-found: error", publisher);
+        Assert.Contains("          name: ${{ steps.evidence.outputs.name }}", publisher);
+        Assert.Contains("      evidence_name: ${{ steps.evidence.outputs.name }}", publisher);
+        Assert.Contains("      evidence_sha256: ${{ steps.evidence.outputs.sha256 }}", publisher);
+        AssertDependencies(verifier, "release");
+        Assert.Contains("      contents: read", verifier);
+        Assert.Contains("          name: ${{ needs.release.outputs.evidence_name }}", verifier);
+        Assert.Contains("          EVIDENCE_SHA256: ${{ needs.release.outputs.evidence_sha256 }}", verifier);
+        Assert.DoesNotContain(verifier, line => line.Contains("run_attempt", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("/actions/release", StringComparison.Ordinal) ||
+            line.Contains("assemble-release-assets", StringComparison.Ordinal) ||
+            line.Contains("continue-on-error", StringComparison.Ordinal));
+        AssertInOrder(string.Join('\n', verifier),
+            "validate-release-subject.ps1", "actions/download-artifact", "verify-published-release.ps1", "-EvidencePath");
     }
 
     [Fact]
@@ -369,11 +396,25 @@ public sealed class ReleaseWorkflowArchitectureTests
         Assert.Contains("    needs: external-assets-preflight", releaseGate);
         Assert.DoesNotContain(releaseGate, line =>
             GetIndent(line) == 4 && line.TrimStart().StartsWith("if:", StringComparison.Ordinal));
-        Assert.Contains(
-            "    needs: [changelog, release-plan, build-windows, build-linux, validate-linux-arm64, build-macos, watermark-linux-runtime]",
-            preRelease);
+        var preparation = GetYamlBlock(lines, "  prepare-release:", 2);
+        AssertDependencies(preparation, "release-gate");
+        AssertJobConditionContains(preparation, "needs.release-gate.result == 'success'");
+        foreach (var (jobName, matrix) in new[]
+                 {
+                     ("build-windows", "windows"), ("build-linux-publish", "linuxRuntime"),
+                     ("watermark-linux-runtime", "linuxRuntime"), ("build-linux", "linux"),
+                     ("validate-linux-arm64", "linuxArm64"), ("build-macos", "macos")
+                 })
+        {
+            var job = GetYamlBlock(lines, $"  {jobName}:", 2);
+            Assert.Contains("      matrix: ${{ fromJSON(needs.prepare-release.outputs.matrices)." + matrix + " }}", job);
+            Assert.Contains("prepare-release", JobDependencies(job));
+        }
+
+        AssertDependencies(preRelease, "prepare-release", "build-windows", "build-linux", "validate-linux-arm64",
+            "build-macos", "watermark-linux-runtime");
         AssertJobConditionContains(preRelease, "github.event_name != 'pull_request'");
-        Assert.Contains("    needs: [changelog, pre-release-validation]", release);
+        AssertDependencies(release, "prepare-release", "pre-release-validation");
         AssertJobConditionContains(release, "startsWith(github.ref, 'refs/tags/')");
     }
 
@@ -429,7 +470,7 @@ public sealed class ReleaseWorkflowArchitectureTests
             line => line.Contains("artifacts/publish/win-${{ matrix.cpu }}/ffmpeg", StringComparison.Ordinal));
         Assert.Contains(FindWorkflowStep(mac, "Test published FFmpeg watermark paths"),
             line => line.Contains("script/macos/哔哩下载姬.app/Contents/MacOS/ffmpeg", StringComparison.Ordinal));
-        Assert.Contains(linux, line => line.Contains("needs: build-linux-publish", StringComparison.Ordinal));
+        AssertDependencies(linux, "prepare-release", "build-linux-publish");
         Assert.Contains(linux, line => line.Contains("linux-${{ matrix.cpu }}-canonical-publish", StringComparison.Ordinal));
         Assert.Contains(linux, line => line.Contains("artifacts/publish/linux-${{ matrix.cpu }}/ffmpeg", StringComparison.Ordinal));
     }
@@ -670,8 +711,7 @@ public sealed class ReleaseWorkflowArchitectureTests
             StringComparison.Ordinal);
         Assert.Contains("Resolve signing identity", workflow, StringComparison.Ordinal);
         Assert.Contains("MACOS_ADHOC_SIGNING: ${{ env.HAS_MACOS_SIGNING != 'true' }}", workflow, StringComparison.Ordinal);
-        Assert.Contains("os: macos-15-intel", workflow, StringComparison.Ordinal);
-        Assert.Contains("os: macos-15", workflow, StringComparison.Ordinal);
+        Assert.Contains("runs-on: ${{ matrix.os }}", workflow, StringComparison.Ordinal);
         Assert.Contains("Run macOS packaging regressions", workflow, StringComparison.Ordinal);
         Assert.Contains("Validate mounted and installed macOS package contracts", workflow, StringComparison.Ordinal);
         AssertInOrder(
@@ -1065,6 +1105,15 @@ public sealed class ReleaseWorkflowArchitectureTests
             .Replace(@"\?", "[^/]", StringComparison.Ordinal);
         return Regex.IsMatch(path, $"\\A{pattern}\\z", RegexOptions.CultureInvariant);
     }
+
+    private static string[] JobDependencies(IReadOnlyList<string> job)
+    {
+        var needs = Assert.Single(job, line => line.StartsWith("    needs: ", StringComparison.Ordinal));
+        return needs["    needs: ".Length..].Trim('[', ']').Split(',', StringSplitOptions.TrimEntries);
+    }
+
+    private static void AssertDependencies(IReadOnlyList<string> job, params string[] expected) =>
+        Assert.Equal(expected.Order(StringComparer.Ordinal), JobDependencies(job).Order(StringComparer.Ordinal));
 
     private static void AssertJobConditionContains(
         IReadOnlyList<string> job,

@@ -30,7 +30,7 @@ $expectedVersion = (Get-Content -LiteralPath (Join-Path $repositoryRoot 'version
 $versionInfo = & (Join-Path $PSScriptRoot 'resolve-release-version.ps1') -Version $expectedVersion
 $package = (Resolve-Path -LiteralPath $PackagePath).Path
 $expectedManifestPath = (Resolve-Path -LiteralPath $ExpectedManifestPath).Path
-$approvedManifestPath = [IO.Path]::GetFullPath($OutputPath)
+$approvedManifestPath = [IO.Path]::GetFullPath($OutputPath, $PWD.ProviderPath)
 if ([String]::Equals($expectedManifestPath, $approvedManifestPath, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Expected and approved publish manifest paths must be distinct.'
 }

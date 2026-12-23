@@ -184,7 +184,7 @@ public sealed class DownloadArtifactStageTests
             [context.Stage, new ValidateStage()], resumed, token).ConfigureAwait(true);
 
         Assert.True(run.Result.IsSuccess, run.Result.Error?.Code);
-        Assert.Equal(pendingFile, Assert.Single(resumed.ValidatedOutput!.PendingArtifacts).Value);
+        Assert.Equal(pendingFile, Assert.Single(resumed.ValidatedOutput!.PendingArtifacts).Path);
         Assert.Equal("verified version", await File.ReadAllTextAsync(pendingFile, token).ConfigureAwait(true));
     }
 
@@ -428,12 +428,12 @@ public sealed class DownloadArtifactStageTests
         Assert.Equal(2, requests.Count);
         var staged = Assert.Single(execution.ValidatedOutput!.PendingArtifacts);
         Assert.Equal(missingKey, staged.Key);
-        Assert.Equal(execution.WorkingBasePath + missingExtension, staged.Value);
-        Assert.True(File.Exists(staged.Value));
+        Assert.Equal(execution.WorkingBasePath + missingExtension, staged.Path);
+        Assert.True(File.Exists(staged.Path));
         Assert.False(File.Exists(output + missingExtension));
         Assert.False(File.Exists(execution.WorkingBasePath + retainedExtension));
         var task = await context.GetTaskAsync().ConfigureAwait(true);
-        Assert.Equal(staged, Assert.Single(task.Plan.TransferFiles));
+        Assert.Equal(new KeyValuePair<string, string>(staged.Key, staged.Path), Assert.Single(task.Plan.TransferFiles));
         if (format == DanmakuOutputFormat.AssAndXml)
         {
             Assert.Equal(retainedContent, await File.ReadAllTextAsync(output + retainedExtension, token));
@@ -492,7 +492,8 @@ public sealed class DownloadArtifactStageTests
 
         Assert.True(run.Result.IsSuccess, run.Result.Error?.Message);
         Assert.Equal(original, await File.ReadAllTextAsync(assPath, token));
-        Assert.Equal(2, resumed.ValidatedOutput!.PendingArtifacts.Length);
+        Assert.Equal(2, resumed.ValidatedOutput!.Artifacts.Length);
+        Assert.All(resumed.ValidatedOutput.Artifacts, artifact => Assert.False(artifact.AlreadyPublished));
         Assert.True(File.Exists(resumed.WorkingBasePath + ".xml"));
     }
 
