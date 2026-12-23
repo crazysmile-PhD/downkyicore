@@ -195,6 +195,56 @@ public sealed class DownloadPipelineCommitBoundaryTests
     }
 
     [Fact]
+    public async Task ValidatedCoverRemainsPublishedWhenMediaCollidesAndIsRetried()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            markArtifactsValidated: false,
+            requestedContent: DownloadContentSelection.None with { Audio = true, Video = true, Cover = true }).ConfigureAwait(true);
+        var cover = await harness.StageCoverAsync(token).ConfigureAwait(true);
+        await File.WriteAllBytesAsync(harness.PublishedOutput, [91], token).ConfigureAwait(true);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [new ValidateStage(), harness.FinalizeStage], harness.Context, token).ConfigureAwait(true);
+
+        Assert.Equal("download.publish.collision", run.Result.Error?.Code);
+        Assert.True(File.Exists(cover));
+        Assert.Equal(cover, harness.Store.Current?.Output.PublishedArtifacts["cover"]);
+        Assert.Equal("media", harness.Store.Current?.Output.PublishingArtifact?.Key);
+        Assert.Null(harness.Store.History);
+        harness.AssertSourcesAndSidecarsExist();
+
+        File.Delete(harness.PublishedOutput);
+        var retry = await harness.FinalizeStage.ExecuteAsync(harness.Context, token).ConfigureAwait(true);
+
+        Assert.True(retry.IsSuccess, retry.Error?.Message);
+        Assert.Equal(cover, harness.Store.History?.PublishedArtifacts["cover"]);
+        Assert.Equal(harness.PublishedOutput, harness.Store.History?.PublishedArtifacts["media"]);
+        harness.AssertSourcesAndSidecarsDeleted();
+    }
+
+    [Fact]
+    public async Task CoverWithoutAvailableSubtitlesCompletesWithoutMedia()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var harness = await CommitBoundaryHarness.CreateAsync(
+            markArtifactsValidated: false,
+            requestedContent: DownloadContentSelection.None with { Subtitle = true, Cover = true }).ConfigureAwait(true);
+        var cover = await harness.StageCoverAsync(token).ConfigureAwait(true);
+
+        var run = await DownloadPipeline.ExecuteStagesAsync(
+            [new ValidateStage(), harness.FinalizeStage], harness.Context, token).ConfigureAwait(true);
+
+        Assert.True(run.Result.IsSuccess, run.Result.Error?.Message);
+        Assert.NotNull(harness.Store.History);
+        var published = Assert.Single(harness.Store.History.PublishedArtifacts);
+        Assert.Equal("cover", published.Key);
+        Assert.Equal(cover, published.Value);
+        Assert.True(File.Exists(cover));
+        Assert.False(File.Exists(harness.PublishedOutput));
+    }
+
+    [Fact]
     public async Task PublishCollisionPreservesForeignDestinationAndCompletedStaging()
     {
         using var harness = await CommitBoundaryHarness.CreateAsync().ConfigureAwait(true);
@@ -336,7 +386,8 @@ public sealed class DownloadPipelineCommitBoundaryTests
         public static async Task<CommitBoundaryHarness> CreateAsync(
             bool rejectCompletion = false,
             bool rejectPublishingStart = false,
-            bool markArtifactsValidated = true)
+            bool markArtifactsValidated = true,
+            DownloadContentSelection? requestedContent = null)
         {
             var directory = Path.Combine(
                 Path.GetTempPath(),
@@ -359,7 +410,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
                 Id = taskId.Value,
                 FilePath = Path.Combine(directory, "output")
             };
-            downloadBase.NeedDownloadContent = DownloadContentSelection.None with
+            downloadBase.NeedDownloadContent = requestedContent ?? DownloadContentSelection.None with
             {
                 Audio = true,
                 Video = true
@@ -394,11 +445,14 @@ public sealed class DownloadPipelineCommitBoundaryTests
             var video = CreateTransferFile(context.StagingDirectory, "video.m4s");
             var output = context.WorkingBasePath + ".mp4";
             var publishedOutput = Path.Combine(directory, "output.mp4");
-            File.WriteAllBytes(output, [7, 8, 9]);
-            context.AudioFile = audio;
-            context.VideoFile = video;
-            context.OutputMedia = output;
-            context.MediaSucceeded = true;
+            if (context.NeedsMedia)
+            {
+                File.WriteAllBytes(output, [7, 8, 9]);
+                context.AudioFile = audio;
+                context.VideoFile = video;
+                context.OutputMedia = output;
+                context.MediaSucceeded = true;
+            }
             if (markArtifactsValidated)
             {
                 context.MarkArtifactsValidated();
@@ -433,6 +487,15 @@ public sealed class DownloadPipelineCommitBoundaryTests
                 output,
                 publishedOutput,
                 staging);
+        }
+
+        public async Task<string> StageCoverAsync(CancellationToken token)
+        {
+            var staged = Context.WorkingBasePath + ".jpg";
+            await File.WriteAllBytesAsync(staged, [1, 2, 3], token).ConfigureAwait(true);
+            Context.CoverFile = staged;
+            Context.RecordUnpublishedArtifact("cover", staged);
+            return Path.ChangeExtension(PublishedOutput, ".jpg");
         }
 
         public DownloadPipeline CreatePipeline(ILogger logger, params IDownloadPipelineStage[] stages)
