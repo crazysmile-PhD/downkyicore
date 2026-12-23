@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net.Http;
-using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using DownKyi.Application.Bilibili;
@@ -91,7 +90,7 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
             if (assFile != null)
             {
                 var text = converter.CreateAss(subtitleConfig, danmakus, cancellationToken);
-                await File.WriteAllTextAsync(assFile, text, new UTF8Encoding(false), cancellationToken)
+                await DownloadArtifactWriter.WriteStagedTextAsync(assFile, text, cancellationToken)
                     .ConfigureAwait(false);
             }
 

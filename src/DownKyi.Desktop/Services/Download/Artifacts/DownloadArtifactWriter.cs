@@ -115,6 +115,47 @@ internal sealed class DownloadArtifactWriter
         }
     }
 
+    internal static Task WriteStagedTextAsync(string path, string text, CancellationToken cancellationToken) =>
+        WriteStagedFileAsync(path, async (output, token) =>
+        {
+            var writer = new StreamWriter(output, leaveOpen: true);
+            await using (writer.ConfigureAwait(false))
+            {
+                await writer.WriteAsync(text.AsMemory(), token).ConfigureAwait(false);
+            }
+        }, cancellationToken);
+
+    internal static async Task WriteStagedFileAsync(
+        string path,
+        Func<Stream, CancellationToken, Task> write,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var temporaryPath = path + ".download";
+        if (File.Exists(temporaryPath))
+        {
+            File.Delete(temporaryPath);
+        }
+
+        var output = new FileStream(
+            temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+        try
+        {
+            await using (output.ConfigureAwait(false))
+            {
+                await write(output, cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporaryPath);
+            throw;
+        }
+    }
+
     public Task<OperationResult<DownloadArtifactWriteResult>> DownloadDanmakuAsync(
         DownloadTaskId taskId, DownloadTaskMetadata metadata,
         IReadOnlyList<DownloadDanmakuOutputPath> outputs, DanmakuApplicationSettings settings,
@@ -123,8 +164,10 @@ internal sealed class DownloadArtifactWriter
 
     public Task<OperationResult<DownloadSubtitleWriteResult>> DownloadSubtitleAsync(
         DownloadTaskId taskId, DownloadTaskMetadata metadata, string outputBasePath,
-        DownloadContentSelection content, CancellationToken cancellationToken) =>
-        _subtitle.DownloadSubtitleAsync(taskId, metadata, outputBasePath, content, cancellationToken);
+        DownloadContentSelection content, DownloadSubtitleWriteResult reusable,
+        IReadOnlyDictionary<string, string> missingPublishedArtifacts, CancellationToken cancellationToken) =>
+        _subtitle.DownloadSubtitleAsync(
+            taskId, metadata, outputBasePath, content, reusable, missingPublishedArtifacts, cancellationToken);
 
     public Task<OperationResult<DownloadArtifactWriteResult>> GenerateNfoFileAsync(
         DownloadTaskId taskId, string nfoFile, DownloadNfoRequest metadata,

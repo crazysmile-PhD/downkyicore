@@ -52,26 +52,19 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             var danmakuOutputs = DownloadOutputLayout.GetDanmakuOutputPaths(
                 context.WorkingBasePath,
                 input.DanmakuSettings.OutputFormat);
-            var canReuseOutputs = danmakuOutputs.All(output =>
-                context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind)) ||
-                IsDanmakuOutputUsable(output));
-            if (!canReuseOutputs && danmakuOutputs.Any(output =>
-                    context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind))))
+            var missingOutputs = danmakuOutputs
+                .Where(output => !context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind))
+                                 && !IsDanmakuOutputUsable(output))
+                .ToArray();
+            if (missingOutputs.Length > 0)
             {
-                return StageFailure(OperationError.Unexpected(
-                    "download.artifact.danmaku.snapshot-incomplete",
-                    "The shared danmaku snapshot is incomplete and cannot be recreated safely."));
-            }
-
-            var danmakuResult = canReuseOutputs
-                ? OperationResult.Success(DownloadArtifactWriteResult.Created(
-                    danmakuOutputs.Select(output => output.File).ToArray()))
-                : await _artifactWriter.DownloadDanmakuAsync(
-                    context.TaskId, input.Metadata, danmakuOutputs,
+                var danmakuResult = await _artifactWriter.DownloadDanmakuAsync(
+                    context.TaskId, input.Metadata, missingOutputs,
                     input.DanmakuSettings, cancellationToken).ConfigureAwait(true);
-            if (!danmakuResult.IsSuccess)
-            {
-                return StageFailure(danmakuResult.Error);
+                if (!danmakuResult.IsSuccess)
+                {
+                    return StageFailure(danmakuResult.Error);
+                }
             }
 
             foreach (var output in danmakuOutputs)
@@ -94,11 +87,9 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
                 context,
                 "DownloadingSubtitle",
                 cancellationToken).ConfigureAwait(true);
-            var subtitleResult = TryGetReusableSubtitles(context, out var reusableSubtitles)
-                ? OperationResult.Success(reusableSubtitles)
-                : await _artifactWriter.DownloadSubtitleAsync(
-                    context.TaskId, input.Metadata, context.WorkingBasePath,
-                    input.RequestedContent, cancellationToken).ConfigureAwait(true);
+            var subtitleResult = await _artifactWriter.DownloadSubtitleAsync(
+                context.TaskId, input.Metadata, context.WorkingBasePath, input.RequestedContent,
+                GetReusableSubtitles(context), context.MissingPublishedArtifacts, cancellationToken).ConfigureAwait(true);
             if (!subtitleResult.TryGetValue(out var subtitles))
             {
                 return StageFailure(subtitleResult.Error);
@@ -172,6 +163,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
 
         var existing = candidates.Where(candidate =>
             context.HasPublished(candidate.Key)
+            || context.MissingPublishedArtifacts.ContainsKey(candidate.Key)
             || context.StagingDirectory != null
             && DownloadFileIntegrity.Check(candidate.File).IsUsable).ToArray();
         return await DownloadCoverCandidatesAsync(
@@ -256,14 +248,11 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         return result;
     }
 
-    private static bool TryGetReusableSubtitles(
-        DownloadExecutionContext context,
-        out DownloadSubtitleWriteResult result)
+    private static DownloadSubtitleWriteResult GetReusableSubtitles(DownloadExecutionContext context)
     {
-        if (context.StagingDirectory == null)
+        if (context.StagingDirectory == null && context.PublishedArtifacts.Count == 0)
         {
-            result = DownloadSubtitleWriteResult.NotAvailable();
-            return false;
+            return DownloadSubtitleWriteResult.NotAvailable();
         }
 
         var trackFiles = new Dictionary<long, string>();
@@ -318,13 +307,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             defaultFile = stagedDefault;
         }
 
-        var requested = context.Input.RequestedContent;
-        var isComplete = requested.SelectedSubtitleTrackIds is { } selectedTrackIds
-            ? selectedTrackIds.All(trackFiles.ContainsKey)
-              && (requested.DefaultSubtitleTrackId == null || defaultFile != null)
-            : trackFiles.Count > 0 && defaultFile != null;
-        result = DownloadSubtitleWriteResult.Created(trackFiles, defaultFile);
-        return isComplete;
+        return DownloadSubtitleWriteResult.Created(trackFiles, defaultFile);
     }
 
     private static OperationResult<DownloadStageResult> StageFailure(OperationError? error)

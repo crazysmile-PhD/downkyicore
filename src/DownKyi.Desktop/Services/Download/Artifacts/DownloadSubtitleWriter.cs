@@ -21,35 +21,53 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         DownloadTaskMetadata metadata,
         string outputBasePath,
         DownloadContentSelection content,
+        DownloadSubtitleWriteResult reusable,
+        IReadOnlyDictionary<string, string> missingPublishedArtifacts,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
         ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(reusable);
+        ArgumentNullException.ThrowIfNull(missingPublishedArtifacts);
 
-        var trackFiles = new Dictionary<long, string>();
-        string? defaultSubtitleSource = null;
+        var trackFiles = new Dictionary<long, string>(reusable.TrackFiles);
+        var selectedIds = GetRequestedTrackIds(content, reusable, missingPublishedArtifacts);
+        var needsAutomaticDefault = content.SelectedSubtitleTrackIds == null && reusable.DefaultFile == null;
         Exception? parseFailure = null;
         SubtitleFetchResult fetchResult;
         try
         {
-            fetchResult = await WbiRequestExecutor.ExecuteAsync(
-                wbiKeyProvider,
-                (keys, unixTimeSeconds) => client.GetSubtitleSelectionAsync(
-                    keys,
-                    unixTimeSeconds,
-                    metadata.Media.Avid,
-                    metadata.Media.Bvid,
-                    metadata.Media.Cid,
-                    e => parseFailure ??= e,
-                    cancellationToken,
-                    content.SelectedSubtitleTrackIds is { } selectedIds ? selectedIds : null,
-                    new SubtitleTrackPreference(
-                        content.PreferredSubtitleLanguage,
-                        content.PreferredSubtitleType)),
-                TimeProvider.System,
-                cancellationToken).ConfigureAwait(false);
+            if (selectedIds != null && selectedIds.All(trackFiles.ContainsKey)
+                && (!needsAutomaticDefault || selectedIds.Count == 1))
+            {
+                fetchResult = new SubtitleFetchResult([], selectedIds)
+                {
+                    FirstTrackId = needsAutomaticDefault ? selectedIds.Single() : null
+                };
+            }
+            else
+            {
+                var reusableIds = trackFiles.Keys.ToHashSet();
+                fetchResult = await WbiRequestExecutor.ExecuteAsync(
+                    wbiKeyProvider,
+                    (keys, unixTimeSeconds) => client.GetSubtitleSelectionAsync(
+                        keys,
+                        unixTimeSeconds,
+                        metadata.Media.Avid,
+                        metadata.Media.Bvid,
+                        metadata.Media.Cid,
+                        e => parseFailure ??= e,
+                        cancellationToken,
+                        selectedIds,
+                        new SubtitleTrackPreference(
+                            content.PreferredSubtitleLanguage,
+                            content.PreferredSubtitleType),
+                        reusableIds),
+                    TimeProvider.System,
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -87,9 +105,12 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                 "The subtitle response contained duplicate track identifiers.");
         }
 
-        var hasMissingSelectedTrack = !returnedTrackIds.SetEquals(fetchResult.ExpectedTrackIds);
-        var hasMissingDefaultTrack = content.DefaultSubtitleTrackId is { } defaultTrackId
-                                     && !returnedTrackIds.Contains(defaultTrackId);
+        var defaultTrackId = needsAutomaticDefault ? fetchResult.FirstTrackId : content.DefaultSubtitleTrackId;
+        var hasMissingSelectedTrack = !returnedTrackIds.SetEquals(
+            fetchResult.ExpectedTrackIds.Where(id => !trackFiles.ContainsKey(id)));
+        var hasMissingDefaultTrack = defaultTrackId is { } defaultId
+            ? !returnedTrackIds.Contains(defaultId) && !trackFiles.ContainsKey(defaultId)
+            : needsAutomaticDefault && trackFiles.Count > 0;
         if (hasMissingSelectedTrack || hasMissingDefaultTrack)
         {
             logger.LogWarningMessage("Not all selected subtitle tracks were returned for the download task.");
@@ -98,7 +119,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                 "One or more selected subtitle tracks were not available.");
         }
 
-        if (subRipTexts.Count == 0)
+        if (subRipTexts.Count == 0 && trackFiles.Count == 0)
         {
             logger.LogWarningMessage("No usable subtitles were returned for the download task.");
             return OperationResult.Success(DownloadSubtitleWriteResult.NotAvailable());
@@ -113,12 +134,18 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             subtitle => subtitle.TrackId,
             subtitle =>
             {
+                if (missingPublishedArtifacts.TryGetValue(GetSubtitleArtifactKey(subtitle.TrackId), out var original))
+                {
+                    return Path.Combine(Path.GetDirectoryName(outputBasePath)!, Path.GetFileName(original));
+                }
+
                 var fileLabel = duplicateLanguageDescriptions.Contains(subtitle.LanDoc)
                     ? $"{subtitle.LanDoc}_{subtitle.TrackId}"
                     : subtitle.LanDoc;
                 return DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, fileLabel);
             });
-        if (outputFiles.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputFiles.Count)
+        if (outputFiles.Values.Concat(trackFiles.Values).Select(Path.GetFileName)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputFiles.Count + trackFiles.Count)
         {
             return SubtitleArtifactFailure(
                 "download.artifact.subtitle.duplicate-output",
@@ -135,7 +162,8 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                     GetSubtitleTrackTransferKey(subRip.TrackId),
                     srtFile,
                     cancellationToken).ConfigureAwait(false);
-                await File.WriteAllTextAsync(srtFile, subRip.SrtString, cancellationToken).ConfigureAwait(false);
+                await DownloadArtifactWriter.WriteStagedTextAsync(srtFile, subRip.SrtString, cancellationToken)
+                    .ConfigureAwait(false);
                 var integrity = DownloadFileIntegrity.Check(srtFile);
                 if (!integrity.IsUsable)
                 {
@@ -145,10 +173,6 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                 }
 
                 trackFiles.Add(subRip.TrackId, srtFile);
-                if (subRip.TrackId == content.DefaultSubtitleTrackId)
-                {
-                    defaultSubtitleSource = srtFile;
-                }
             }
             catch (IOException e)
             {
@@ -166,12 +190,8 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             }
         }
 
-        var defaultSubtitleSourceToWrite = defaultSubtitleSource ??
-                                           (content.SelectedSubtitleTrackIds == null
-                                               ? trackFiles.Values.First()
-                                               : null);
-        string? defaultSubtitleFile = null;
-        if (defaultSubtitleSourceToWrite != null)
+        var defaultSubtitleFile = reusable.DefaultFile;
+        if (defaultSubtitleFile == null && defaultTrackId is { } sourceId)
         {
             defaultSubtitleFile = DownloadOutputLayout.GetDefaultSubtitlePath(outputBasePath);
             try
@@ -181,7 +201,14 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                     DefaultSubtitleTransferKey,
                     defaultSubtitleFile,
                     cancellationToken).ConfigureAwait(false);
-                File.Copy(defaultSubtitleSourceToWrite, defaultSubtitleFile, true);
+                await DownloadArtifactWriter.WriteStagedFileAsync(defaultSubtitleFile, async (output, token) =>
+                {
+                    var source = File.OpenRead(trackFiles[sourceId]);
+                    await using (source.ConfigureAwait(false))
+                    {
+                        await source.CopyToAsync(output, token).ConfigureAwait(false);
+                    }
+                }, cancellationToken).ConfigureAwait(false);
                 var integrity = DownloadFileIntegrity.Check(defaultSubtitleFile);
                 if (!integrity.IsUsable)
                 {
@@ -209,6 +236,33 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         return OperationResult.Success(DownloadSubtitleWriteResult.Created(
             trackFiles,
             defaultSubtitleFile));
+    }
+
+    private static IReadOnlyCollection<long>? GetRequestedTrackIds(
+        DownloadContentSelection content,
+        DownloadSubtitleWriteResult reusable,
+        IReadOnlyDictionary<string, string> missingPublishedArtifacts)
+    {
+        if (content.SelectedSubtitleTrackIds is { } selected)
+        {
+            return selected;
+        }
+
+        if (reusable.DefaultFile == null && !missingPublishedArtifacts.ContainsKey(DefaultSubtitleArtifactKey))
+        {
+            return null;
+        }
+
+        var ids = reusable.TrackFiles.Keys.ToHashSet();
+        foreach (var key in missingPublishedArtifacts.Keys)
+        {
+            if (TryGetSubtitleTrackIdFromArtifactKey(key, out var trackId))
+            {
+                ids.Add(trackId);
+            }
+        }
+
+        return ids.Count == 0 ? null : ids;
     }
 
     private static OperationResult<DownloadSubtitleWriteResult> SubtitleArtifactFailure(
