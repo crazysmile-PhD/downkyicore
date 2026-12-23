@@ -113,13 +113,14 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                         var (reconciled, canRun) = await _fileService
                             .ReconcileAtStartupAsync(task, cancellationToken)
                             .ConfigureAwait(false);
-                        refreshRequired |= reconciled.Version != task.Version || !canRun;
+                        refreshRequired |= reconciled.Version != task.Version;
                         if (!canRun)
                         {
                             blocked.Add(task.Id);
                             if (task.Phase is DownloadPhase.Queued or DownloadPhase.Downloading
                                 or DownloadPhase.Pausing or DownloadPhase.Failed)
                             {
+                                refreshRequired = true;
                                 await _stateWriter.FailAsync(task.Id, new DownloadFailure(
                                         "download.publish.reconcile",
                                         "Pending publication could not be safely reconciled.", false),
@@ -127,9 +128,9 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                             }
                         }
                     }
-                    catch (Exception exception) when (IsRecoverableBoundaryFailure(exception) &&
-                                                      !cancellationToken.IsCancellationRequested)
+                    catch (Exception exception) when (IsRecoverableBoundaryFailure(exception))
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         blocked.Add(task.Id);
                         refreshRequired = true;
                         _logger.LogErrorMessage("Pending publication recovery failed.", exception);
@@ -137,6 +138,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (refreshRequired)
             {
                 state = await _projectionStore.GetDownloadingStateAsync(cancellationToken).ConfigureAwait(false);
