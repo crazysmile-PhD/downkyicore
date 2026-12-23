@@ -27,7 +27,7 @@ if ($ExpectedVersion -cne $repositoryVersion) {
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $artifactRoot 'pre-release-validation'
 }
-$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory, $PWD.ProviderPath)
 
 . (Join-Path $PSScriptRoot 'release-package-catalog.ps1')
 $packageSpecs = @(Get-ReleasePackageCatalog -ExpectedVersion $ExpectedVersion)

@@ -67,7 +67,7 @@ function New-VerificationArchive {
 }
 
 $artifactsRoot = (Resolve-Path -LiteralPath $ArtifactsDirectory).Path
-$outputPath = [IO.Path]::GetFullPath($OutputDirectory)
+$outputPath = [IO.Path]::GetFullPath($OutputDirectory, $PWD.ProviderPath)
 if (Test-Path -LiteralPath $outputPath) {
     throw "Release asset output already exists: $outputPath"
 }

@@ -114,7 +114,7 @@ public sealed class ReleaseSafetyRegressionTests
         var root = CreateTemporaryDirectory();
         try
         {
-            var artifacts = Directory.CreateDirectory(Path.Combine(root, "artifacts")).FullName;
+            var artifacts = Directory.CreateDirectory(Path.Combine(root, "writer", "artifacts")).FullName;
             WriteBuildArtifactInventoryFixture(artifacts);
             var wrapper = Path.Combine(root, "readback.ps1");
             File.WriteAllText(wrapper, """
@@ -127,6 +127,7 @@ public sealed class ReleaseSafetyRegressionTests
                 $env:GITHUB_SHA = 'a' * 40
                 $env:GH_TOKEN = 'test-only'
                 . "$Scripts/release-asset-evidence.ps1"
+                Set-Location -LiteralPath writer
                 & "$Scripts/assemble-release-assets.ps1" -ArtifactsDirectory artifacts -ExpectedVersion $Version -OutputDirectory public
                 $hash = Write-ReleaseEvidence -AssetDirectory public -OutputPath original.json
                 $assets = @(Get-ChildItem public -File | ForEach-Object {
@@ -203,6 +204,8 @@ public sealed class ReleaseSafetyRegressionTests
                 """);
             var result = RunPowerShell(wrapper, [Path.Combine(RepositoryRoot, "script"), RepositoryVersion], root);
             Assert.True(result.ExitCode == 0, NormalizeDiagnostic(result));
+            Assert.False(Directory.Exists(Path.Combine(root, "public")));
+            Assert.True(File.Exists(Path.Combine(root, "writer", "unavailable", $"DownKyi-{RepositoryVersion}-verification.zip")));
         }
         finally
         {
