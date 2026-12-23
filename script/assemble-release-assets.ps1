@@ -33,12 +33,7 @@ function Copy-CheckedFile {
         [string]$Destination
     )
 
-    $content = (Get-Content -LiteralPath $Checksum.FullName -Raw).Trim()
-    $pattern = "^(?<hash>[a-fA-F0-9]{64})[ \t]+$([Regex]::Escape($File.Name))$"
-    if ($content -cnotmatch $pattern) {
-        throw "Checksum sidecar '$($Checksum.Name)' is malformed or names the wrong package."
-    }
-    $expectedHash = $Matches.hash
+    $expectedHash = & (Join-Path $PSScriptRoot 'read-package-checksum.ps1') -Path $Checksum.FullName -PackageName $File.Name
 
     $destinationPath = Join-Path $Destination $File.Name
     Copy-Item -LiteralPath $File.FullName -Destination $destinationPath

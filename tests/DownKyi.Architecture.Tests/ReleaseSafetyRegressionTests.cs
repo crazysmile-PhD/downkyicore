@@ -706,6 +706,43 @@ public sealed class ReleaseSafetyRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData(" ", "")]
+    [InlineData("\t", "")]
+    [InlineData("   ", "")]
+    [InlineData("  ", " ")]
+    [InlineData("  ", "\n\n")]
+    [InlineData("  ", ".different")]
+    public void InventoryAndAssemblyRejectNonCanonicalChecksumLines(string separator, string suffix)
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var artifacts = Directory.CreateDirectory(Path.Combine(root, "artifacts")).FullName;
+            var package = WriteBuildArtifactInventoryFixture(artifacts)[0];
+            var path = Path.Combine(artifacts, package.Name);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+            File.WriteAllText($"{path}.sha256", $"{hash}{separator}{package.Name}{suffix}");
+            var output = Path.Combine(root, "public");
+
+            var inventory = RunPowerShell(Path.Combine(RepositoryRoot, "script", "validate-build-run-artifacts.ps1"),
+                ["-ArtifactDirectory", artifacts, "-Scope", "Inventory"], root);
+            var assembly = RunPowerShell(Path.Combine(RepositoryRoot, "script", "assemble-release-assets.ps1"),
+                ["-ArtifactsDirectory", artifacts, "-ExpectedVersion", RepositoryVersion, "-OutputDirectory", output], root);
+
+            Assert.NotEqual(0, inventory.ExitCode);
+            Assert.NotEqual(0, assembly.ExitCode);
+            Assert.Contains("SHA-256 sidecar", NormalizeDiagnostic(inventory), StringComparison.Ordinal);
+            Assert.Contains("SHA-256 sidecar", NormalizeDiagnostic(assembly), StringComparison.Ordinal);
+            Assert.False(Directory.Exists(output));
+            Assert.Empty(Directory.EnumerateDirectories(root, ".release-assets-*"));
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(root);
+        }
+    }
+
     [Fact]
     public void DownloadedBuildArtifactInventoryRecomputesChecksumsAndManifestIdentity()
     {
