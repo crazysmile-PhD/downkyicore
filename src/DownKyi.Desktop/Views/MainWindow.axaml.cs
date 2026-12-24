@@ -47,15 +47,17 @@ internal partial class MainWindow : Window
             ?? throw new ArgumentNullException(nameof(applicationLifecycle));
         _clipboardMonitor = clipboardMonitor ?? throw new ArgumentNullException(nameof(clipboardMonitor));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        var settings = _settingsStore.Current;
         StartupIndex = new StartupIndexViewModel(
-            _settingsStore.Current.User,
+            settings.User,
             QueueStartupNavigation,
-            QueueStartupSearch);
+            QueueStartupSearch,
+            settings.Basic.HomePageTheme);
         InitializeComponent();
         KeyDown += OnConfirmationKeyDown;
         _startupWindowCloaked = !Design.IsDesignMode
             && WindowsWindowCloak.TrySetCloaked(this, cloaked: true);
-        var window = _settingsStore.Current.Window;
+        var window = settings.Window;
         _windowSettings = new WindowSettings
         {
             Width = window.Width,

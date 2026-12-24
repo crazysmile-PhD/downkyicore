@@ -1,0 +1,31 @@
+<home:AnimatedPoster xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:home="clr-namespace:DownKyi.Views.Home"
+                     x:Class="DownKyi.Views.Home.EyePoster">
+    <Viewbox Stretch="Uniform">
+        <Canvas x:Name="IndexPoster" Width="1024" Height="368">
+            <Canvas Width="1024" Height="190" Canvas.Top="94"
+                    AutomationProperties.Name="DownKyi">
+                <Path Data="{DynamicResource InitialLetter}" Fill="{DynamicResource SpaceInk}" />
+                <Path Canvas.Left="246" Data="{DynamicResource RemainingLetters}" Fill="{DynamicResource SpaceInk}" />
+                <Ellipse Canvas.Left="990" Canvas.Top="-6" Width="34" Height="34"
+                         Fill="{DynamicResource PrintVermilion}" />
+            </Canvas>
+            <Canvas Canvas.Left="131" Canvas.Top="6" Width="348" Height="356">
+                <Path x:Name="IndexContours" Fill="{DynamicResource PrintUltramarine}" />
+                <Canvas x:Name="IndexAperture" Width="348" Height="356">
+                    <Canvas x:Name="IndexGaze" Canvas.Left="90" Canvas.Top="94" Width="168" Height="168">
+                        <Path x:Name="IndexBlades" Width="168" Height="168" Fill="{DynamicResource SpaceInk}"
+                              RenderTransformOrigin="50%,50%" />
+                        <Path Fill="{DynamicResource PrintVermilion}"
+                              Data="M41 84 A43 43 0 1 1 127 84 A43 43 0 1 1 41 84 Z
+                                    M73.5 61 L111.5 84 L73.5 107 Z" />
+                    </Canvas>
+                </Canvas>
+            </Canvas>
+            <Viewbox Canvas.Top="257" Canvas.Left="488" MaxWidth="365" MaxHeight="27" StretchDirection="DownOnly">
+                <ContentControl Theme="{DynamicResource PosterCaption}" />
+            </Viewbox>
+        </Canvas>
+    </Viewbox>
+</home:AnimatedPoster>

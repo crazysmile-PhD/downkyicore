@@ -40,6 +40,7 @@ public sealed record BasicApplicationSettings(
     AllowStatus IsListenClipboard,
     DownloadFinishedSort DownloadFinishedSort)
 {
+    public HomePageTheme HomePageTheme { get; init; }
     public UiLanguage UiLanguage { get; init; }
 }
 

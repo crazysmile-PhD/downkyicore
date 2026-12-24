@@ -458,6 +458,7 @@ public sealed class SettingsStoreTests
 
             Assert.Equal(ApplicationSettingsValidator.CurrentSchemaVersion, store.Current.SchemaVersion);
             Assert.Equal(ThemeMode.Dark, store.Current.Basic.ThemeMode);
+            Assert.Equal(HomePageTheme.Classic, store.Current.Basic.HomePageTheme);
             Assert.Equal(UiLanguage.ChineseSimplified, store.Current.Basic.UiLanguage);
 
             await store.FlushAsync(TestContext.Current.CancellationToken);
@@ -470,6 +471,36 @@ public sealed class SettingsStoreTests
             Assert.Equal(
                 (int)ThemeMode.Dark,
                 document.RootElement.GetProperty("Basic").GetProperty("ThemeMode").GetInt32());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, HomePageTheme.ProjectorEye)]
+    [InlineData(2, HomePageTheme.Wave)]
+    [InlineData(999, HomePageTheme.Classic)]
+    public async Task HomePageThemeRoundTripsIndependentlyOfAppTheme(int value, HomePageTheme expected)
+    {
+        var directory = CreateTestDirectory();
+        var settingsPath = Path.Combine(directory, "settings.json");
+
+        try
+        {
+            using (var store = new SettingsStore(settingsPath))
+            {
+                store.Update(settings => settings with
+                {
+                    Basic = settings.Basic with { ThemeMode = ThemeMode.Dark, HomePageTheme = (HomePageTheme)value }
+                });
+                await store.FlushAsync(TestContext.Current.CancellationToken);
+            }
+
+            using var reloaded = new SettingsStore(settingsPath);
+            Assert.Equal(expected, reloaded.Current.Basic.HomePageTheme);
+            Assert.Equal(ThemeMode.Dark, reloaded.Current.Basic.ThemeMode);
         }
         finally
         {

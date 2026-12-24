@@ -86,6 +86,38 @@
                 </WrapPanel>
             </StackPanel>
             <StackPanel Margin="0,20,0,0" Orientation="Vertical">
+                <TextBlock FontSize="{DynamicResource DownKyiFontSizeBody}" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource HomePageThemeLabel}" />
+                <WrapPanel Margin="0,10,0,0" Orientation="Horizontal">
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="HomePageTheme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding HomePageThemeCommand}"
+                        CommandParameter="{x:Static settings:HomePageTheme.Classic}"
+                        IsChecked="{Binding ClassicHome, Mode=OneWay}"
+                        Content="{DynamicResource HomePageThemeClassic}" />
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="HomePageTheme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding HomePageThemeCommand}"
+                        CommandParameter="{x:Static settings:HomePageTheme.ProjectorEye}"
+                        IsChecked="{Binding ProjectorEyeHome, Mode=OneWay}"
+                        Content="{DynamicResource HomePageThemeProjectorEye}" />
+                    <RadioButton
+                        Margin="0,0,24,8"
+                        GroupName="HomePageTheme"
+                        Foreground="{DynamicResource SpaceInk}"
+                        FontSize="{DynamicResource DownKyiFontSizeBody}"
+                        Command="{Binding HomePageThemeCommand}"
+                        CommandParameter="{x:Static settings:HomePageTheme.Wave}"
+                        IsChecked="{Binding WaveHome, Mode=OneWay}"
+                        Content="{DynamicResource HomePageThemeWave}" />
+                </WrapPanel>
+            </StackPanel>
+            <StackPanel Margin="0,20,0,0" Orientation="Vertical">
                 <TextBlock FontSize="{DynamicResource DownKyiFontSizeBody}" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource InterfaceLanguage}" />
                 <WrapPanel Margin="0,10,0,0" Orientation="Horizontal">
                     <RadioButton GroupName="InterfaceLanguage" Command="{Binding LanguageCommand}" CommandParameter="{x:Static settings:UiLanguage.ChineseSimplified}" Content="简体中文" IsChecked="{Binding LanguageChineseSimplified}" Margin="0,0,24,8" />

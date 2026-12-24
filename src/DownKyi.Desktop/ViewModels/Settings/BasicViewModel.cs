@@ -43,6 +43,10 @@ internal class BasicViewModel : ViewModelBase
         set => SetProperty(ref _themeAuto, value);
     }
 
+    public bool ClassicHome => _settingsStore.Current.Basic.HomePageTheme == HomePageTheme.Classic;
+    public bool ProjectorEyeHome => _settingsStore.Current.Basic.HomePageTheme == HomePageTheme.ProjectorEye;
+    public bool WaveHome => _settingsStore.Current.Basic.HomePageTheme == HomePageTheme.Wave;
+
     private bool _languageChineseSimplified;
     public bool LanguageChineseSimplified
     {
@@ -123,6 +127,7 @@ internal class BasicViewModel : ViewModelBase
         _isOnNavigatedTo = true;
 
         var basic = _settingsStore.Current.Basic;
+        RefreshHomePageTheme();
         var themeMode = basic.ThemeMode;
         switch (themeMode)
         {
@@ -163,6 +168,25 @@ internal class BasicViewModel : ViewModelBase
     {
         var isSucceed = _themeController.SetMode(themeMode);
         PublishTip(isSucceed);
+    }
+
+    private RelayCommand<HomePageTheme>? _homePageThemeCommand;
+
+    public RelayCommand<HomePageTheme> HomePageThemeCommand =>
+        _homePageThemeCommand ??= new RelayCommand<HomePageTheme>(ExecuteHomePageThemeCommand);
+
+    private void ExecuteHomePageThemeCommand(HomePageTheme theme)
+    {
+        var updated = UpdateBasic(settings => settings with { HomePageTheme = theme });
+        RefreshHomePageTheme();
+        PublishTip(updated.HomePageTheme == theme);
+    }
+
+    private void RefreshHomePageTheme()
+    {
+        OnPropertyChanged(nameof(ClassicHome));
+        OnPropertyChanged(nameof(ProjectorEyeHome));
+        OnPropertyChanged(nameof(WaveHome));
     }
 
     private RelayCommand<UiLanguage>? _languageCommand;

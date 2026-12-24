@@ -235,10 +235,13 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
         }
     }
 
+    public HomePageTheme HomePageTheme => _settingsStore.Current.Basic.HomePageTheme;
+
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
+        OnPropertyChanged(nameof(HomePageTheme));
 
         DownloadManager = ButtonIcon.DownloadManage;
         DownloadManager.Height = 27;

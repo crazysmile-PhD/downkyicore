@@ -1,0 +1,102 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="PrintUltramarine">#203ADC</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrintVermilion">#E94D19</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrintLink">#AD3814</SolidColorBrush>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="PrintUltramarine">#8094FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrintVermilion">#FF6336</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrintLink">#FF906F</SolidColorBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <FontFamily x:Key="PrintSans">Helvetica Neue,Arial,Microsoft JhengHei UI,Microsoft YaHei UI,PingFang TC,sans-serif</FontFamily>
+            <StreamGeometry x:Key="InitialLetter">M0 0 H48 C94 0 122 27 122 72 C122 117 94 144 48 144 H0 Z
+                M36 33 V111 H48 C72 111 85 98 85 72 C85 46 72 33 48 33 Z</StreamGeometry>
+            <StreamGeometry x:Key="RemainingLetters">M242 36 H275 V99 Q275 115 289 115 Q303 115 303 99 V36 H335 V99
+                Q335 115 349 115 Q363 115 363 99 V36 H396 V101
+                Q396 146 351 146 Q331 146 319 132 Q307 146 287 146 Q242 146 242 101 Z
+                M402 144 V85 Q402 34 453 34 Q504 34 504 85 V144 H470 V85
+                Q470 66 453 66 Q436 66 436 85 V144 Z
+                M512 0 H548 V60 L592 0 H634 L581 69 L638 144 H593 L548 82 V144 H512 Z
+                M634 36 H668 V92 Q668 111 685 111 Q702 111 702 92 V36 H736 V137
+                Q736 190 675 190 H655 V160 H677 Q702 160 702 136
+                Q692 143 676 143 Q634 143 634 96 Z
+                M744 36 H778 V144 H744 Z</StreamGeometry>
+            <ControlTheme x:Key="PosterCaption" TargetType="ContentControl">
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock Text="bilibili" FontSize="21" FontWeight="Bold" LetterSpacing="-0.6"
+                                       FontFamily="{StaticResource PrintSans}" Foreground="{DynamicResource PrintLink}" />
+                            <TextBlock Text="{DynamicResource IndexCategory}" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SpaceMuted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ControlTemplate>
+                </Setter>
+            </ControlTheme>
+        </ResourceDictionary>
+    </Styles.Resources>
+    <Style Selector=".poster :is(Control).classic-only">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Control).poster-only">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=".poster :is(Control).poster-only">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Button#IndexDownloadsButton">
+        <Setter Property="Margin" Value="0,12,4,0" />
+    </Style>
+    <Style Selector="Button#IndexToolboxButton">
+        <Setter Property="Margin" Value="4,12,4,0" />
+    </Style>
+    <Style Selector="Button#IndexSettingsButton">
+        <Setter Property="Margin" Value="4,12,0,0" />
+    </Style>
+    <Style Selector="TextBlock.nav-number">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource SpaceMuted}" />
+    </Style>
+    <Style Selector="TextBlock.nav-title">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector=".poster TextBlock.nav-number">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrintLink}" />
+    </Style>
+    <Style Selector=".poster TextBlock.nav-title">
+        <Setter Property="FontFamily" Value="{DynamicResource ProgramFont}" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector=".poster Grid#IndexNavigation">
+        <Setter Property="ColumnSpacing" Value="18" />
+    </Style>
+    <Style Selector=".poster Grid#IndexNavigation > Button">
+        <Setter Property="BorderBrush" Value="{DynamicResource SpaceInk}" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="BorderThickness" Value="0,2,0,0" />
+        <Setter Property="Padding" Value="0,10,6,4" />
+    </Style>
+    <Style Selector=".poster Grid#IndexNavigation > Button:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource SpaceAccent}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="TextBox#NameInputUrl">
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector=".poster TextBox#NameInputUrl">
+        <Setter Property="Padding" Value="54,0,12,0" />
+        <Setter Property="FontSize" Value="16" />
+    </Style>
+</Styles>

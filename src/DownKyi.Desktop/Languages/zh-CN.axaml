@@ -256,6 +256,10 @@
     <system:String x:Key="PressEnterToApplySettingTip">按回车键应用设置</system:String>
     <system:String x:Key="Basic">基本</system:String>
     <system:String x:Key="Theme">主题</system:String>
+    <system:String x:Key="HomePageThemeLabel">首页主题</system:String>
+    <system:String x:Key="HomePageThemeClassic">经典</system:String>
+    <system:String x:Key="HomePageThemeProjectorEye">放映之眼</system:String>
+    <system:String x:Key="HomePageThemeWave">波形</system:String>
     <system:String x:Key="ThemeLight">亮色</system:String>
     <system:String x:Key="ThemeDark">暗色</system:String>
     <system:String x:Key="ThemeAuto">自动</system:String>

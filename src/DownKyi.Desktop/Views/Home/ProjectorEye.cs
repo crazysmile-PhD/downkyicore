@@ -1,0 +1,128 @@
+using System;
+using Avalonia;
+using Avalonia.Media;
+
+namespace DownKyi.Views.Home;
+
+internal sealed class ProjectorEye
+{
+    internal readonly record struct Pose(double X, double Y, double Rotation, double Openness);
+
+    private const int BladeCount = 28;
+    private Point? _pointer;
+    private double _start = -10;
+    private double _readUntil;
+    private double _nextBlink = 6.5;
+    private double _previous;
+    private double _x = 10;
+    private double _y;
+
+    internal static readonly StreamGeometry Blades = BuildBlades();
+    internal static readonly (StreamGeometry Rings, StreamGeometry Window) OpenEye = Lids(1);
+
+    internal static bool Contains(Point position)
+    {
+        var dx = (position.X - 305) / 174;
+        var dy = (position.Y - 184) / 178;
+        return (dx * dx) + (dy * dy) <= 1;
+    }
+
+    internal void Track(Point? position) => _pointer = position;
+
+    internal void LookAtInput(double seconds, bool blink)
+    {
+        _readUntil = seconds + 1.1;
+        if (blink && seconds - _start > 0.45) Blink(seconds);
+    }
+
+    internal Pose At(double seconds)
+    {
+        if (seconds >= _nextBlink) Blink(seconds);
+        var elapsed = seconds - _start;
+        var open = elapsed < 0.13 ? 1 - Ease(elapsed / 0.13) : Ease((elapsed - 0.155) / 0.21);
+        var phase = Math.Tau * seconds / 12;
+        var tx = 10 * Math.Cos(phase);
+        var ty = 3.5 * Math.Sin(2 * phase);
+        if (seconds < _readUntil)
+        {
+            tx = 12;
+            ty = 21;
+        }
+        else if (_pointer is { } pointer)
+        {
+            tx = 44 * Math.Tanh((pointer.X - 305) / 230);
+            ty = 18 * Math.Tanh((pointer.Y - 184) / 136);
+        }
+
+        var follow = 1 - Math.Exp(-12 * Math.Max(0, seconds - _previous));
+        _previous = seconds;
+        _x += (tx - _x) * follow;
+        _y += (ty - _y) * follow;
+        var shutter = (Ease(elapsed / 0.56) - 1) * (720d / BladeCount);
+        var rotation = (4 * Math.Sin(phase)) + (_x * 0.12) + shutter;
+        return new Pose(_x, _y, rotation, open);
+    }
+
+    private void Blink(double seconds)
+    {
+        _start = seconds;
+        _nextBlink = seconds + 7.8;
+    }
+
+    private static double Ease(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return t * t * (3 - (2 * t));
+    }
+
+    internal static (StreamGeometry Rings, StreamGeometry Window) Lids(double openness)
+    {
+        var rings = new StreamGeometry();
+        var window = new StreamGeometry();
+        using var ink = rings.Open();
+        using var mask = window.Open();
+        ink.SetFillRule(FillRule.EvenOdd);
+        var closed = 1 - openness;
+        for (var line = 0; line <= 22; line++)
+        {
+            var t = line / 22.0;
+            var height = 178 - (80 * t) - (closed * (13 + (61 * t)));
+            Lens(ink, 174, height, 1 - (0.55 * t), 178 + (closed * t * 9));
+        }
+
+        Lens(ink, 153, 76 * openness, 0.42, 178 + (closed * 9));
+        Lens(mask, 153, 76 * openness, 0.42, 178 + (closed * 9));
+        return (rings, window);
+    }
+
+    private static void Lens(StreamGeometryContext path, double radius, double height, double depth, double y)
+    {
+        var dx = radius * depth;
+        var dy = height * 4 / 3;
+        path.BeginFigure(new Point(174 - radius, y), true);
+        path.CubicBezierTo(new Point(174 - dx, y - dy), new Point(174 + dx, y - dy), new Point(174 + radius, y));
+        path.CubicBezierTo(new Point(174 + dx, y + dy), new Point(174 - dx, y + dy), new Point(174 - radius, y));
+        path.EndFigure(true);
+    }
+
+    private static StreamGeometry BuildBlades()
+    {
+        static Point Polar(double a, double r) => new(84 + (r * Math.Cos(a)), 84 + (r * Math.Sin(a)));
+        var geometry = new StreamGeometry();
+        using var path = geometry.Open();
+        const double step = Math.Tau / BladeCount;
+        for (var i = 0; i < BladeCount; i++)
+        {
+            var a = (i + 0.32) * step;
+            var b = (i + 1) * step;
+            path.BeginFigure(Polar(a, 84), true);
+            path.ArcTo(Polar(b, 84), new Size(84, 84), 0, false, SweepDirection.Clockwise);
+            path.QuadraticBezierTo(Polar(b + 0.068, 60), Polar(b + 0.34, 39));
+            path.LineTo(Polar(a + 0.34, 39));
+            path.QuadraticBezierTo(Polar(a + 0.068, 60), Polar(a, 84));
+            path.EndFigure(true);
+        }
+
+        return geometry;
+    }
+}

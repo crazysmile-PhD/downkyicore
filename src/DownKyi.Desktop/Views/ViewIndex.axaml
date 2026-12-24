@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:DownKyi.ViewModels"
+             xmlns:views="clr-namespace:DownKyi.Views"
              xmlns:asyncImageLoader="clr-namespace:DownKyi.CustomControl.AsyncImageLoader"
              mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="700"
              x:DataType="vm:IIndexSurfaceViewModel" x:Class="DownKyi.Views.ViewIndex"
@@ -60,6 +61,13 @@
         </ControlTheme>
     </UserControl.Resources>
     <UserControl.Styles>
+        <Style Selector="views|ViewIndex">
+            <Setter Property="HomePageTheme" Value="{Binding HomePageTheme}" />
+        </Style>
+        <StyleInclude Source="/Views/Home/PosterStyles.axaml" />
+        <Style Selector=".poster Image#IndexAvatar">
+            <Setter Property="IsVisible" Value="{Binding UserName,Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </Style>
         <Style Selector="TextBlock#IndexWordmark">
             <Setter Property="Text" Value="DownKyi" />
         </Style>
@@ -130,7 +138,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="IndexLayout" ColumnDefinitions="64,2.8*,1*" RowDefinitions="*,0">
-        <Border Grid.Column="0" Grid.RowSpan="2" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="0,0,1,0" IsHitTestVisible="False">
+        <Border Classes="classic-only" Grid.Column="0" Grid.RowSpan="2" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="0,0,1,0" IsHitTestVisible="False">
             <Grid Margin="0,28">
                 <StackPanel HorizontalAlignment="Center" Spacing="16">
                     <TextBlock Text="01" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="22" Foreground="{DynamicResource SpaceInk}" />
@@ -145,7 +153,17 @@
                 </LayoutTransformControl>
             </Grid>
         </Border>
-        <Grid Grid.Column="1" Margin="24,24,24,28" RowDefinitions="56,*,64,32,104">
+        <Grid x:Name="IndexMain" Grid.Column="1" Margin="24,24,24,28" RowDefinitions="56,*,64,32,104">
+            <StackPanel Classes="poster-only" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Viewbox Width="32" Height="32">
+                    <Canvas Width="36" Height="36">
+                        <Path Data="M0 0 H27 V27 H0 Z M7 7 H20 V20 H7 Z" Fill="{DynamicResource SpaceInk}" />
+                        <Path Data="M10 29 H29 V10 H36 V36 H10 Z" Fill="{DynamicResource SpaceAccent}" />
+                    </Canvas>
+                </Viewbox>
+                <TextBlock Text="{DynamicResource AppName}" FontFamily="{DynamicResource ProgramFont}" FontSize="18" FontWeight="Bold"
+                           VerticalAlignment="Center" Foreground="{DynamicResource SpaceInk}" />
+            </StackPanel>
             <Button x:Name="IndexAccountButton" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Theme="{StaticResource IndexButton}" Padding="8,6" TabIndex="5"
                     Command="{Binding LoginCommand}">
@@ -154,7 +172,7 @@
                         <Grid>
                             <Path Width="22" Height="26" Stretch="Uniform" Fill="{DynamicResource SpaceMuted}"
                                   Data="M 11,0 A 5,5 0 1 1 11,10 A 5,5 0 1 1 11,0 M 0,26 L 0,24 A 11,11 0 0 1 22,24 L 22,26 Z" />
-                            <Image Width="32" Height="32" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Header}">
+                            <Image x:Name="IndexAvatar" Width="32" Height="32" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Header}">
                                 <Image.Clip><EllipseGeometry Center="16,16" RadiusX="16" RadiusY="16" /></Image.Clip>
                             </Image>
                         </Grid>
@@ -167,7 +185,7 @@
                           Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.5" />
                 </StackPanel>
             </Button>
-            <Grid x:Name="IndexHero" Grid.Row="1" Margin="0,24" IsHitTestVisible="False">
+            <Grid Classes="classic-only" x:Name="IndexHero" Grid.Row="1" Margin="0,24" IsHitTestVisible="False">
                 <Viewbox Stretch="Uniform" HorizontalAlignment="Left">
                     <Grid x:Name="IndexWordmarkLayout" RowDefinitions="Auto,Auto">
                         <TextBlock x:Name="IndexWordmark" FontSize="128" FontWeight="Black"
@@ -179,71 +197,83 @@
                     </Grid>
                 </Viewbox>
             </Grid>
+            <Decorator x:Name="PosterHost" Classes="poster-only" Grid.Row="1" Margin="0,12,0,26" ClipToBounds="True" IsHitTestVisible="False" />
             <Grid x:Name="IndexSearch" Grid.Row="2" ColumnDefinitions="*,92">
                 <Border x:Name="IndexSearchBorder" BorderThickness="0" CornerRadius="0">
-                    <TextBox x:Name="NameInputUrl" Classes="index-search-input" TabIndex="0" Height="64" Padding="16,0"
-                             VerticalContentAlignment="Center" CornerRadius="0" FontSize="15"
+                    <TextBox x:Name="NameInputUrl" Classes="index-search-input" TabIndex="0" Height="64"
+                             VerticalContentAlignment="Center" CornerRadius="0"
                              PlaceholderText="{DynamicResource IndexPosterInputHint}" AutomationProperties.Name="{DynamicResource IndexHintText}"
                              Text="{Binding InputText,Mode=TwoWay}">
                         <TextBox.KeyBindings><KeyBinding Command="{Binding InputCommand}" Gesture="Enter" /></TextBox.KeyBindings>
                     </TextBox>
                 </Border>
+                <Path Classes="poster-only" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Left" Margin="19,0,0,0"
+                      VerticalAlignment="Center" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.8"
+                      IsHitTestVisible="False" Data="M9 6 L12 3 A6.36 6.36 0 0 1 21 12 L18 15 M15 18 L12 21 A6.36 6.36 0 0 1 3 12 L6 9 M7 17 L17 7" />
                 <Button x:Name="IndexParseButton" Grid.Column="1" Theme="{StaticResource IndexParseButton}" Command="{Binding InputCommand}" TabIndex="1">
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="{DynamicResource IndexParse}" FontSize="17" FontWeight="SemiBold" />
-                        <TextBlock Text="↗" FontSize="20" />
+                        <TextBlock Text="{DynamicResource IndexParse}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Classes="classic-only" Text="↗" FontSize="20" />
+                        <Path Classes="poster-only" Width="18" Height="16" VerticalAlignment="Center" Stretch="Uniform" StrokeThickness="2"
+                              Data="M0 8 H19 M11 0 L19 8 L11 16" Stroke="{Binding $parent[Button].Foreground}" />
                     </StackPanel>
                 </Button>
             </Grid>
             <Grid x:Name="IndexNavigation" Grid.Row="4" ColumnDefinitions="*,*,*">
-                <Border Grid.ColumnSpan="3" Height="1" VerticalAlignment="Top" Background="{DynamicResource SpaceRule}" />
-                <Border Grid.Column="1" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1,0,0,0" Margin="0,16,0,0" />
-                <Border Grid.Column="2" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1,0,0,0" Margin="0,16,0,0" />
-                <Button x:Name="IndexDownloadsButton" Grid.Column="0" Theme="{StaticResource IndexButton}" Margin="0,12,4,0"
+                <Border Classes="classic-only" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Top" Background="{DynamicResource SpaceRule}" />
+                <Border Classes="classic-only" Grid.Column="1" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1,0,0,0" Margin="0,16,0,0" />
+                <Border Classes="classic-only" Grid.Column="2" BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1,0,0,0" Margin="0,16,0,0" />
+                <Button x:Name="IndexDownloadsButton" Grid.Column="0" Theme="{StaticResource IndexButton}"
                         Command="{Binding DownloadManagerCommand}" TabIndex="2">
                     <Grid RowDefinitions="Auto,*,Auto">
-                        <TextBlock Text="01" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource SpaceMuted}" />
+                        <TextBlock Classes="nav-number" Text="01" FontFamily="Cascadia Mono,Consolas,monospace" />
+                        <Path Classes="poster-only" HorizontalAlignment="Right" Width="14" Height="14" Stretch="Uniform"
+                              Data="M1 15 L15 1 M2 1 H15 V14" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.75" />
                         <Grid Grid.Row="2" ColumnDefinitions="24,*,12">
                             <Path x:Name="IndexDownloadManagerIcon" Width="22" Height="22" Data="{Binding DownloadManager.Data}"
                                   Fill="{DynamicResource SpaceInk}" Stretch="Uniform" />
-                            <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Classes="nav-title" Grid.Column="1" Margin="8,0,0,0"
                                        VerticalAlignment="Center" Text="{DynamicResource DownloadManager}" />
-                            <Path Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
+                            <Path Classes="classic-only" Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
                                   Data="M 1,1 L 6,6 L 1,11" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.5" />
                         </Grid>
                     </Grid>
                 </Button>
-                <Button x:Name="IndexToolboxButton" Grid.Column="1" Theme="{StaticResource IndexButton}" Margin="4,12,4,0"
+                <Button x:Name="IndexToolboxButton" Grid.Column="1" Theme="{StaticResource IndexButton}"
                         Command="{Binding ToolboxCommand}" TabIndex="3">
                     <Grid RowDefinitions="Auto,*,Auto">
-                        <TextBlock Text="02" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource SpaceMuted}" />
+                        <TextBlock Classes="nav-number" Text="02" FontFamily="Cascadia Mono,Consolas,monospace" />
+                        <Path Classes="poster-only" HorizontalAlignment="Right" Width="14" Height="14" Stretch="Uniform"
+                              Data="M1 15 L15 1 M2 1 H15 V14" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.75" />
                         <Grid Grid.Row="2" ColumnDefinitions="24,*,12">
                             <Path x:Name="IndexToolboxIcon" Width="22" Height="22" Data="{Binding Toolbox.Data}"
                                   Fill="{DynamicResource SpaceInk}" Stretch="Uniform" />
-                            <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Classes="nav-title" Grid.Column="1" Margin="8,0,0,0"
                                        VerticalAlignment="Center" Text="{DynamicResource Toolbox}" />
-                            <Path Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
+                            <Path Classes="classic-only" Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
                                   Data="M 1,1 L 6,6 L 1,11" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.5" />
                         </Grid>
                     </Grid>
                 </Button>
-                <Button x:Name="IndexSettingsButton" Grid.Column="2" Theme="{StaticResource IndexButton}" Margin="4,12,0,0"
+                <Button x:Name="IndexSettingsButton" Grid.Column="2" Theme="{StaticResource IndexButton}"
                         Command="{Binding SettingsCommand}" TabIndex="4">
                     <Grid RowDefinitions="Auto,*,Auto">
-                        <TextBlock Text="03" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource SpaceMuted}" />
+                        <TextBlock Classes="nav-number" Text="03" FontFamily="Cascadia Mono,Consolas,monospace" />
+                        <Path Classes="poster-only" HorizontalAlignment="Right" Width="14" Height="14" Stretch="Uniform"
+                              Data="M1 15 L15 1 M2 1 H15 V14" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.75" />
                         <Grid Grid.Row="2" ColumnDefinitions="24,*,12">
                             <Path x:Name="IndexSettingsIcon" Width="22" Height="22" Data="{Binding Settings.Data}"
                                   Fill="Transparent" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.75" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" />
-                            <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Classes="nav-title" Grid.Column="1" Margin="8,0,0,0"
                                        VerticalAlignment="Center" Text="{DynamicResource Settings}" />
-                            <Path Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
+                            <Path Classes="classic-only" Grid.Column="2" Width="7" Height="12" VerticalAlignment="Center" Stretch="Uniform"
                                   Data="M 1,1 L 6,6 L 1,11" Stroke="{DynamicResource SpaceInk}" StrokeThickness="1.5" />
                         </Grid>
                     </Grid>
                 </Button>
             </Grid>
         </Grid>
-        <Border x:Name="IndexArtwork" Grid.Column="2" Background="{DynamicResource SpaceCarbon}" ClipToBounds="True"
+        <Border Classes="classic-only" x:Name="IndexArtwork" Grid.Column="2" Background="{DynamicResource SpaceCarbon}" ClipToBounds="True"
                 BorderBrush="{DynamicResource SpaceRule}" BorderThickness="1,0,0,0" IsHitTestVisible="False">
             <Grid x:Name="IndexArtLayout" RowDefinitions="*,100" ColumnDefinitions="*,0">
                 <Viewbox x:Name="IndexArtViewbox" ClipToBounds="True">

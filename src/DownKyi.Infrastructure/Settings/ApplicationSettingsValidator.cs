@@ -22,6 +22,7 @@ internal static class ApplicationSettingsValidator
         var basic = settings.Basic with
         {
             ThemeMode = EnumValue(settings.Basic.ThemeMode, ThemeMode.Default, "Basic.ThemeMode", corrections),
+            HomePageTheme = EnumValue(settings.Basic.HomePageTheme, HomePageTheme.Classic, "Basic.HomePageTheme", corrections),
             UiLanguage = EnumValue(settings.Basic.UiLanguage, UiLanguage.ChineseSimplified, "Basic.UiLanguage", corrections),
             AfterDownload = EnumValueExcept(
                 settings.Basic.AfterDownload,

@@ -1,10 +1,12 @@
 using System.Windows.Input;
+using DownKyi.Application.Settings;
 using DownKyi.Images;
 
 namespace DownKyi.ViewModels;
 
 internal interface IIndexSurfaceViewModel
 {
+    HomePageTheme HomePageTheme { get; }
     string? UserName { get; }
     string Header { get; }
     VectorImage TextLogo { get; }
