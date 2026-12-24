@@ -13,6 +13,15 @@ internal sealed class RecordingDownloadTaskQueue : IDownloadTaskQueue
 
     public IReadOnlyCollection<DownloadTaskId> Canceled => _canceled.ToArray();
 
+    public int DirectResumeAttempts { get; private set; }
+
+    public Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DirectResumeAttempts++;
+        return Task.FromResult(false);
+    }
+
     public Task EnqueueAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken = default)

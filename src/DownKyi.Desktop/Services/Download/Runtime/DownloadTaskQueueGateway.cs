@@ -178,6 +178,20 @@ internal sealed class DownloadTaskQueueGateway :
         }
     }
 
+    public Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(taskId);
+        cancellationToken.ThrowIfCancellationRequested();
+        IDownloadRuntime? runtime;
+        lock (_sync)
+        {
+            if (_state == DownloadRuntimeState.Faulted) throw CreateUnavailableException();
+            runtime = _state == DownloadRuntimeState.Ready ? _runtime : null;
+        }
+
+        return runtime?.TryResumeAsync(taskId, cancellationToken) ?? Task.FromResult(false);
+    }
+
     public Task<bool> CancelAsync(DownloadTaskId taskId)
     {
         ArgumentNullException.ThrowIfNull(taskId);

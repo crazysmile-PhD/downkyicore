@@ -32,8 +32,10 @@ public sealed class DownloadBatchCommandTests
         Assert.False(item.IsFailureDetailsExpanded);
     }
 
-    [Fact]
-    public void SingleTaskToggleRequiresAnItemAndRejectsRepeatedClicksWhileBusy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SingleTaskToggleRejectsRepeatedClicksWhileKeepingDeleteAvailable(bool resume)
     {
         var coordinator = new BlockingCoordinator();
         using var viewModel = new DownloadingViewModel(
@@ -43,15 +45,27 @@ public sealed class DownloadBatchCommandTests
             NullLogger<DownloadingViewModel>.Instance);
         var item = new DownloadingItem
         {
-            Downloading = new Downloading { DownloadStatus = DownloadStatus.Downloading }
+            Downloading = new Downloading { DownloadStatus = resume ? DownloadStatus.Pause : DownloadStatus.Downloading }
         };
 
-        viewModel.ToggleDownloadingCommand.Execute(null);
-        viewModel.ToggleDownloadingCommand.Execute(item);
-        viewModel.ToggleDownloadingCommand.Execute(item);
+        var toggle = viewModel.ToggleDownloadingCommand;
+        var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        toggle.CanExecuteChanged += (_, _) =>
+        {
+            if (toggle.CanExecute(item)) available.TrySetResult();
+        };
+        toggle.Execute(null);
+        Assert.True(toggle.CanExecute(item));
+        toggle.Execute(item);
+        Assert.False(toggle.CanExecute(item));
+        Assert.True(viewModel.DeleteCommand.CanExecute(item));
+        toggle.Execute(item);
 
         Assert.Same(item, Assert.Single(coordinator.Toggled));
         coordinator.AllowCompletion.TrySetResult();
+        await available.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(toggle.CanExecute(item));
+        Assert.Single(coordinator.Toggled);
     }
 
     [Fact]

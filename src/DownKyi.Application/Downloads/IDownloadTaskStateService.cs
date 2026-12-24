@@ -9,6 +9,14 @@ public interface IDownloadTaskStateService : IDownloadTaskSchedulerService
         DownloadTaskId taskId,
         CancellationToken cancellationToken);
 
+    Task<OperationResult<DownloadTask>> ResumeAndStartAsync(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken);
+
+    Task<OperationResult<DownloadTask>> QueueResumeAsync(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken);
+
     Task<OperationResult<DownloadTask>> ConfirmPausedAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken);

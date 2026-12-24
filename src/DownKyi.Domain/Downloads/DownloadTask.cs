@@ -133,6 +133,18 @@ public sealed partial class DownloadTask
         return TransitionTo(DownloadPhase.Downloading, now);
     }
 
+    public OperationResult<DownloadTask> ResumeAndStart(DateTimeOffset now)
+    {
+        if (Phase != DownloadPhase.Paused)
+        {
+            return InvalidTransition(DownloadPhase.Downloading);
+        }
+
+        return Transfer.HasLegacyProvenance
+            ? LegacyTransferConflict()
+            : ApplyTransition(DownloadPhase.Downloading, now);
+    }
+
     public OperationResult<DownloadTask> Pause(DateTimeOffset now)
     {
         return Phase switch
@@ -375,11 +387,17 @@ public sealed partial class DownloadTask
         DownloadFailure? failure = null,
         DownloadCompletion? completion = null)
     {
-        if (!CanTransition(Phase, target))
-        {
-            return InvalidTransition(target);
-        }
+        return CanTransition(Phase, target)
+            ? ApplyTransition(target, now, failure, completion)
+            : InvalidTransition(target);
+    }
 
+    private OperationResult<DownloadTask> ApplyTransition(
+        DownloadPhase target,
+        DateTimeOffset now,
+        DownloadFailure? failure = null,
+        DownloadCompletion? completion = null)
+    {
         EnsureTimestampDoesNotMoveBackward(now);
         ValidatePhasePayload(target, failure, completion);
         return OperationResult.Success(new DownloadTask(

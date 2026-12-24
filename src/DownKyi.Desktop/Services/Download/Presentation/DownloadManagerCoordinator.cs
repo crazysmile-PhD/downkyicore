@@ -147,7 +147,11 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         }
         else
         {
-            await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(false);
+            // A worker may have stopped before the pause acknowledgement was persisted.
+            if (_storage.GetRequiredSnapshot(taskId).Phase == DownloadPhase.Paused &&
+                await _taskQueue.TryResumeAsync(taskId, cancellationToken).ConfigureAwait(false)) return;
+            var resumed = await _stateWriter.QueueResumeAsync(taskId, cancellationToken).ConfigureAwait(false);
+            if (resumed.Phase != DownloadPhase.Queued) return;
         }
 
         await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(false);

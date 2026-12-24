@@ -792,6 +792,28 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.Equal(DownloadPhase.Queued, resumed.Phase);
         Assert.Equal(original.Output.StagingToken, resumed.Output.StagingToken);
         Assert.Equal(original.Id, Assert.Single(context.Queue.Enqueued));
+        Assert.Equal(1, context.Queue.DirectResumeAttempts);
+    }
+
+    [Fact]
+    public async Task ResumeBeforePauseAcknowledgementQueuesWithoutClaimingAWorker()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("unconfirmed-pause", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        var original = await context.GetTaskAsync(item);
+        await context.StateWriter.StartAsync(original.Id, token);
+        await context.Coordinator.ToggleAsync(item, token);
+        Assert.Equal(DownloadPhase.Pausing, (await context.GetTaskAsync(item)).Phase);
+
+        await context.Coordinator.ToggleAsync(item, token);
+
+        var resumed = await context.GetTaskAsync(item);
+        Assert.Equal(DownloadPhase.Queued, resumed.Phase);
+        Assert.Equal(original.Output.StagingToken, resumed.Output.StagingToken);
+        Assert.Equal(0, context.Queue.DirectResumeAttempts);
+        Assert.Equal(original.Id, Assert.Single(context.Queue.Enqueued));
     }
 
     [Fact]
