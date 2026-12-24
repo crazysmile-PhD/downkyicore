@@ -11,6 +11,30 @@ namespace DownKyi.Desktop.Tests;
 public sealed class ToolboxLookupLifetimeTests
 {
     [AvaloniaFact]
+    public void EditingAnIdentifierClearsOnlyThePreviousConversion()
+    {
+        using var fixture = new Fixture();
+        using var helper = new BiliHelperViewModel(new InteractionStub(fixture.Navigation),
+            new BiliHelperCoordinator(), new Launcher(), NullLogger<BiliHelperViewModel>.Instance);
+
+        helper.Avid = "av170001";
+        Assert.Equal("BV17x411w7KC", helper.Bvid);
+        Assert.True(helper.GotoWebCommand.CanExecute(null));
+        helper.Bvid = "BV17x411w7K0";
+        Assert.Equal("BV17x411w7K0", helper.Bvid);
+        Assert.Empty(helper.Avid);
+        Assert.False(helper.GotoWebCommand.CanExecute(null));
+
+        helper.Bvid = "https://www.bilibili.com/video/BV17x411w7KC?share_source=copy_web";
+        Assert.Equal("av170001", helper.Avid);
+        Assert.True(helper.GotoWebCommand.CanExecute(null));
+        helper.Avid = "av";
+        Assert.Equal("av", helper.Avid);
+        Assert.Empty(helper.Bvid);
+        Assert.False(helper.GotoWebCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
     public async Task LeavingParentCancelsLookupAndReturningStartsWithANewManualAttempt()
     {
         using var fixture = new Fixture();

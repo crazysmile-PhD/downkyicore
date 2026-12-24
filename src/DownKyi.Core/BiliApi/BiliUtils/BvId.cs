@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 
@@ -28,6 +29,17 @@ public static class BvId
 
     public static string Av2Bv(long aid)
     {
+        return TryAv2Bv(aid, out var bvid) ? bvid : throw new ArgumentOutOfRangeException(nameof(aid));
+    }
+
+    public static bool TryAv2Bv(long aid, [NotNullWhen(true)] out string? bvid)
+    {
+        if (aid <= 0 || aid >= MaxAid)
+        {
+            bvid = null;
+            return false;
+        }
+
         var bytes = new[] { 'B', 'V', '1', '0', '0', '0', '0', '0', '0', '0', '0', '0' };
         var bvIndex = bytes.Length - 1;
 
@@ -44,12 +56,25 @@ public static class BvId
         (bytes[3], bytes[9]) = (bytes[9], bytes[3]);
         (bytes[4], bytes[7]) = (bytes[7], bytes[4]);
 
-        return new string(bytes);
+        bvid = new string(bytes);
+        return true;
     }
 
     public static long Bv2Av(string bvid)
     {
         ArgumentException.ThrowIfNullOrEmpty(bvid);
+        return TryBv2Av(bvid, out var aid)
+            ? aid
+            : throw new ArgumentException("A valid Bilibili BV identifier is required.", nameof(bvid));
+    }
+
+    public static bool TryBv2Av(string? bvid, out long aid)
+    {
+        aid = 0;
+        if (bvid == null || bvid.Length != 12 || !bvid.StartsWith("BV1", StringComparison.Ordinal))
+        {
+            return false;
+        }
 
         var bvidArr = bvid.ToCharArray();
 
@@ -60,11 +85,20 @@ public static class BvId
 
         for (var i = 3; i < bvidArr.Length; i++)
         {
-            tmp = tmp * Base + DataMap[bvidArr[i]];
+            if (!DataMap.TryGetValue(bvidArr[i], out var digit))
+            {
+                return false;
+            }
+
+            tmp = tmp * Base + digit;
         }
 
-        var result = (tmp & MaskCode) ^ XorCode;
+        if ((tmp & ~MaskCode) != MaxAid)
+        {
+            return false;
+        }
 
-        return (long)result;
+        aid = (long)((tmp & MaskCode) ^ XorCode);
+        return aid > 0;
     }
 }
