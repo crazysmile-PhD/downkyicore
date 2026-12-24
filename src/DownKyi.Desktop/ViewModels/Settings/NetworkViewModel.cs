@@ -160,8 +160,9 @@ internal partial class NetworkViewModel : ViewModelBase
 
     private void ExecuteMaxOverallDownloadLimitCommand(string parameter)
     {
-        MaxOverallDownloadLimit = ParseDownloadLimit(parameter);
+        MaxOverallDownloadLimit = ParseDownloadLimit(parameter, MaxOverallDownloadLimit);
         OnPropertyChanged(nameof(MaxOverallDownloadLimit));
+        if (_coordinator.Current.MaxOverallDownloadLimit == MaxOverallDownloadLimit) return;
         ApplyNetwork(
             settings => settings with
             {
@@ -178,8 +179,9 @@ internal partial class NetworkViewModel : ViewModelBase
 
     private void ExecuteMaxDownloadLimitCommand(string parameter)
     {
-        MaxDownloadLimit = ParseDownloadLimit(parameter);
+        MaxDownloadLimit = ParseDownloadLimit(parameter, MaxDownloadLimit);
         OnPropertyChanged(nameof(MaxDownloadLimit));
+        if (_coordinator.Current.MaxDownloadLimit == MaxDownloadLimit) return;
         ApplyNetwork(
             settings => settings with { MaxDownloadLimit = MaxDownloadLimit },
             settings => settings.MaxDownloadLimit == MaxDownloadLimit);
@@ -234,11 +236,11 @@ internal partial class NetworkViewModel : ViewModelBase
         _coordinator.Apply(update, isApplied, showFeedback: !_isOnNavigatedTo);
     }
 
-    private static int ParseDownloadLimit(string value)
+    private static int ParseDownloadLimit(string value, int previous)
     {
         if (string.IsNullOrEmpty(value))
         {
-            return 0;
+            return previous;
         }
 
         var result = 0;
@@ -246,16 +248,11 @@ internal partial class NetworkViewModel : ViewModelBase
         {
             if (character is < '0' or > '9')
             {
-                return 0;
+                return previous;
             }
 
             var digit = character - '0';
-            if (result > (int.MaxValue - digit) / 10)
-            {
-                return int.MaxValue;
-            }
-
-            result = (result * 10) + digit;
+            result = result > (int.MaxValue - digit) / 10 ? int.MaxValue : (result * 10) + digit;
         }
 
         return result;

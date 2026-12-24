@@ -58,7 +58,7 @@
             FontSize="{DynamicResource DownKyiFontSizeCaption}"
             Foreground="{DynamicResource SpaceMuted}"
             Text="{DynamicResource ZeroMeansUnlimited}" />
-        <Grid Margin="0,8,0,0" ColumnDefinitions="*,24,*" ToolTip.Tip="{DynamicResource PressEnterToApplySettingTip}">
+        <Grid Margin="0,8,0,0" ColumnDefinitions="*,24,*">
             <StackPanel Grid.Column="0">
                 <TextBlock FontSize="{DynamicResource DownKyiFontSizeBody}" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource MaxOverallDownloadLimit}" />
                 <TextBlock
@@ -76,6 +76,11 @@
                     <TextBox.KeyBindings>
                         <KeyBinding Command="{Binding MaxOverallDownloadLimitCommand}" CommandParameter="{Binding #NameMaxOverallDownloadLimit.Text}" Gesture="Enter" />
                     </TextBox.KeyBindings>
+                    <Interaction.Behaviors>
+                        <EventTriggerBehavior EventName="LostFocus">
+                            <InvokeCommandAction Command="{Binding MaxOverallDownloadLimitCommand}" CommandParameter="{Binding #NameMaxOverallDownloadLimit.Text}" />
+                        </EventTriggerBehavior>
+                    </Interaction.Behaviors>
                 </TextBox>
             </StackPanel>
             <StackPanel Grid.Column="2">
@@ -95,6 +100,11 @@
                     <TextBox.KeyBindings>
                         <KeyBinding Command="{Binding MaxDownloadLimitCommand}" CommandParameter="{Binding #NameMaxDownloadLimit.Text}" Gesture="Enter" />
                     </TextBox.KeyBindings>
+                    <Interaction.Behaviors>
+                        <EventTriggerBehavior EventName="LostFocus">
+                            <InvokeCommandAction Command="{Binding MaxDownloadLimitCommand}" CommandParameter="{Binding #NameMaxDownloadLimit.Text}" />
+                        </EventTriggerBehavior>
+                    </Interaction.Behaviors>
                 </TextBox>
             </StackPanel>
         </Grid>
