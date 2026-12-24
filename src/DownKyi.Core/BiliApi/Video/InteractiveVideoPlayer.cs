@@ -186,16 +186,56 @@ public sealed class InteractiveVideoPlayer
 
     private const string HtmlPrefix = """
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>互动影片</title><style>body{font-family:system-ui,sans-serif;background:#17171d;color:#fff;max-width:960px;margin:2rem auto;padding:0 1rem}#stage{position:relative}video{display:block;width:100%;background:#000}video.panorama-controls{height:44px}#panorama{display:block;width:100%;aspect-ratio:16/9;background:#000;touch-action:none;cursor:grab}#panorama[hidden]{display:none}#panorama:active{cursor:grabbing}button{font:inherit;padding:.7rem 1rem;margin:.4rem .4rem .4rem 0;cursor:pointer}#overlay{position:absolute;inset:0;pointer-events:none}#overlay button{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto;max-width:40%}#status{color:#ffcf8b}</style></head><body>
-<h1 id="title">互动影片</h1><img id="cover" hidden alt="影片封面" style="max-width:240px;max-height:160px"><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls playsinline></video><div id="danmaku" style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div><div id="subtitles" style="position:absolute;bottom:8%;left:8%;right:8%;text-align:center;white-space:pre-line;color:white;text-shadow:0 1px 3px black,0 0 4px black;pointer-events:none"></div><div id="overlay"></div></div><button id="toggleDanmaku" type="button" hidden>弹幕：开</button><button id="toggleSubtitle" type="button" hidden>字幕：开</button><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div><button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
+<title>互动影片</title><style>body{font-family:system-ui,sans-serif;background:#17171d;color:#fff;max-width:960px;margin:2rem auto;padding:0 1rem}#stage{position:relative}video{display:block;width:100%;background:#000}video.panorama-controls{height:44px}#panorama{display:block;width:100%;aspect-ratio:16/9;background:#000;touch-action:none;cursor:grab}#panorama[hidden]{display:none}#panorama:active{cursor:grabbing}button{font:inherit;padding:.7rem 1rem;margin:.4rem .4rem .4rem 0;cursor:pointer}#overlay{position:absolute;inset:0;pointer-events:none}#overlay button{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto;max-width:40%}#status{color:#ffcf8b}
+#player:fullscreen{display:flex;flex-direction:column;background:#17171d;overflow:auto}
+#player:fullscreen #screen{flex:1;min-height:0;container-type:size;display:grid;place-items:center}
+#player:fullscreen #stage{width:min(100cqw,calc(100cqh * var(--aspect,1.77778)))}
+#player:fullscreen #stage:has(.panorama-controls){width:min(100cqw,calc((100cqh - 44px) * 16 / 9))}
+#player:fullscreen #controls{display:flex;flex-wrap:wrap;align-items:center;max-height:45vh;overflow:auto;padding:0 .75rem}
+#player:fullscreen #choices{order:-1;width:100%}
+#player:fullscreen #controls p{margin:.25rem .75rem .25rem 0}
+#status:empty,#variables:empty{display:none}
+</style></head><body>
+<h1 id="title">互动影片</h1><img id="cover" hidden alt="影片封面" style="max-width:240px;max-height:160px"><div id="panoramaSetup" hidden><p>全景影片：请选择本作品文件夹内的 videos 文件夹。拖动画面可转动视角，滚轮可缩放。</p><label>选择 videos 文件夹 <input id="panoramaFiles" type="file" webkitdirectory multiple></label><p id="panoramaProblem" role="alert"></p></div><div id="player">
+<div id="screen"><div id="stage"><canvas id="panorama" hidden tabindex="0" aria-label="全景画面，可拖动或使用方向键转动视角"></canvas><video id="video" controls controlslist="nofullscreen" playsinline></video><div id="danmaku" style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div><div id="subtitles" style="position:absolute;bottom:8%;left:8%;right:8%;text-align:center;white-space:pre-line;color:white;text-shadow:0 1px 3px black,0 0 4px black;pointer-events:none"></div><div id="overlay"></div></div></div>
+<div id="controls"><button id="fullscreen" type="button" hidden>全屏</button><button id="toggleDanmaku" type="button" hidden>弹幕：开</button><button id="toggleSubtitle" type="button" hidden>字幕：开</button><p id="status" role="status"></p><p id="variables"></p><div id="choices"></div></div>
+</div>
+<button id="resume" type="button" hidden>继续上次剧情</button><button id="restart" type="button">从头开始</button><section id="historySection" hidden><h2>剧情回溯</h2><p>返回已看过的片段，重新选择剧情。</p><div id="history"></div></section><script>
 """;
 
     private const string HtmlSuffix = """
 ;
 const video=document.getElementById('video'),title=document.getElementById('title'),status=document.getElementById('status'),choices=document.getElementById('choices'),overlay=document.getElementById('overlay'),variableText=document.getElementById('variables'),historySection=document.getElementById('historySection'),historyView=document.getElementById('history'),resumeButton=document.getElementById('resume');
 const storageKey='downkyi-interactive:v1:'+location.href.split('#')[0]+':'+story.version;
-let current,values=Object.create(null),active=false,timer=null,deadline=0,timeline=[],savedProgress=readProgress(),pendingLoad=null,mediaReady=false,loadSequence=0,lastProgressSave=0;
+let current,values=Object.create(null),active=false,timedDefault=null,timer=null,deadline=0,timeline=[],savedProgress=readProgress(),pendingLoad=null,mediaReady=false,loadSequence=0,lastProgressSave=0;
 const panorama=story.panorama?createPanorama(video,status,()=>{if(pendingLoad){const pending=pendingLoad;loadCurrent(pending.autoplay,pending.restore);}}):null;
+const player=document.getElementById('player'),fullscreen=document.getElementById('fullscreen');
+async function toggleFullscreen(){
+ try{
+  if(document.fullscreenElement===player)await document.exitFullscreen();
+  else await player.requestFullscreen();
+ }catch{status.textContent='无法切换全屏，请使用浏览器的全屏功能。';}
+}
+function revealChoices(){
+ if(!active)return;
+ if(document.fullscreenElement===video)document.exitFullscreen().catch(()=>{status.textContent='请退出视频全屏选择剧情。';});
+ else if(video.webkitDisplayingFullscreen)video.webkitExitFullscreen?.();
+ else choices.scrollIntoView({block:'nearest'});
+}
+if(document.fullscreenEnabled&&player.requestFullscreen){
+ fullscreen.hidden=false;
+ fullscreen.addEventListener('click',toggleFullscreen);
+ video.addEventListener('dblclick',event=>{event.preventDefault();toggleFullscreen();});
+ video.addEventListener('loadedmetadata',()=>{
+  if(video.videoHeight)player.style.setProperty('--aspect',video.videoWidth/video.videoHeight);
+ });
+ document.addEventListener('fullscreenchange',()=>{
+  fullscreen.textContent=document.fullscreenElement===player?'退出全屏':'全屏';
+  revealChoices();
+ });
+}
+video.addEventListener('webkitbeginfullscreen',revealChoices);
+video.addEventListener('webkitendfullscreen',revealChoices);
 function evaluate(e){
  if(typeof e==='number')return e;
  const op=e[0];if(op==='v')return values[e[1]];
@@ -210,19 +250,57 @@ function validEntry(entry){if(!entry||typeof entry.id!=='string'||!Object.hasOwn
 function copyValues(source){const result=Object.create(null);for(const v of story.variables)result[v.id]=source[v.id];return result;}
 function readProgress(){if(!story.allowProgress)return null;try{const data=JSON.parse(localStorage.getItem(storageKey));if(!data||!Array.isArray(data.timeline)||data.timeline.length<1||data.timeline.length>300||!data.timeline.every(validEntry))return null;return data;}catch{return null;}}
 function saveProgress(){if(!story.allowProgress||savedProgress)return;try{localStorage.setItem(storageKey,JSON.stringify({timeline}));}catch{status.textContent='无法保存播放进度。';}}
-function savePlayhead(force=false){if(!story.allowProgress||savedProgress||!mediaReady||!timeline.length)return;const entry=timeline[timeline.length-1];if(Number.isFinite(video.currentTime))entry.position=Math.max(0,video.currentTime);entry.phase=active&&current.pause?'choices':video.ended&&!current.choices.length?'ended':'video';entry.remaining=entry.phase==='choices'&&current.duration>0?Math.max(0,deadline-performance.now()):null;const now=performance.now();if(force||now-lastProgressSave>=1000){lastProgressSave=now;saveProgress();}}
+function savePlayhead(force=false){if(!story.allowProgress||savedProgress||!mediaReady||!timeline.length)return;const entry=timeline[timeline.length-1];if(Number.isFinite(video.currentTime))entry.position=Math.max(0,video.currentTime);entry.phase=active&&current.pause?'choices':video.ended&&!current.choices.length?'ended':'video';entry.remaining=entry.phase==='choices'&&timedDefault?Math.max(0,deadline-performance.now()):null;const now=performance.now();if(force||now-lastProgressSave>=1000){lastProgressSave=now;saveProgress();}}
 function renderHistory(){historyView.replaceChildren();historySection.hidden=!story.allowBacktracking||timeline.length<2;if(historySection.hidden)return;timeline.forEach((entry,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+(story.nodes[entry.id].title||'剧情片段');button.addEventListener('click',()=>backtrack(index));historyView.append(button);});}
 function backtrack(index){if(!story.allowBacktracking||!timeline[index])return;const entry=timeline[index];timeline.splice(index);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true);}
-function clearChoices(){active=false;clearInterval(timer);timer=null;choices.replaceChildren();overlay.replaceChildren();}
+function clearChoices(){active=false;timedDefault=null;clearInterval(timer);timer=null;choices.replaceChildren();overlay.replaceChildren();}
 function loadCurrent(autoplay,restore=null){const sequence=++loadSequence;mediaReady=false;video.pause();if(panorama&&!panorama.ready()){pendingLoad={autoplay,restore};video.removeAttribute('src');video.load();status.textContent='请选择本作品的 videos 文件夹。';return;}pendingLoad=null;video.addEventListener('loadedmetadata',()=>{if(sequence!==loadSequence)return;if(!restore){mediaReady=true;return;}const position=Math.max(0,restore.position??0),limit=Number.isFinite(video.duration)?Math.max(0,video.duration-.05):position,target=Math.min(position,limit);let finished=false;const finish=()=>{if(finished||sequence!==loadSequence)return;finished=true;mediaReady=true;status.textContent='';if(restore.phase==='choices'){showChoices(restore.remaining);return;}if(restore.phase==='ended'){status.textContent='剧情结束。';return;}if(autoplay)video.play().catch(()=>{status.textContent='请点击播放继续。';});};if(target>0){status.textContent='正在恢复播放进度…';video.addEventListener('seeked',finish,{once:true});video.currentTime=target;if(!video.seeking)finish();}else finish();},{once:true});video.src=panorama?panorama.source(current.media):current.media;video.load();if(autoplay&&!restore)video.play().catch(()=>{status.textContent='请点击播放继续。';});}
 function openNode(id,autoplay,reuseRandom=false,restore=null){clearChoices();current=story.nodes[id];if(!reuseRandom)refreshRandom();if(!story.allowBacktracking)timeline=[];timeline.push({id,values:copyValues(values),position:restore?.position??0,phase:restore?.phase??'video',remaining:restore?.remaining??null});if(timeline.length>300)timeline.shift();renderHistory();showVariables();status.textContent='';title.textContent=current.title||'互动影片';loadCurrent(autoplay,restore);saveProgress();}
 function eligible(){return current.choices.filter(c=>c.condition===null||!!evaluate(c.condition));}
 function select(choice){if(!active)return;clearChoices();for(const [id,op,expr] of choice.actions){const n=evaluate(expr),old=values[id];values[id]=op==='='?n:op==='+='?old+n:op==='-='?old-n:op==='*='?old*n:op==='/='?old/n:old%n;if(!Number.isFinite(values[id])){status.textContent='剧情数值无效，无法继续。';return;}}openNode(choice.target,true);}
 function choiceButton(choice){const button=document.createElement('button');button.type='button';button.textContent=choice.text||'继续';button.addEventListener('click',()=>select(choice));return button;}
-function expire(){const selected=eligible().find(c=>c.isDefault);if(selected)select(selected);else{clearChoices();status.textContent='没有符合条件的默认选项，无法继续。';}}
-function showChoices(remaining=null){if(active)return;active=true;const visible=eligible();if(!visible.length){clearChoices();status.textContent='没有符合条件的剧情选项。';return;}if(current.type===0){select(visible[0]);return;}status.textContent='请选择接下来的剧情：';for(const choice of visible){choices.append(choiceButton(choice));if(choice.x!==null&&choice.y!==null){const button=choiceButton(choice);button.style.left=Math.max(5,Math.min(95,choice.x))+'%';button.style.top=Math.max(5,Math.min(95,choice.y))+'%';overlay.append(button);}}if(current.duration>0&&current.pause){deadline=performance.now()+(remaining??current.duration);timer=setInterval(()=>{const left=Math.max(0,deadline-performance.now());status.textContent='请选择接下来的剧情：'+Math.ceil(left/1000)+' 秒';if(left<=0)expire();else savePlayhead();},100);}savePlayhead(true);}
-video.addEventListener('timeupdate',()=>{if(!current.pause&&current.type>0&&current.duration>0&&Number.isFinite(video.duration)){const remaining=(video.duration-video.currentTime)*1000;if(remaining<=current.startTimeR)showChoices();else if(active){clearChoices();status.textContent='';}if(active)status.textContent='请选择接下来的剧情：'+Math.ceil(Math.max(0,remaining)/1000)+' 秒';}savePlayhead();});
-video.addEventListener('ended',()=>{if(!current.choices.length){clearChoices();status.textContent='剧情结束。';savePlayhead(true);return;}if(current.type>0&&current.duration>0&&!current.pause){if(!active)showChoices();if(active)expire();return;}showChoices();});
+function showChoices(remaining=null){
+ if(active)return;
+ const visible=eligible();
+ if(!visible.length){status.textContent='没有符合条件的剧情选项。';return;}
+ active=true;
+ if(current.type===0){select(visible[0]);return;}
+ status.textContent='请选择接下来的剧情：';
+ for(const choice of visible){
+  choices.append(choiceButton(choice));
+  if(choice.x!==null&&choice.y!==null){
+   const button=choiceButton(choice);
+   button.style.left=Math.max(5,Math.min(95,choice.x))+'%';
+   button.style.top=Math.max(5,Math.min(95,choice.y))+'%';
+   overlay.append(button);
+  }
+ }
+ revealChoices();
+ timedDefault=current.duration>0?visible.find(choice=>choice.isDefault):null;
+ if(timedDefault&&current.pause){
+  deadline=performance.now()+(remaining??current.duration);
+  timer=setInterval(()=>{
+   const left=Math.max(0,deadline-performance.now());
+   status.textContent='请选择接下来的剧情：'+Math.ceil(left/1000)+' 秒';
+   if(left<=0)select(timedDefault);else savePlayhead();
+  },100);
+ }
+ savePlayhead(true);
+}
+video.addEventListener('timeupdate',()=>{
+ if(!current.pause&&current.type>0&&current.duration>0&&Number.isFinite(video.duration)){
+  const remaining=(video.duration-video.currentTime)*1000;
+  if(remaining<=current.startTimeR)showChoices();
+  else if(active){clearChoices();status.textContent='';}
+  if(timedDefault)status.textContent='请选择接下来的剧情：'+Math.ceil(Math.max(0,remaining)/1000)+' 秒';
+ }
+ savePlayhead();
+});
+video.addEventListener('ended',()=>{
+ if(!current.choices.length){clearChoices();status.textContent='剧情结束。';savePlayhead(true);return;}
+ showChoices();
+ if(timedDefault&&!current.pause)select(timedDefault);
+});
 video.addEventListener('error',()=>{status.textContent='无法播放此片段，请检查文件是否下载完成以及浏览器是否支持其编码。';});
 resumeButton.addEventListener('click',()=>{if(!savedProgress)return;const progress=savedProgress;const entry=progress.timeline[progress.timeline.length-1];timeline=progress.timeline.slice(0,-1);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true,true,entry);});
 document.getElementById('restart').addEventListener('click',()=>{savedProgress=null;resumeButton.hidden=true;timeline=[];resetValues();openNode(story.start,true);});

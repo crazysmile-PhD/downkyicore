@@ -68,6 +68,22 @@ public sealed class InteractiveVideoPlayerTests
     }
 
     [Fact]
+    public void FullscreenPlayerContainsMediaAndBothChoiceSurfaces()
+    {
+        var html = InteractiveVideoPlayer.CreateHtml(CreateGraph("go"),
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" });
+        var start = html.IndexOf("<div id=\"player\">", StringComparison.Ordinal);
+        var end = html.IndexOf("<button id=\"resume\"", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        var player = html[start..end];
+        Assert.Contains("controlslist=\"nofullscreen\"", player, StringComparison.Ordinal);
+        Assert.Contains("id=\"panorama\"", player, StringComparison.Ordinal);
+        Assert.Contains("id=\"overlay\"", player, StringComparison.Ordinal);
+        Assert.Contains("id=\"choices\"", player, StringComparison.Ordinal);
+        Assert.Contains("player.requestFullscreen()", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PositionedChoicesKeepTheirLocationAndDestination()
     {
         var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
@@ -133,6 +149,27 @@ public sealed class InteractiveVideoPlayerTests
         });
         Assert.Throws<NotSupportedException>(() => InteractiveVideoPlayer.CreateHtml(graph,
             new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" }));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void TimedQuestionOnlyAutoSelectsAnEligibleDefault(int pause)
+    {
+        var graph = new InteractiveVideoGraph(1, 1, new Dictionary<long, InteractiveVideoNode>
+        {
+            [1] = new(1, 10, "start", false,
+                [new InteractiveVideoQuestion(1, 1000, pause,
+                    [new InteractiveVideoChoice(2, 20, "blocked", "0", "", false, true),
+                     new InteractiveVideoChoice(3, 20, "manual", "", "", false, false)], StartTimeR: 1000)], false),
+            [2] = new(2, 20, "blocked", true, [], false),
+            [3] = new(3, 20, "manual", true, [], false)
+        });
+        var html = InteractiveVideoPlayer.CreateHtml(graph,
+            new Dictionary<long, string> { [10] = "start.mp4", [20] = "ending.mp4" });
+        Assert.Contains("visible.find(choice=>choice.isDefault)", html, StringComparison.Ordinal);
+        Assert.Contains(pause == 1 ? "if(timedDefault&&current.pause)" : "if(timedDefault&&!current.pause)",
+            html, StringComparison.Ordinal);
     }
 
     [Fact]
