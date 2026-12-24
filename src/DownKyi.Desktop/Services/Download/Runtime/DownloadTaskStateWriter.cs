@@ -52,8 +52,14 @@ internal sealed class DownloadTaskStateWriter
     public Task<DownloadTask> ResumeAndStartAsync(DownloadTaskId taskId, CancellationToken cancellationToken) =>
         RequireAsync(_tasks.ResumeAndStartAsync(taskId, cancellationToken));
 
-    public Task<DownloadTask> QueueResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken) =>
-        RequireAsync(_tasks.QueueResumeAsync(taskId, cancellationToken));
+    public async Task<bool> TryQueueResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        var result = await _tasks.QueueResumeAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (result.TryGetValue(out var task)) return task.Phase == DownloadPhase.Queued;
+        if (result.Error?.Kind == OperationErrorKind.NotFound) return false;
+
+        throw new InvalidOperationException(result.Error?.Message ?? "Download resume state could not be persisted.");
+    }
 
     public Task<DownloadTask> RetryAsync(
         DownloadTaskId taskId,
@@ -86,21 +92,21 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.FailIfRunnableAsync(taskId, failure, cancellationToken));
 
-    public async Task ConfirmPausedIfPausingAsync(
+    public async Task<DownloadPhase?> ConfirmPausedIfPausingAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken = default)
     {
         var result = await _tasks.ConfirmPausedIfPausingAsync(taskId, cancellationToken)
             .ConfigureAwait(false);
-        if (result.IsSuccess)
+        if (result.TryGetValue(out var task))
         {
-            return;
+            return task.Phase;
         }
 
         // A completed or deleted task has already left the active store.
         if (result.Error?.Kind == OperationErrorKind.NotFound)
         {
-            return;
+            return null;
         }
 
         throw new InvalidOperationException(

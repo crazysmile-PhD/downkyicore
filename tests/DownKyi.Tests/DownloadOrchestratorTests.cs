@@ -204,10 +204,8 @@ public sealed class DownloadOrchestratorTests
         Assert.False(await context.StateWriter.TryStartAsync(ids[1], token));
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task WorkerReleasesTheSlotWhenAStoreReadFailsDuringCleanup(int failingRead)
+    [Fact]
+    public async Task WorkerReleasesTheSlotWhenAStoreReadFailsDuringCleanup()
     {
         using var context = new OrchestratorContext();
         var token = TestContext.Current.CancellationToken;
@@ -215,7 +213,7 @@ public sealed class DownloadOrchestratorTests
         var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var executor = new RecordingExecutor((id, _) =>
         {
-            if (id == ids[0]) context.FailCleanupRead(failingRead);
+            if (id == ids[0]) context.FailNextRead();
             else next.TrySetResult();
             return Task.CompletedTask;
         });
@@ -226,6 +224,180 @@ public sealed class DownloadOrchestratorTests
         await next.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
         Assert.False(await orchestrator.CancelAsync(ids[0]));
         await orchestrator.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task ResumeAllRecoversAfterTheStoppedWorkerCouldNotAcknowledgePause()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var ids = await context.AddQueuedTasksAsync(2);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new ConcurrentQueue<DownloadTaskId>();
+        using var orchestrator = context.CreateOrchestrator(new RecordingExecutor(async (id, _) =>
+        {
+            order.Enqueue(id);
+            if (started.TrySetResult())
+            {
+                await WaitForPhaseAsync(context, id, DownloadPhase.Pausing).ConfigureAwait(false);
+                context.FailNextRead();
+            }
+            if (id == ids[1]) next.TrySetResult();
+        }), workerCount: 1);
+
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(ids[0], token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.EnqueueAsync(ids[1], token);
+        await orchestrator.PauseAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        var interrupted = await GetTaskAsync(context, ids[0]);
+        Assert.Equal(DownloadPhase.Pausing, interrupted.Phase);
+
+        await orchestrator.ResumeAllAsync(token);
+        await next.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.StopAsync(token);
+        Assert.Equal([ids[0], ids[0], ids[1]], order.ToArray());
+        Assert.Equal(interrupted.Output.StagingToken, (await GetTaskAsync(context, ids[0])).Output.StagingToken);
+    }
+
+    [Fact]
+    public async Task ResumeAllReleasesOtherTasksAndRetriesOnlyTheFailedResume()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var ids = await context.AddQueuedTasksAsync(3);
+        var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource<DownloadTaskId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retried = new TaskCompletionSource<DownloadTaskId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var counts = new ConcurrentDictionary<DownloadTaskId, int>();
+        using var orchestrator = context.CreateOrchestrator(new RecordingExecutor(async (id, _) =>
+        {
+            var count = counts.AddOrUpdate(id, 1, static (_, previous) => previous + 1);
+            if (id == ids[2]) next.TrySetResult();
+            else if (count == 1)
+            {
+                if (counts.Count == 2) bothStarted.TrySetResult();
+                await WaitForPhaseAsync(context, id, DownloadPhase.Pausing).ConfigureAwait(false);
+            }
+            else if (!resumed.TrySetResult(id)) retried.TrySetResult(id);
+        }), workerCount: 2);
+
+        await orchestrator.StartAsync(token);
+        foreach (var id in ids) await orchestrator.EnqueueAsync(id, token);
+        await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.PauseAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        context.FailNextRead();
+        var error = await Assert.ThrowsAsync<AggregateException>(() => orchestrator.ResumeAllAsync(token));
+        Assert.IsType<Microsoft.Data.Sqlite.SqliteException>(Assert.Single(error.InnerExceptions));
+        var restored = await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await next.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var failed = restored == ids[0] ? ids[1] : ids[0];
+        Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, failed)).Phase);
+
+        await orchestrator.ResumeAllAsync(token);
+        Assert.Equal(failed, await retried.Task.WaitAsync(TimeSpan.FromSeconds(5), token));
+        await orchestrator.StopAsync(token);
+        Assert.Equal([2, 2, 1], ids.Select(id => counts[id]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedResumeDoesNotOwnTheNextExecution(bool resumeManually)
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var id = Assert.Single(await context.AddQueuedTasksAsync(1));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var orchestrator = context.CreateOrchestrator(new RecordingExecutor(async (_, executionToken) =>
+        {
+            if (started.TrySetResult())
+            {
+                await WaitForPhaseAsync(context, id, DownloadPhase.Pausing).ConfigureAwait(false);
+                return;
+            }
+
+            resumed.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, executionToken).ConfigureAwait(false);
+        }), workerCount: 1);
+
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(id, token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.PauseAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        context.FailNextRead();
+        await Assert.ThrowsAsync<AggregateException>(() => orchestrator.ResumeAllAsync(token));
+        if (resumeManually)
+        {
+            Assert.True(await orchestrator.TryResumeAsync(id, token));
+        }
+        else
+        {
+            await orchestrator.PauseAllAsync(token);
+            await orchestrator.ResumeAllAsync(token);
+        }
+
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.ResumeAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(DownloadPhase.Downloading, (await GetTaskAsync(context, id)).Phase);
+        await orchestrator.StopAsync(token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommittedResumeSurvivesThePreviousExecutionStopping(bool pauseAll)
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var ids = await context.AddQueuedTasksAsync(2);
+        var id = ids[0];
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runs = 0;
+        using var orchestrator = context.CreateOrchestrator(new RecordingExecutor(async (current, executionToken) =>
+        {
+            if (current == ids[1])
+            {
+                context.SetUnreadableTask(null);
+                return;
+            }
+            if (Interlocked.Increment(ref runs) == 1)
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(executionToken).ConfigureAwait(false);
+                if (!pauseAll) context.SetUnreadableTask(id);
+                return;
+            }
+            resumed.TrySetResult();
+        }), workerCount: 1);
+
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(id, token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.EnqueueAsync(ids[1], token);
+        var pausing = await context.StateWriter.PauseAsync(id, token);
+        Assert.Equal(DownloadPhase.Pausing, pausing.Phase);
+        Assert.Equal(DownloadPhase.Queued, (await context.Tasks.QueueResumeAsync(id, token)).RequireValue().Phase);
+        await orchestrator.EnqueueAsync(id, token);
+        await orchestrator.EnqueueAsync(id, token);
+        var pause = pauseAll ? orchestrator.PauseAllAsync(token) : Task.CompletedTask;
+        release.TrySetResult();
+        if (pauseAll)
+        {
+            await pause.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, id)).Phase);
+            await orchestrator.ResumeAllAsync(token);
+        }
+
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await orchestrator.StopAsync(token);
+        Assert.Equal(2, runs);
+        Assert.Equal(pausing.Output.StagingToken, (await GetTaskAsync(context, id)).Output.StagingToken);
     }
 
     [Fact]
@@ -961,7 +1133,8 @@ public sealed class DownloadOrchestratorTests
 
         public DownloadTaskStateWriter StateWriter { get; }
         public int QueuedReads => _store.QueuedReads;
-        public void FailCleanupRead(int index) => _store.ReadsUntilFailure = index;
+        public void FailNextRead() => _store.FailNextRead = true;
+        public void SetUnreadableTask(DownloadTaskId? id) => _store.UnreadableTask = id;
         public void InterceptNextStart(Func<CancellationToken, Task<OperationResult>> write) =>
             _store.NextStart = write;
 
@@ -1155,7 +1328,8 @@ public sealed class DownloadOrchestratorTests
         }
 
         public int QueuedReads { get; private set; }
-        public int ReadsUntilFailure { get; set; }
+        public bool FailNextRead { get; set; }
+        public DownloadTaskId? UnreadableTask { get; set; }
 
         public Task<DownloadTask?> FindAsync(
             DownloadTaskId taskId,
@@ -1164,8 +1338,9 @@ public sealed class DownloadOrchestratorTests
             cancellationToken.ThrowIfCancellationRequested();
             lock (_sync)
             {
-                if (ReadsUntilFailure > 0 && --ReadsUntilFailure == 0)
+                if (FailNextRead || taskId == UnreadableTask)
                 {
+                    FailNextRead = false;
                     throw new Microsoft.Data.Sqlite.SqliteException("Simulated busy store", 5);
                 }
 

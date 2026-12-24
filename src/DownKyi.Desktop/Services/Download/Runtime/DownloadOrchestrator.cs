@@ -27,7 +27,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
     private readonly Dictionary<DownloadTaskId, ActiveDownloadExecution> _activeExecutions = [];
     private readonly Lock _schedulerSync = new();
     private readonly SemaphoreSlim _schedulerIntentGate = new(1, 1);
-    private readonly HashSet<DownloadTaskId> _pauseOwnedTasks = [];
+    private readonly Dictionary<DownloadTaskId, Task?> _pauseOwnedTasks = [];
     private readonly Queue<DownloadTaskId> _resumePriority = [];
     private Channel<DownloadTaskId>? _admissionQueue;
     private Channel<DownloadTaskId>? _downloadQueue;
@@ -95,13 +95,29 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         cancellationToken.ThrowIfCancellationRequested();
         lock (_schedulerSync)
         {
-            var queue = _admissionQueue
-                ?? throw new InvalidOperationException("The download runtime has not started.");
-            if (!_scheduledTasks.Add(taskId) || TryDispatch(taskId, queue.Writer))
-            {
-                return Task.CompletedTask;
-            }
+            Schedule(taskId);
+        }
 
+        return Task.CompletedTask;
+    }
+
+    private void Schedule(DownloadTaskId taskId, bool prioritizeResume = false)
+    {
+        var queue = _admissionQueue
+            ?? throw new InvalidOperationException("The download runtime has not started.");
+        if (_activeExecutions.TryGetValue(taskId, out var execution))
+        {
+            execution.RequeueRequested = true;
+            return;
+        }
+
+        if (!_scheduledTasks.Add(taskId)) return;
+        if (prioritizeResume && _dispatchBlocked != null)
+        {
+            _resumePriority.Enqueue(taskId);
+        }
+        else if (!TryDispatch(taskId, queue.Writer))
+        {
             _scheduledTasks.Remove(taskId);
             throw new ChannelClosedException();
         }
@@ -279,7 +295,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
 
                     lock (_schedulerSync)
                     {
-                        if (_pauseOwnedTasks.Contains(taskId))
+                        if (_pauseOwnedTasks.GetValueOrDefault(taskId) == execution.Completion)
                         {
                             pausedCompletions.Add(execution.Completion);
                         }
@@ -288,14 +304,14 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                     continue;
                 }
 
-                if (paused.Phase != DownloadPhase.Pausing)
+                if (paused.Phase is not (DownloadPhase.Pausing or DownloadPhase.Paused))
                 {
                     continue;
                 }
 
                 lock (_schedulerSync)
                 {
-                    _pauseOwnedTasks.Add(taskId);
+                    _pauseOwnedTasks[taskId] = execution.Completion;
                 }
 
                 pausedCompletions.Add(execution.Completion);
@@ -322,10 +338,11 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         await _schedulerIntentGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            List<Exception>? failures = null;
             DownloadTaskId[] pausedTaskIds;
             lock (_schedulerSync)
             {
-                pausedTaskIds = [.. _pauseOwnedTasks];
+                pausedTaskIds = [.. _pauseOwnedTasks.Keys];
             }
 
             foreach (var taskId in pausedTaskIds)
@@ -333,9 +350,9 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                 Task? completion;
                 lock (_schedulerSync)
                 {
-                    completion = _activeExecutions.GetValueOrDefault(taskId)?.Completion;
+                    if (!_pauseOwnedTasks.TryGetValue(taskId, out completion)) continue;
                 }
-                if (completion != null)
+                if (completion is { IsCompleted: false })
                 {
                     await Task.WhenAny(completion, superseded)
                         .WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -346,43 +363,34 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                     return;
                 }
 
-                var task = await _tasks
-                    .FindAsync(taskId, cancellationToken)
-                    .ConfigureAwait(false);
-                if (superseded.IsCompleted || task?.Phase == DownloadPhase.Pausing)
+                bool queued;
+                try
                 {
-                    return;
+                    queued = await _stateWriter.TryQueueResumeAsync(taskId, cancellationToken).ConfigureAwait(false);
                 }
-
-                if (task?.Phase == DownloadPhase.Paused)
+                catch (Exception exception) when (IsStoreFailure(exception))
                 {
-                    var resume = await _tasks
-                        .ResumeAsync(taskId, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (!resume.TryGetValue(out task))
+                    // A later retry must wake the channel, even if all workers have left the pause gate.
+                    lock (_schedulerSync)
                     {
-                        throw new InvalidOperationException(
-                            "Download resume state could not be persisted.");
+                        if (_pauseOwnedTasks.ContainsKey(taskId)) _pauseOwnedTasks[taskId] = null;
                     }
-
-                    if (task.Phase != DownloadPhase.Queued)
-                    {
-                        return;
-                    }
+                    (failures ??= []).Add(exception);
+                    continue;
                 }
 
                 lock (_schedulerSync)
                 {
-                    if (task?.Phase == DownloadPhase.Queued && _scheduledTasks.Add(taskId))
-                    {
-                        _resumePriority.Enqueue(taskId);
-                    }
-
+                    if (queued) Schedule(taskId, prioritizeResume: completion != null);
                     _pauseOwnedTasks.Remove(taskId);
                 }
             }
 
             OpenDispatchIfCurrent(superseded);
+            if (failures != null)
+            {
+                throw new AggregateException("Some downloads could not be resumed.", failures);
+            }
         }
         finally
         {
@@ -504,7 +512,11 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                         continue;
                     }
 
-                    execution.ReportStarted();
+                    lock (_schedulerSync)
+                    {
+                        _pauseOwnedTasks.Remove(taskId);
+                        execution.ReportStarted();
+                    }
                     await _executor.ExecuteAsync(taskId, execution.Token).ConfigureAwait(false);
                 }
                 catch (DownloadPausedException)
@@ -539,15 +551,19 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                     try
                     {
                         execution.ReportNotStarted();
-                        await ConfirmPauseAfterWorkerStopsAsync(taskId).ConfigureAwait(false);
+                        var queued = await ConfirmPauseAfterWorkerStopsAsync(taskId).ConfigureAwait(false);
                         lock (_schedulerSync)
                         {
                             _activeExecutions.Remove(taskId);
                             _scheduledTasks.Remove(taskId);
+                            if ((queued || execution.RequeueRequested) && _downloadQueue != null &&
+                                !shutdownToken.IsCancellationRequested)
+                            {
+                                Schedule(taskId);
+                            }
                         }
 
                         execution.Dispose();
-                        await RequeueIfNeededAsync(taskId, shutdownToken).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -649,47 +665,18 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         }
     }
 
-    private async Task ConfirmPauseAfterWorkerStopsAsync(DownloadTaskId taskId)
+    private async Task<bool> ConfirmPauseAfterWorkerStopsAsync(DownloadTaskId taskId)
     {
         try
         {
-            await _stateWriter.ConfirmPausedIfPausingAsync(taskId, CancellationToken.None)
+            var phase = await _stateWriter.ConfirmPausedIfPausingAsync(taskId, CancellationToken.None)
                 .ConfigureAwait(false);
+            return phase == DownloadPhase.Queued;
         }
         catch (Exception exception) when (IsStoreFailure(exception))
         {
             _logger.LogErrorMessage("Download pause acknowledgement failed.", exception);
-        }
-    }
-
-    private async Task RequeueIfNeededAsync(
-        DownloadTaskId taskId,
-        CancellationToken shutdownToken)
-    {
-        if (shutdownToken.IsCancellationRequested)
-        {
-            return;
-        }
-
-        try
-        {
-            var task = await _tasks.FindAsync(taskId, shutdownToken).ConfigureAwait(false);
-            if (task?.Phase == DownloadPhase.Queued)
-            {
-                await EnqueueAsync(taskId, shutdownToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (ChannelClosedException)
-        {
-            return;
-        }
-        catch (Exception exception) when (IsStoreFailure(exception))
-        {
-            _logger.LogErrorMessage("Download requeue check failed.", exception);
+            return false;
         }
     }
 
@@ -751,6 +738,8 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         public Task<bool> Started => _started.Task;
 
         public Task<bool>? ResumeOutcome { get; set; }
+
+        public bool RequeueRequested { get; set; }
 
         public Task CancelAsync() => _cancellation.CancelAsync();
 
