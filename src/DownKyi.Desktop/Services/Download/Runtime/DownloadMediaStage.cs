@@ -113,10 +113,10 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         if (context.NeedsPendingAudio)
         {
             var audio = SelectAudio(context);
-            _presenter.ShowDownloadingAudio(context);
             var result = await DownloadMediaFileAsync(
                 context,
                 audio,
+                isAudio: true,
                 playUrl => SelectAudio(context, playUrl),
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var audioTransfer))
@@ -131,10 +131,10 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         context.EnsureActive(cancellationToken);
         if (context.NeedsPendingVideo)
         {
-            _presenter.ShowDownloadingVideo(context);
             var result = await DownloadMediaFileAsync(
                 context,
                 SelectVideo(context),
+                isAudio: false,
                 playUrl => SelectVideo(context, playUrl),
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var videoTransfer))
@@ -162,13 +162,13 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 "The segmented media manifest is invalid.");
         }
 
-        _presenter.ShowDownloadingVideo(context);
         var downloads = new List<DurlDownloadResult>(orderedDurls.Length);
         for (var index = 0; index < orderedDurls.Length; index++)
         {
             var result = await DownloadMediaFileAsync(
                 context,
                 CreateDurlDownloadDescriptor([orderedDurls[index]]),
+                isAudio: false,
                 playUrl =>
                 {
                     if (!TryValidateAndOrderDurls(playUrl.Durl, out var refreshed) ||
@@ -197,6 +197,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
     private async Task<OperationResult<DownloadedMediaTransfer>> DownloadMediaFileAsync(
         DownloadExecutionContext context,
         PlayUrlDashVideo? media,
+        bool isAudio,
         Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia,
         CancellationToken cancellationToken)
     {
@@ -267,6 +268,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
         }
 
+        _presenter.ShowTransferActivity(context, key, isAudio);
         var targetFile = Path.Combine(path, fileName);
         var transferRequest = DownloadTransferRequestFactory.Create(
                 context.TaskId,

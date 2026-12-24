@@ -79,6 +79,70 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task TransferStageSurvivesFileAndProgressCommitsAndPausedSpeedIsHiddenAfterRestore()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        await fixture.InitializeAsync();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Writer.UpdateActivityAsync(fixture.Id, string.Empty, "parsing", token);
+        fixture.Projections.UpdatePresentation(fixture.Id, item =>
+        {
+            item.DownloadContent = "video";
+            item.DownloadStatusTitle = "transferring";
+        });
+        await fixture.Writer.RecordTransferFileAsync(fixture.Id, "video", "sample.m4s", token);
+        await fixture.Writer.UpdateProgressAsync(fixture.Id,
+            new DownloadProgress(40, 40, 100, 1024, "40/100", "1 KB/s"), token);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal("transferring", fixture.Item.DownloadStatusTitle);
+        Assert.Equal("video", fixture.Item.DownloadContent);
+        Assert.Equal("1 KB/s", fixture.Item.SpeedDisplay);
+
+        await fixture.Writer.PauseAsync(fixture.Id, token);
+        await fixture.Writer.ConfirmPausedIfPausingAsync(fixture.Id, token);
+        await fixture.Projections.FlushPresentationAsync();
+        var restored = DownloadTaskProjectionMapper.ToDownloadingItem(fixture.Projections.GetRequiredSnapshot(fixture.Id));
+        foreach (var item in new[] { fixture.Item, restored })
+        {
+            Assert.Null(item.SpeedDisplay);
+            Assert.Equal(40, item.Progress);
+            Assert.Equal(1024, item.Downloading.MaxSpeed);
+        }
+    }
+
+    [Fact]
+    public async Task ResumingKeepsProgressUntilTheTransferReportsButAnotherTrackStartsEmpty()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        using var settings = new TestSettingsStore();
+        await fixture.InitializeAsync();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Writer.RecordTransferFileAsync(fixture.Id, "audio", "audio.m4s", token);
+        await fixture.Writer.UpdateProgressAsync(fixture.Id,
+            new DownloadProgress(40, 40, 100, 1024, "40/100", "1 KB/s"), token);
+        var presenter = new DownloadActivityPresenter(fixture.Projections, fixture.Writer);
+        var context = new DownloadExecutionContextFactory(fixture.Projections, settings.Store).Create(fixture.Id);
+        await presenter.ShowParsingAsync(context, token);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal(40, fixture.Item.Progress);
+        presenter.ShowTransferActivity(context, "audio", isAudio: true);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal(40, fixture.Item.Progress);
+        Assert.Equal("40/100", fixture.Item.DownloadingFileSize);
+        Assert.Equal("Preparing to resume…", fixture.Item.SpeedDisplay);
+        fixture.Projections.PublishLiveProgress(fixture.Id,
+            new DownloadProgress(50, 50, 100, 2048, "50/100", "2 KB/s"));
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal("2 KB/s", fixture.Item.SpeedDisplay);
+
+        presenter.ShowTransferActivity(context, "video", isAudio: false);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal(0, fixture.Item.Progress);
+        Assert.True(string.IsNullOrEmpty(fixture.Item.DownloadingFileSize));
+        Assert.True(string.IsNullOrEmpty(fixture.Item.SpeedDisplay));
+    }
+
+    [Fact]
     public async Task BufferedLiveProgressCannotOverwriteCommittedPause()
     {
         using var fixture = new LiveProjectionFixture(_directory);

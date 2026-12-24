@@ -203,6 +203,7 @@
     <system:String x:Key="DownloadingCover">Cover image</system:String>
     <system:String x:Key="Parsing">Parsing...</system:String>
     <system:String x:Key="WhileDownloading">Downloading...</system:String>
+    <system:String x:Key="DownloadPreparingResume">Preparing to resume…</system:String>
     <system:String x:Key="MixedFlow">Muxing streams…</system:String>
     <system:String x:Key="ConcatVideos">Joining video segments…</system:String>
     <system:String x:Key="Pausing">Pausing...</system:String>

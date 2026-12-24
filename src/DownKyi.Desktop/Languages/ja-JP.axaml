@@ -203,6 +203,7 @@
     <system:String x:Key="DownloadingCover">サムネイル</system:String>
     <system:String x:Key="Parsing">解析中...</system:String>
     <system:String x:Key="WhileDownloading">ダウンロード中...</system:String>
+    <system:String x:Key="DownloadPreparingResume">再開の準備中…</system:String>
     <system:String x:Key="MixedFlow">音声と動画を結合中…</system:String>
     <system:String x:Key="ConcatVideos">動画を結合中…</system:String>
     <system:String x:Key="Pausing">一時停止中...</system:String>

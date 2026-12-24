@@ -203,6 +203,7 @@
     <system:String x:Key="DownloadingCover">封面</system:String>
     <system:String x:Key="Parsing">正在解析……</system:String>
     <system:String x:Key="WhileDownloading">下载中……</system:String>
+    <system:String x:Key="DownloadPreparingResume">正在准备续传……</system:String>
     <system:String x:Key="MixedFlow">混流中……</system:String>
     <system:String x:Key="ConcatVideos">视频合并中……</system:String>
     <system:String x:Key="Pausing">暂停中……</system:String>
