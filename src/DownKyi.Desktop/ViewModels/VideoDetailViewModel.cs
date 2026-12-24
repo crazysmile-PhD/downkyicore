@@ -104,14 +104,39 @@ internal sealed class VideoDetailViewModel : ViewModelBase
 
     private Task ExecuteInputCommandAsync(object? parameter)
     {
+        if (IsDisposed)
+        {
+            return Task.CompletedTask;
+        }
+
+        var input = parameter as BilibiliMediaInput
+            ?? SearchService.ParseInput(UiState.InputText) as BilibiliMediaInput;
+        if (input == null)
+        {
+            if (string.IsNullOrWhiteSpace(UiState.InputText) && UiState.VideoInfoView == null)
+            {
+                UiState.DisplayState = VideoDetailDisplayState.Idle;
+                UiState.SetOperationStatus(VideoDetailOperationStatus.None, string.Empty);
+            }
+            else
+            {
+                UiState.SetOperationStatus(
+                    VideoDetailOperationStatus.Error,
+                    StatusText("VideoDetailStatusNoContent", "没有找到可解析的视频内容。"));
+            }
+
+            return Task.CompletedTask;
+        }
+
         return RunOperationAsync(async operation =>
         {
-            var navigationInput = parameter as BilibiliMediaInput;
-            var requestedInput = UiState.InputText;
-            var emptyInput = navigationInput == null && string.IsNullOrWhiteSpace(requestedInput);
+            var selection = UiState.VideoInfoView != null && VideoSelectionState.IsRefresh(_workflow.CurrentInput, input)
+                ? _workflow.CaptureSelection()
+                : null;
+
             _workflow.Reset();
             UiState.GridResetVersion++;
-            UiState.DisplayState = emptyInput ? VideoDetailDisplayState.Idle : VideoDetailDisplayState.Busy;
+            UiState.DisplayState = VideoDetailDisplayState.Busy;
             UiState.VideoInfoView = null;
             UiState.SelectedVideoPage = null;
             if (VideoSections.Count > 0)
@@ -119,25 +144,13 @@ internal sealed class VideoDetailViewModel : ViewModelBase
                 VideoSections.Clear();
             }
 
-            if (emptyInput)
-            {
-                UiState.SetOperationStatus(VideoDetailOperationStatus.None, string.Empty);
-                return;
-            }
-
             UiState.SetOperationStatus(
                 VideoDetailOperationStatus.Running,
                 StatusText("VideoDetailStatusLoading", "正在读取视频信息……"));
-            if ((navigationInput ?? BilibiliInputParser.Parse(requestedInput)) is not BilibiliMediaInput input)
-            {
-                ApplyVideoDetailResult(VideoDetailParseResult.Empty, operation);
-                return;
-            }
-
             UiState.InputText = input.CanonicalUri.AbsoluteUri;
             _logger.LogDebugMessage("Processing captured video input.");
             var result = await _workflow.LoadDetailAsync(operation, input).ConfigureAwait(true);
-            ApplyVideoDetailResult(result, operation);
+            ApplyVideoDetailResult(result, operation, selection);
         }, VideoDetailDisplayState.Empty);
     }
 
@@ -209,7 +222,10 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         }, null);
     }
 
-    private void ApplyVideoDetailResult(VideoDetailParseResult result, VideoDetailOperation operation)
+    private void ApplyVideoDetailResult(
+        VideoDetailParseResult result,
+        VideoDetailOperation operation,
+        VideoSelectionSnapshot? selection)
     {
         if (!IsCurrent(operation))
         {
@@ -230,9 +246,14 @@ internal sealed class VideoDetailViewModel : ViewModelBase
 
         UiState.VideoInfoView = result.VideoInfoView;
         VideoSections.ReplaceRange(result.VideoSections);
-        UiState.SelectedVideoPage = _workflow.CurrentInput is { } input
-            ? VideoSelectionState.SelectInputPage(VideoSections, input)
-            : null;
+        if (selection != null)
+        {
+            VideoSelectionState.Restore(VideoSections, selection);
+        }
+        else if (_workflow.CurrentInput is { } input)
+        {
+            UiState.SelectedVideoPage = VideoSelectionState.SelectInputPage(VideoSections, input);
+        }
         UiState.DisplayState = VideoDetailDisplayState.Content;
         UiState.SetOperationStatus(
             VideoDetailOperationStatus.Success,
@@ -340,7 +361,7 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(navigationContext);
         UiState.DownloadManage = CreateDownloadManageIcon();
         if (navigationContext.Parameter is VideoNavigationPayload payload
-            && (!payload.SuppressDuplicate || UiState.InputText != payload.Input.CanonicalUri.AbsoluteUri))
+            && (!payload.SuppressDuplicate || UiState.VideoInfoView == null || _workflow.CurrentInput != payload.Input))
         {
             InputCommand.Execute(payload.Input);
         }

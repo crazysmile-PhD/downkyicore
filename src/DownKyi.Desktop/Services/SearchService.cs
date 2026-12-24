@@ -46,8 +46,13 @@ internal class SearchService
         return true;
     }
 
-    private static BilibiliInput? ParseInput(string input)
+    internal static BilibiliInput? ParseInput(string? input)
     {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return null;
+        }
+
         var value = input.Trim();
         foreach (var character in value)
         {
@@ -86,11 +91,7 @@ internal class SearchService
                 return null;
             }
 
-            var end = separator + 3;
-            while (end < value.Length && !char.IsWhiteSpace(value[end]) && value[end] != '】')
-            {
-                end++;
-            }
+            var end = FindTokenEnd(value, separator + 3);
 
             if (previous is { } prior && !KeepSameLink(value, prior, start, ref link))
             {
@@ -111,7 +112,41 @@ internal class SearchService
             return BilibiliInputParser.Parse(value);
         }
 
-        return KeepSameLink(value, last, value.Length, ref link) ? BilibiliInputParser.Parse(link) : null;
+        if (!KeepSameLink(value, last, value.Length, ref link) || link == null)
+        {
+            return null;
+        }
+
+        var parsed = BilibiliInputParser.Parse(link);
+        if (parsed != null)
+        {
+            return parsed;
+        }
+
+        var lastParameter = link.AsSpan().LastIndexOfAny('&', '=', '#');
+        if (lastParameter < 0)
+        {
+            return null;
+        }
+
+        var endOfQuery = FindTokenEnd(link, lastParameter + 1);
+        if (endOfQuery == link.Length)
+        {
+            return null;
+        }
+
+        var candidate = BilibiliInputParser.Parse(link[..endOfQuery]);
+        return candidate is BilibiliSeriesInput or BilibiliVideoInput { Page: not null } ? candidate : null;
+    }
+
+    private static int FindTokenEnd(string value, int start)
+    {
+        while (start < value.Length && !char.IsWhiteSpace(value[start]) && value[start] != '】')
+        {
+            start++;
+        }
+
+        return start;
     }
 
     private static bool KeepSameLink(string value, Range token, int boundary, ref string? link)

@@ -25,6 +25,8 @@ internal interface IVideoDetailWorkflowCoordinator : IDisposable
 
     void ApplySearch(string? searchText);
 
+    VideoSelectionSnapshot CaptureSelection();
+
     Task<VideoDetailParseResult> LoadDetailAsync(VideoDetailOperation operation, BilibiliMediaInput input);
 }
 
@@ -87,6 +89,8 @@ internal sealed class VideoDetailWorkflowCoordinator : IVideoDetailWorkflowCoord
     {
         _searchState.Apply(searchText);
     }
+
+    public VideoSelectionSnapshot CaptureSelection() => _searchState.CaptureSelection();
 
     public async Task<VideoDetailParseResult> LoadDetailAsync(
         VideoDetailOperation operation, BilibiliMediaInput input)
