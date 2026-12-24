@@ -225,7 +225,7 @@
                     ItemContainerTheme="{StaticResource MediaListStyle}">
                     <Interaction.Behaviors>
                         <EventTriggerBehavior EventName="SelectionChanged">
-                            <InvokeCommandAction Command="{Binding MediasCommand}" CommandParameter="{Binding ElementName=NameMedias, Path=SelectedItems}" />
+                            <InvokeCommandAction Command="{Binding MediasCommand}" />
                         </EventTriggerBehavior>
                     </Interaction.Behaviors>
                     <ListBox.ItemsPanel>

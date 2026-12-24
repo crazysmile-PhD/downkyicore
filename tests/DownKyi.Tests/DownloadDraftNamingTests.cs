@@ -4,6 +4,7 @@ using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
 using DownKyi.Presentation;
 using DownKyi.Services.Download;
+using DownKyi.Services.Video;
 
 namespace DownKyi.Tests;
 
@@ -105,6 +106,19 @@ public sealed class DownloadDraftNamingTests
         Assert.Equal(Path.Combine(fixture.Directory, expected), fixture.Create([FileNamePart.Order], format));
     }
 
+    [Fact]
+    public void SingleSelectionKeepsOrderWidthOfOriginalSection()
+    {
+        using var fixture = new Fixture();
+        fixture.Page.IsSelected = true;
+        fixture.Section.VideoPages = [fixture.Page, .. Enumerable.Range(1, 99).Select(_ => new VideoPage())];
+        var snapshot = VideoDownloadSnapshot.Capture(fixture.Video, [fixture.Section], isAll: false, out _);
+        fixture.Section = Assert.Single(snapshot.Sections);
+        Assert.Single(fixture.Section.VideoPages);
+        Assert.Equal(Path.Combine(fixture.Directory, "007"),
+            fixture.Create([FileNamePart.Order], OrderFormat.LeadingZeros));
+    }
+
     [Theory]
     [InlineData(1, "main/page")]
     [InlineData(2, "main/section/page")]
@@ -143,6 +157,15 @@ public sealed class DownloadDraftNamingTests
             FileNamePart.VideoQuality, FileNamePart.Underscore, FileNamePart.VideoCodec], video: video);
 
         Assert.Equal(Path.Combine(fixture.Directory, expected), path);
+    }
+
+    [Fact]
+    public void FileNameCleanupRemovesPlatformInvalidCharactersBeforeTrimmingEdges()
+    {
+        var invalid = new string(Path.GetInvalidFileNameChars());
+        var name = $"{invalid}. .主 標題🎵{invalid}.第一集. {invalid}";
+        Assert.Equal("主 標題🎵.第一集", Core.Utils.Format.FormatFileName(name));
+        Assert.Equal(string.Empty, Core.Utils.Format.FormatFileName(invalid));
     }
 
     [Fact]
@@ -202,7 +225,7 @@ public sealed class DownloadDraftNamingTests
             PublishTime = "2024-01-02",
             Owner = new() { Mid = 987654321, Name = "creator" }
         };
-        public VideoSection Section { get; }
+        public VideoSection Section { get; set; }
 
         public Fixture() => Section = new VideoSection { Title = "section", VideoPages = [Page] };
 

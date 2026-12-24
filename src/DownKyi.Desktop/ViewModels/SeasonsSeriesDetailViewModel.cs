@@ -165,16 +165,17 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             AppRoute.SeasonsSeries));
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand =>
-        _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-    private void ExecuteSelectAllCommand(object parameter)
+    private void ExecuteSelectAllCommand()
     {
+        var selected = IsSelectAll;
         foreach (var item in Medias)
         {
-            item.IsSelected = IsSelectAll;
+            item.IsSelected = selected;
         }
     }
 

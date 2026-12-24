@@ -244,7 +244,7 @@ internal class PublicFavoritesViewModel : ViewModelBase
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        var items = FavoritesSelectionPolicy.CreateDownloadItems(FavoritesMedias);
+        var items = FavoritesSelectionPolicy.CreateDownloadItems(FavoritesMedias, isOnlySelected);
         try
         {
             var result = await _downloadCoordinator.AddAsync(

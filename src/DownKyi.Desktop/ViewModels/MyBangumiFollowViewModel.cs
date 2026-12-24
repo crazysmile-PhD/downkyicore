@@ -152,25 +152,17 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         return IsEnabled;
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-    private void ExecuteSelectAllCommand(object parameter)
+    private void ExecuteSelectAllCommand()
     {
-        if (IsSelectAll)
+        var selected = IsSelectAll;
+        foreach (var item in Medias)
         {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = true;
-            }
-        }
-        else
-        {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = false;
-            }
+            item.IsSelected = selected;
         }
     }
 
@@ -180,18 +172,9 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
 
     private void ExecuteMediasCommand(object parameter)
     {
-        if (!(parameter is IList selectedMedia))
+        if (parameter is IList selectedMedia)
         {
-            return;
-        }
-
-        if (selectedMedia.Count == Medias.Count)
-        {
-            IsSelectAll = true;
-        }
-        else
-        {
-            IsSelectAll = false;
+            IsSelectAll = selectedMedia.Count == Medias.Count;
         }
     }
 

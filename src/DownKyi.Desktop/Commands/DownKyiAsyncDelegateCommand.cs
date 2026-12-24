@@ -38,21 +38,28 @@ internal class DownKyiAsyncDelegateCommand<T> : ICommand
 
     public bool CanExecute(object? parameter)
     {
-        if (parameter is null && typeof(T) == typeof(object))
-        {
-            return CanExecuteWhileGateBusy() && (_canExecute?.Invoke(default!) ?? true);
-        }
+        return (!_executionGate.IsExecuting || _executionRejected != null)
+            && TryGetExecutableParameter(parameter, out _);
+    }
 
-        if (parameter is not T typedParameter)
+    private bool TryGetExecutableParameter(object? parameter, out T value)
+    {
+        value = default!;
+        if (parameter is T typed)
+        {
+            value = typed;
+        }
+        else if (parameter is not null || typeof(T) != typeof(object))
         {
             return false;
         }
-        return CanExecuteWhileGateBusy() && (_canExecute?.Invoke(typedParameter) ?? true);
+
+        return _canExecute?.Invoke(value) ?? true;
     }
 
     public void Execute(object? parameter)
     {
-        if (!CanExecuteParameter(parameter))
+        if (!TryGetExecutableParameter(parameter, out var value))
         {
             return;
         }
@@ -63,33 +70,19 @@ internal class DownKyiAsyncDelegateCommand<T> : ICommand
             return;
         }
 
-        _ = ExecuteAsync(parameter);
+        _ = ExecuteAsync(value);
     }
 
     public void NotifyCanExecuteChanged()
     {
-        OnCanExecuteChanged();
+        CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task ExecuteAsync(object? parameter)
+    private async Task ExecuteAsync(T parameter)
     {
         try
         {
-            T? executionParameter;
-            if (parameter is null && typeof(T) == typeof(object))
-            {
-                executionParameter = default;
-            }
-            else if (parameter is T typedParameter)
-            {
-                executionParameter = typedParameter;
-            }
-            else
-            {
-                return;
-            }
-
-            await _execute(executionParameter).ConfigureAwait(true);
+            await _execute(parameter).ConfigureAwait(true);
         }
         catch (OperationCanceledException e) when (IsExpectedCancellation(e))
         {
@@ -116,29 +109,9 @@ internal class DownKyiAsyncDelegateCommand<T> : ICommand
             ?? exception.CancellationToken.IsCancellationRequested;
     }
 
-    private bool CanExecuteWhileGateBusy()
-    {
-        return !_executionGate.IsExecuting || _executionRejected != null;
-    }
-
-    private bool CanExecuteParameter(object? parameter)
-    {
-        if (parameter is null && typeof(T) == typeof(object))
-        {
-            return _canExecute?.Invoke(default!) ?? true;
-        }
-
-        return parameter is T typedParameter && (_canExecute?.Invoke(typedParameter) ?? true);
-    }
-
-    private void OnCanExecuteChanged()
-    {
-        CanExecuteChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     private void OnExecutionGateChanged(object? sender, EventArgs e)
     {
-        OnCanExecuteChanged();
+        NotifyCanExecuteChanged();
     }
 }
 

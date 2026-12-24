@@ -162,8 +162,7 @@ internal sealed class DownloadActionPlanner
                 {
                     resolution = await _conflictResolver.ResolveAsync(
                         page.Name,
-                        actionableContent,
-                        preparedPage,
+                        conflict,
                         choices,
                         cancellationToken)
                     .ConfigureAwait(true);
@@ -227,7 +226,7 @@ internal sealed class DownloadActionPlanner
             foreach (var preparedPage in preparedDownload.Sections.SelectMany(section => section.Pages))
             {
                 var page = preparedPage.Page;
-                if (!isAll && !page.IsSelected)
+                if (!preparedPage.QualitySubstitutions.HasAny || (!isAll && !page.IsSelected))
                 {
                     continue;
                 }

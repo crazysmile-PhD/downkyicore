@@ -9,10 +9,7 @@ using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
-using DownKyi.Core.BiliApi;
 using DownKyi.Core.BiliApi.Sign;
-using DownKyi.Core.BiliApi.Video;
-using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Services.Download;
 using DownKyi.Services.Video;
 using Microsoft.Extensions.Logging;
@@ -105,33 +102,9 @@ internal sealed class ContentInfoServiceFactory : IContentInfoServiceFactory
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
-        if (item.Input is BilibiliBvidInput or BilibiliAvidInput)
-        {
-            return await VideoInfoService.CreateAsync(
-                item.Input,
-                _settingsStore,
-                _tagProvider,
-                _wbiKeyProvider,
-                _client,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        return item.Input switch
-        {
-            BilibiliBangumiSeasonInput or BilibiliBangumiEpisodeInput or BilibiliBangumiMediaInput
-                => await BangumiInfoService.CreateAsync(
-                item.Input,
-                _settingsStore,
-                _client,
-                cancellationToken).ConfigureAwait(false),
-            BilibiliCheeseSeasonInput or BilibiliCheeseEpisodeInput
-                => await CheeseInfoService.CreateAsync(
-                item.Input,
-                _settingsStore,
-                _client,
-                cancellationToken).ConfigureAwait(false),
-            _ => throw new ArgumentOutOfRangeException(nameof(item))
-        };
+        return await VideoParseCoordinator.CreateInfoServiceAsync(
+            item.Input, _settingsStore, _tagProvider, _wbiKeyProvider, _client, cancellationToken)
+            .ConfigureAwait(false) ?? throw new ArgumentOutOfRangeException(nameof(item));
     }
 }
 
@@ -215,7 +188,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
             throw new ArgumentException("A download batch requires at least one item.", nameof(selectedItems));
         }
 
-        var session = _serviceFactory.Create(ToPlayStreamType(selectedItems[0].Input));
+        var session = _serviceFactory.Create(AddToDownloadServiceFactory.ToPlayStreamType(selectedItems[0].Input));
         var selection = await session.SelectDownloadAsync(cancellationToken: cancellationToken)
             .ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
@@ -232,7 +205,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
         ArgumentNullException.ThrowIfNull(request);
         var execution = await AddItemsAsync(
             request.Session,
-            request.Items.ToArray(),
+            request.Items,
             request.Selection,
             progress,
             cancellationToken).ConfigureAwait(false);
@@ -241,7 +214,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
 
     private Task<ContentDownloadExecutionResult> AddItemsAsync(
         IAddToDownloadSession addToDownloadSession,
-        ContentDownloadItem[] items,
+        IReadOnlyList<ContentDownloadItem> items,
         DownloadAddSelection selection,
         IProgress<ContentDownloadBatchProgress>? progress,
         CancellationToken cancellationToken)
@@ -250,7 +223,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
         {
             var processedCount = 0;
             var skippedCount = 0;
-            var preparedDownloads = new List<PreparedDownload>(items.Length);
+            var preparedDownloads = new List<PreparedDownload>(items.Count);
             var unavailableItems = new List<DownloadUnavailableBatchPromptItem>();
             foreach (var item in items)
             {
@@ -343,7 +316,7 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
             {
                 progress?.Report(new ContentDownloadBatchProgress(
                     processedCount,
-                    items.Length));
+                    items.Count));
             }
         }, cancellationToken);
     }
@@ -372,18 +345,6 @@ internal sealed class ContentDownloadCoordinator : IContentDownloadCoordinator, 
             BilibiliCheeseEpisodeInput episode => $"cheese/ep{episode.EpisodeId}",
             _ => input.CanonicalUri.AbsoluteUri
         };
-
-    private static PlayStreamType ToPlayStreamType(BilibiliMediaInput input)
-    {
-        return input switch
-        {
-            BilibiliBvidInput or BilibiliAvidInput => PlayStreamType.Video,
-            BilibiliBangumiSeasonInput or BilibiliBangumiEpisodeInput or BilibiliBangumiMediaInput
-                => PlayStreamType.Bangumi,
-            BilibiliCheeseSeasonInput or BilibiliCheeseEpisodeInput => PlayStreamType.Cheese,
-            _ => throw new ArgumentOutOfRangeException(nameof(input))
-        };
-    }
 
     private readonly record struct ContentDownloadExecutionResult(
         bool Canceled,

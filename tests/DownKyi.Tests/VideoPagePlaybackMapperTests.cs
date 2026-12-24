@@ -27,10 +27,24 @@ public sealed class VideoPagePlaybackMapperTests : IDisposable
                 ProbedVideoQualities = [80, 112, 116]
             }
         };
+        var quality = new VideoQuality { Quality = 120, SelectedVideoCodec = "HEVC" };
+        page.SetAutomaticVideoQuality(quality, new PlaybackQualityMatch(120, 120, PlaybackQualityMatchKind.Exact));
+        page.SetAutomaticAudioQuality("FLAC", new PlaybackQualityMatch(30251, 30251, PlaybackQualityMatchKind.Exact));
+        var notifications = 0;
+        page.PropertyChanged += (_, _) => notifications++;
         var snapshot = VideoDownloadSnapshot.Capture(
             new VideoInfoView(),
-            [new VideoSection { VideoPages = [page] }]);
-        var availability = Assert.Single(Assert.Single(snapshot.Sections).VideoPages).PlaybackAvailability;
+            [new VideoSection { VideoPages = [page] }], isAll: true, out _);
+        var copy = Assert.Single(Assert.Single(snapshot.Sections).VideoPages);
+        var availability = copy.PlaybackAvailability;
+        Assert.Equal(page.VideoQualityMatch, copy.VideoQualityMatch);
+        Assert.Equal(page.AudioQualityMatch, copy.AudioQualityMatch);
+        Assert.Equal("FLAC", copy.AudioQualityFormat);
+        Assert.NotSame(quality, copy.VideoQuality);
+        quality.Quality = 80;
+        Assert.Equal(120, copy.VideoQuality!.Quality);
+        copy.Name = "background";
+        Assert.Equal(0, notifications);
 
         Assert.NotNull(availability);
         Assert.Equal([80, 112, 116], availability.ProbedVideoQualities);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 
 namespace DownKyi.Core.Utils;
@@ -88,18 +89,27 @@ public static class Format
         };
     }
 
+    private static readonly SearchValues<char> InvalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
+    private static readonly char[] FileNamePadding = [' ', '.'];
+
     public static string FormatFileName(string originName)
     {
-        var destName = originName;
-        destName = Path.GetInvalidFileNameChars().Aggregate(destName, (current, c) => current.Replace(c.ToString(), string.Empty, StringComparison.Ordinal));
+        ArgumentNullException.ThrowIfNull(originName);
+        if (!originName.AsSpan().ContainsAny(InvalidFileNameChars))
+        {
+            return originName.Trim(FileNamePadding);
+        }
 
-        var cleanedName = destName
-             .SkipWhile(c => c is ' ' or '.')
-             .Reverse()
-             .SkipWhile(c => c is ' ' or '.')
-             .Reverse()
-             .ToArray();
+        var buffer = new char[originName.Length];
+        var length = 0;
+        foreach (var character in originName)
+        {
+            if (!InvalidFileNameChars.Contains(character))
+            {
+                buffer[length++] = character;
+            }
+        }
 
-        return new string(cleanedName);
+        return buffer.AsSpan(0, length).Trim(" .").ToString();
     }
 }

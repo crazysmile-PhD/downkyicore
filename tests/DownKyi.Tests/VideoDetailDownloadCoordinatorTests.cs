@@ -83,6 +83,30 @@ public sealed class VideoDetailDownloadCoordinatorTests : IDisposable
         Assert.Same(page, session.ReceivedSubtitlePage);
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void SnapshotCopiesOnlyRequestedPagesAndKeepsSectionOrder(bool isAll, int pageCount)
+    {
+        var selected = new VideoPage { IsSelected = true, Cid = 2 };
+        var sections = new VideoSection[]
+        {
+            new() { Id = 1, VideoPages = [new VideoPage { Cid = 1 }] },
+            new() { Id = 2, VideoPages = [selected, new VideoPage { Cid = 3 }] }
+        };
+
+        var snapshot = VideoDownloadSnapshot.Capture(new VideoInfoView(), sections, isAll, out var subtitlePage);
+
+        Assert.Equal([1L, 2L], snapshot.Sections.Select(section => section.Id));
+        Assert.Equal(pageCount, snapshot.Sections.Sum(section => section.VideoPages.Count));
+        Assert.Same(isAll ? null : selected, subtitlePage);
+        var copy = snapshot.Sections[1].VideoPages[0];
+        Assert.NotSame(selected, copy);
+        Assert.Equal(2, copy.Cid);
+        selected.IsSelected = false;
+        Assert.True(copy.IsSelected);
+    }
+
     [Fact]
     public async Task SubmissionCapturesSelectionBeforeBackgroundPreparation()
     {

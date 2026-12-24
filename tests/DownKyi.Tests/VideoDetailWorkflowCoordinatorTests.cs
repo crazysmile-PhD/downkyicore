@@ -47,9 +47,10 @@ public sealed class VideoDetailWorkflowCoordinatorTests
         using var coordinator = new VideoDetailWorkflowCoordinator(parseCoordinator, new VideoSearchState());
         var operation = coordinator.StartOperation();
         coordinator.Reset();
-        coordinator.SetInput(new BilibiliBvidInput("BV17x411w7KC"));
+        var input = new BilibiliBvidInput("BV17x411w7KC");
 
-        var result = await coordinator.LoadDetailAsync(operation);
+        var result = await coordinator.LoadDetailAsync(operation, input);
+        Assert.Same(input, coordinator.CurrentInput);
         coordinator.ApplySearch("Beta");
 
         Assert.Same(section, Assert.Single(result.VideoSections));

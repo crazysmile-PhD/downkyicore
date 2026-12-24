@@ -631,13 +631,18 @@ public sealed class VideoDetailCommandStateTests
             NullLogger<VideoDetailViewModel>.Instance);
         var completion = WaitUntilExecutableAfterDisabled(viewModel.InputCommand);
 
-        viewModel.OnNavigatedTo(new AppNavigationContext(
+        var input = new BilibiliBvidInput("BV1G1421D7mL");
+        var navigation = new AppNavigationContext(
             AppNavigationRegion.Main,
             AppRoute.VideoDetail,
             AppRoute.Index,
-            new VideoNavigationPayload(new BilibiliBvidInput("BV1G1421D7mL")),
-            new AppNavigationParameters()));
+            new VideoNavigationPayload(input, SuppressDuplicate: true),
+            new AppNavigationParameters());
+        viewModel.OnNavigatedTo(navigation);
         await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Same(input, workflow.CurrentInput);
+        Assert.Equal(input.CanonicalUri.AbsoluteUri, viewModel.UiState.InputText);
+        viewModel.OnNavigatedTo(navigation);
 
         Assert.Equal(VideoDetailDisplayState.Content, viewModel.UiState.DisplayState);
         Assert.False(viewModel.UiState.IsBusy);
@@ -907,17 +912,14 @@ public sealed class VideoDetailCommandStateTests
         {
         }
 
-        public void SetInput(BilibiliMediaInput input)
-        {
-            CurrentInput = input;
-        }
-
         public void ApplySearch(string? searchText)
         {
         }
 
-        public async Task<VideoDetailParseResult> LoadDetailAsync(VideoDetailOperation operation)
+        public async Task<VideoDetailParseResult> LoadDetailAsync(
+            VideoDetailOperation operation, BilibiliMediaInput input)
         {
+            CurrentInput = input;
             if (DetailException != null)
             {
                 if (CancelCurrentOperationBeforeDetailFailure)

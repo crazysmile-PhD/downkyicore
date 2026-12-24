@@ -1,13 +1,12 @@
 using System.Collections.Generic;
-using System.Linq;
-using DownKyi.Core.BiliApi.Models;
 using DownKyi.Presentation;
 
 namespace DownKyi.Services.Video;
 
 internal sealed record VideoDownloadSnapshot(VideoInfoView Video, IList<VideoSection> Sections)
 {
-    public static VideoDownloadSnapshot Capture(VideoInfoView video, IList<VideoSection> sections)
+    public static VideoDownloadSnapshot Capture(
+        VideoInfoView video, IList<VideoSection> sections, bool isAll, out VideoPage? subtitlePage)
     {
         var copy = new VideoInfoView
         {
@@ -32,68 +31,35 @@ internal sealed record VideoDownloadSnapshot(VideoInfoView Video, IList<VideoSec
             UpName = video.UpName,
             UpHeader = video.UpHeader
         };
-        return new VideoDownloadSnapshot(copy, sections.Select(section => new VideoSection
+        var captured = new VideoSection[sections.Count];
+        var selectedCount = 0;
+        subtitlePage = null;
+        for (var index = 0; index < sections.Count; index++)
         {
-            Id = section.Id,
-            Title = section.Title,
-            IsSelected = section.IsSelected,
-            VideoPages = section.VideoPages.Select(CopyPage).ToArray()
-        }).ToArray());
-    }
-
-    private static VideoPage CopyPage(VideoPage page)
-    {
-        var quality = page.VideoQuality is { } originalQuality
-            ? new VideoQuality
+            var section = sections[index];
+            var pages = new List<VideoPage>(isAll ? section.VideoPages.Count : 0);
+            foreach (var page in section.VideoPages)
             {
-                IsDurl = originalQuality.IsDurl,
-                Quality = originalQuality.Quality,
-                QualityFormat = originalQuality.QualityFormat,
-                SelectedVideoCodec = originalQuality.SelectedVideoCodec
-            }
-            : null;
-        var copy = new VideoPage
-        {
-            PlaybackAddress = page.PlaybackAddress,
-            PlaybackAvailability = page.PlaybackAvailability is { } availability
-                ? availability with
+                if (!isAll && !page.IsSelected)
                 {
-                    Video = availability.Video.ToArray(),
-                    Audio = availability.Audio.ToArray(),
-                    ProbedVideoQualities = availability.ProbedVideoQualities.ToArray()
+                    continue;
                 }
-                : null,
-            Avid = page.Avid,
-            Bvid = page.Bvid,
-            IsInteractive = page.IsInteractive,
-            Cid = page.Cid,
-            EpisodeId = page.EpisodeId,
-            SourceEpisodeId = page.SourceEpisodeId,
-            Owner = page.Owner is { } owner
-                ? new VideoOwner { Mid = owner.Mid, Name = owner.Name, Face = owner.Face }
-                : null,
-            PublishTime = page.PublishTime,
-            OriginalPublishTime = page.OriginalPublishTime,
-            FirstFrame = page.FirstFrame,
-            Page = page.Page,
-            IsSelected = page.IsSelected,
-            Order = page.Order,
-            Name = page.Name,
-            Duration = page.Duration,
-            AudioQualityFormat = page.AudioQualityFormat,
-            VideoQuality = quality,
-            LoadTagsAsync = page.LoadTagsAsync
-        };
-        if (page.AudioQualityMatch is { } audioMatch)
-        {
-            copy.SetAutomaticAudioQuality(page.AudioQualityFormat, audioMatch);
+
+                selectedCount++;
+                subtitlePage = selectedCount == 1 ? page : null;
+                pages.Add(page.CopyForDownload());
+            }
+
+            captured[index] = new VideoSection
+            {
+                Id = section.Id,
+                Title = section.Title,
+                IsSelected = section.IsSelected,
+                SourcePageCount = section.SourcePageCount ?? section.VideoPages.Count,
+                VideoPages = pages
+            };
         }
 
-        if (page.VideoQualityMatch is { } videoMatch)
-        {
-            copy.SetAutomaticVideoQuality(quality, videoMatch);
-        }
-
-        return copy;
+        return new VideoDownloadSnapshot(copy, captured);
     }
 }

@@ -12,6 +12,50 @@ namespace DownKyi.Desktop.Tests;
 public sealed class PersonalMediaReturnTests
 {
     [AvaloniaFact]
+    public async Task HistoryCommandsSelectFromAnEmptySelectionAndSubmitOnlyRequestedRows()
+    {
+        using var fixture = new Fixture();
+        fixture.Enter(AppRoute.MyHistory);
+        fixture.CompleteHistory(0, 10, "first", "second", "unsupported");
+        await DrainAsync().ConfigureAwait(true);
+        var page = fixture.History;
+        page.Medias[2].Business = "article";
+
+        page.IsSelectAll = true;
+        page.SelectAllCommand.Execute(null);
+        Assert.All(page.Medias, row => Assert.True(row.IsSelected));
+        page.Medias[0].IsSelected = false;
+        page.AddToDownloadCommand.Execute(null);
+        Assert.Equal("second", Assert.Single(fixture.Downloads.Items).DisplayName);
+
+        page.AddAllToDownloadCommand.Execute(null);
+        Assert.Equal(["first", "second"], fixture.Downloads.Items.Select(item => item.DisplayName));
+    }
+
+    [AvaloniaFact]
+    public async Task WatchLaterCommandsSelectFromAnEmptySelectionAndSubmitOnlyRequestedRows()
+    {
+        using var fixture = new Fixture();
+        fixture.Enter(AppRoute.MyToViewVideo);
+        fixture.CompleteToView(0, "first", "second");
+        await DrainAsync().ConfigureAwait(true);
+        var page = fixture.ToView;
+
+        page.IsSelectAll = true;
+        page.SelectAllCommand.Execute(null);
+        Assert.All(page.Medias, row => Assert.True(row.IsSelected));
+        page.Medias[1].IsSelected = false;
+        page.AddToDownloadCommand.Execute(null);
+        Assert.Equal("first", Assert.Single(fixture.Downloads.Items).DisplayName);
+
+        page.IsSelectAll = false;
+        page.SelectAllCommand.Execute(null);
+        Assert.All(page.Medias, row => Assert.False(row.IsSelected));
+        page.AddAllToDownloadCommand.Execute(null);
+        Assert.Equal(["first", "second"], fixture.Downloads.Items.Select(item => item.DisplayName));
+    }
+
+    [AvaloniaFact]
     public async Task HistoryReturnRetainsPagesRowsAndSelectionAndCanContinueFromCommittedCursor()
     {
         using var fixture = new Fixture();
@@ -188,6 +232,7 @@ public sealed class PersonalMediaReturnTests
         private readonly string _directory = Path.Combine(Path.GetTempPath(), $"downkyi-personal-return-{Guid.NewGuid():N}");
         private readonly SettingsStore _settings;
         public ControlledCoordinator Coordinator { get; } = new();
+        public RecordingDownloads Downloads { get; } = new();
         public AvaloniaNavigationService Navigation { get; }
         public MyHistoryViewModel History => (MyHistoryViewModel)Navigation.GetActiveView(AppNavigationRegion.Main)!;
         public MyToViewVideoViewModel ToView => (MyToViewVideoViewModel)Navigation.GetActiveView(AppNavigationRegion.Main)!;
@@ -200,9 +245,9 @@ public sealed class PersonalMediaReturnTests
             DesktopInteractionContext? interactions = null;
             Navigation = new AvaloniaNavigationService(route => route switch
             {
-                AppRoute.MyHistory => new MyHistoryViewModel(interactions!, new UnusedDownloadCoordinator(), Coordinator,
+                AppRoute.MyHistory => new MyHistoryViewModel(interactions!, Downloads, Coordinator,
                     _settings, NullLogger<MyHistoryViewModel>.Instance),
-                AppRoute.MyToViewVideo => new MyToViewVideoViewModel(interactions!, new UnusedDownloadCoordinator(), Coordinator,
+                AppRoute.MyToViewVideo => new MyToViewVideoViewModel(interactions!, Downloads, Coordinator,
                     _settings, NullLogger<MyToViewVideoViewModel>.Instance),
                 _ => new object()
             }, action => action());
@@ -279,10 +324,17 @@ public sealed class PersonalMediaReturnTests
 
     private sealed record HistoryRequest(long Max, long ViewAt, TaskCompletionSource<HistoryPageSnapshot> Response, CancellationToken Token);
     private sealed record ToViewRequest(TaskCompletionSource<IReadOnlyList<ToViewMedia>> Response, CancellationToken Token);
-    private sealed class UnusedDownloadCoordinator : IContentDownloadCoordinator
+    private sealed class RecordingDownloads : IContentDownloadCoordinator
     {
+        public IReadOnlyList<ContentDownloadItem> Items { get; private set; } = [];
+
         public Task<ContentDownloadBatchResult?> AddAsync(IReadOnlyList<ContentDownloadItem> items, bool onlySelected,
-            CancellationToken cancellationToken, IProgress<ContentDownloadBatchProgress>? progress = null) => throw new NotSupportedException();
+            CancellationToken cancellationToken, IProgress<ContentDownloadBatchProgress>? progress = null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Items = items;
+            return Task.FromResult<ContentDownloadBatchResult?>(null);
+        }
     }
     private sealed class Notifications : IUserNotificationService
     {

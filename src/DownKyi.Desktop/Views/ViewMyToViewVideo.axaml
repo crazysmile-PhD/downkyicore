@@ -197,7 +197,6 @@
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
                     Command="{Binding SelectAllCommand}"
-                    CommandParameter="{Binding ElementName=NameMedias, Path=SelectedItem}"
                     Content="{DynamicResource SelectAll}"
                     Foreground="{DynamicResource SpaceInk}"
                     IsChecked="{Binding IsSelectAll, Mode=TwoWay}" />

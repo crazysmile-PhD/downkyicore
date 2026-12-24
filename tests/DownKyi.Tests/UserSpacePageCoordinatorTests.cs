@@ -125,12 +125,15 @@ public sealed class UserSpacePageCoordinatorTests
             Bvid = "BV17x411w7KC",
             IsSelected = true
         };
-        var downloadItem = Assert.Single(PublicationViewModel.CreateDownloadItems(
-            [media, directVideo]));
+        var otherVideo = new PublicationMedia(navigation, AppRoute.Publication) { Bvid = "BV1T6PQzQEUf" };
+        PublicationMedia[] rows = [media, directVideo, otherVideo];
+        var downloadItem = Assert.Single(PublicationViewModel.CreateDownloadItems(rows, onlySelected: true));
         Assert.Equal(
             "BV17x411w7KC",
             Assert.IsType<DownKyi.Application.Media.BilibiliBvidInput>(downloadItem.Input).Bvid);
         Assert.True(downloadItem.IsSelected);
+        Assert.Equal([true, false], PublicationViewModel.CreateDownloadItems(rows, onlySelected: false)
+            .Select(item => item.IsSelected));
     }
 
     [Fact]

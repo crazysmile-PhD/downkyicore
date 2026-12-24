@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -52,7 +50,7 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         UiState.DownloadManage = CreateDownloadManageIcon();
         BackSpaceCommand = new RelayCommand(ExecuteBackSpace);
         DownloadManagerCommand = new RelayCommand(ExecuteDownloadManagerCommand);
-        InputCommand = new DownKyiAsyncDelegateCommand(ExecuteInputCommandAsync, _logger, () => !UiState.IsBusy, executionGate: operationCommandGate);
+        InputCommand = new DownKyiAsyncDelegateCommand(ExecuteInputCommandAsync, _logger, _ => !UiState.IsBusy, executionGate: operationCommandGate);
         InputSearchCommand = new RelayCommand(() => _workflow.ApplySearch(UiState.InputSearchText));
         CopyCoverUrlCommand = new DownKyiAsyncDelegateCommand(ExecuteCopyCoverUrlCommandAsync, _logger);
         UpperCommand = new RelayCommand(ExecuteUpperCommand);
@@ -99,16 +97,13 @@ internal sealed class VideoDetailViewModel : ViewModelBase
             ParentRoute));
     }
 
-    private Task ExecuteInputCommandAsync()
+    private async Task ExecuteInputCommandAsync(object? parameter)
     {
-        return ExecuteInputCommandAsync(UiState.InputText);
-    }
-
-    private async Task ExecuteInputCommandAsync(string? requestedInput)
-    {
+        var navigationInput = parameter as BilibiliMediaInput;
+        var requestedInput = UiState.InputText;
         var operation = _workflow.StartOperation();
         ResetView();
-        if (string.IsNullOrWhiteSpace(requestedInput))
+        if (navigationInput == null && string.IsNullOrWhiteSpace(requestedInput))
         {
             SetDisplayState(VideoDetailDisplayState.Idle);
             return;
@@ -120,16 +115,15 @@ internal sealed class VideoDetailViewModel : ViewModelBase
 
         await RunOperationAsync(operation, async () =>
         {
-            if (BilibiliInputParser.Parse(requestedInput) is not BilibiliMediaInput input)
+            if ((navigationInput ?? BilibiliInputParser.Parse(requestedInput)) is not BilibiliMediaInput input)
             {
                 ApplyVideoDetailResult(VideoDetailParseResult.Empty, operation.CancellationToken);
                 return;
             }
 
-            _workflow.SetInput(input);
             UiState.InputText = input.CanonicalUri.AbsoluteUri;
             _logger.LogDebugMessage("Processing captured video input.");
-            var result = await _workflow.LoadDetailAsync(operation).ConfigureAwait(true);
+            var result = await _workflow.LoadDetailAsync(operation, input).ConfigureAwait(true);
             await UiDispatcher.InvokeAsync(() => ApplyVideoDetailResult(result, operation.CancellationToken));
         }, VideoDetailDisplayState.Empty).ConfigureAwait(true);
     }
@@ -193,7 +187,7 @@ internal sealed class VideoDetailViewModel : ViewModelBase
             var result = await _downloadCoordinator.AddAsync(
                 input,
                 UiState.VideoInfoView,
-                VideoSections.ToList(),
+                VideoSections,
                 isAll: false,
                 operation.CancellationToken).ConfigureAwait(true);
             if (_workflow.IsCurrent(operation))
@@ -347,14 +341,6 @@ internal sealed class VideoDetailViewModel : ViewModelBase
             or UnauthorizedAccessException;
     }
 
-    private void RestoreDisplayStateIfCurrent(VideoDetailOperation operation)
-    {
-        if (_workflow.IsCurrent(operation))
-        {
-            RestoreDisplayState();
-        }
-    }
-
     private void RestoreDisplayState()
     {
         SetDisplayState(UiState.VideoInfoView == null
@@ -386,20 +372,10 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         }
     }
 
-    private static string StatusText(
-        string resourceKey,
-        string fallback,
-        params object[] arguments)
+    private static string StatusText(string resourceKey, string fallback)
     {
-        var format = DictionaryResource.GetString(resourceKey);
-        if (string.IsNullOrWhiteSpace(format))
-        {
-            format = fallback;
-        }
-
-        return arguments.Length == 0
-            ? format
-            : string.Format(CultureInfo.CurrentCulture, format, arguments);
+        var text = DictionaryResource.GetString(resourceKey);
+        return string.IsNullOrWhiteSpace(text) ? fallback : text;
     }
 
     private void SetDisplayState(VideoDetailDisplayState state)
@@ -426,17 +402,10 @@ internal sealed class VideoDetailViewModel : ViewModelBase
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         UiState.DownloadManage = CreateDownloadManageIcon();
-        if (navigationContext.Parameter is VideoNavigationPayload payload)
+        if (navigationContext.Parameter is VideoNavigationPayload payload
+            && (!payload.SuppressDuplicate || UiState.InputText != payload.Input.CanonicalUri.AbsoluteUri))
         {
-            var input = payload.Input.CanonicalUri.AbsoluteUri;
-            if (UiState.InputText != input || !payload.SuppressDuplicate)
-            {
-                if (InputCommand.CanExecute(null))
-                {
-                    UiState.InputText = input;
-                    InputCommand.Execute(null);
-                }
-            }
+            InputCommand.Execute(payload.Input);
         }
 
         base.OnNavigatedTo(navigationContext);

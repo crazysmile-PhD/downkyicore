@@ -182,14 +182,13 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _clipboardMonitor.Changed += ClipboardMonitorOnChanged;
         _navigationService.Navigate(pendingStartupNavigation
             ?? new AppNavigationRequest(AppRoute.Index, Parameter: "start"));
-        if (!string.IsNullOrWhiteSpace(pendingStartupInput)
-            && MainContent is IndexViewModel index)
-        {
-            index.InputText = pendingStartupInput;
-        }
-
         if (!string.IsNullOrWhiteSpace(pendingStartupInput))
         {
+            if (MainContent is IndexViewModel index)
+            {
+                index.InputText = pendingStartupInput;
+            }
+
             _searchService.BiliInput(
                 pendingStartupInput,
                 AppRoute.Index,

@@ -74,18 +74,41 @@ public sealed class FavoritesServiceTests
             AppRoute.MyFavorites,
             settings.Store)
         {
-            Bvid = "BV-unavailable",
+            Bvid = "BV1T6PQzQEUf",
             IsUnavailable = true
         };
 
         FavoritesSelectionPolicy.SetAllAvailableSelected([available, unavailable], selected: true);
-        var download = Assert.Single(FavoritesSelectionPolicy.CreateDownloadItems([available, unavailable]));
+        var download = Assert.Single(FavoritesSelectionPolicy.CreateDownloadItems([available, unavailable], onlySelected: false));
 
         Assert.True(available.IsSelected);
         Assert.False(unavailable.IsSelected);
+        Assert.False(FavoritesSelectionPolicy.AreAllAvailableSelected([]));
+        Assert.False(FavoritesSelectionPolicy.AreAllAvailableSelected([unavailable]));
         Assert.True(FavoritesSelectionPolicy.AreAllAvailableSelected([available, unavailable]));
         Assert.Equal(
             "BV17x411w7KC",
             Assert.IsType<DownKyi.Application.Media.BilibiliBvidInput>(download.Input).Bvid);
+    }
+
+    [Fact]
+    public void SelectedFavoritesOmitUncheckedRowsAndInvalidInputs()
+    {
+        using var settings = new TestSettingsStore();
+        var navigation = new TestNavigationService();
+        FavoritesMedia[] rows =
+        [
+            new(navigation, AppRoute.MyFavorites, settings.Store) { Bvid = "BV1T6PQzQEUf", Title = "first" },
+            new(navigation, AppRoute.MyFavorites, settings.Store) { Bvid = "invalid", IsSelected = true },
+            new(navigation, AppRoute.MyFavorites, settings.Store) { Bvid = "BV17x411w7KC", Title = "last", IsSelected = true }
+        ];
+
+        Assert.False(FavoritesSelectionPolicy.AreAllAvailableSelected(rows));
+        Assert.Equal("last", Assert.Single(FavoritesSelectionPolicy.CreateDownloadItems(rows, onlySelected: true)).DisplayName);
+        Assert.Equal(["first", "last"], FavoritesSelectionPolicy.CreateDownloadItems(rows, onlySelected: false)
+            .Select(item => item.DisplayName));
+
+        FavoritesSelectionPolicy.SetAllAvailableSelected(rows, selected: false);
+        Assert.Empty(FavoritesSelectionPolicy.CreateDownloadItems(rows, onlySelected: true));
     }
 }

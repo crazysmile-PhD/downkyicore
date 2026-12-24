@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -111,4 +112,51 @@ internal class VideoPage : ObservableObject
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         };
+
+    internal VideoPage CopyForDownload()
+    {
+        var quality = VideoQuality is { } originalQuality
+            ? new VideoQuality
+            {
+                IsDurl = originalQuality.IsDurl,
+                Quality = originalQuality.Quality,
+                QualityFormat = originalQuality.QualityFormat,
+                SelectedVideoCodec = originalQuality.SelectedVideoCodec
+            }
+            : null;
+        return new VideoPage
+        {
+            PlaybackAddress = PlaybackAddress,
+            PlaybackAvailability = PlaybackAvailability is { } availability
+                ? availability with
+                {
+                    Video = availability.Video.ToArray(),
+                    Audio = availability.Audio.ToArray(),
+                    ProbedVideoQualities = availability.ProbedVideoQualities.ToArray()
+                }
+                : null,
+            Avid = Avid,
+            Bvid = Bvid,
+            IsInteractive = IsInteractive,
+            Cid = Cid,
+            EpisodeId = EpisodeId,
+            SourceEpisodeId = SourceEpisodeId,
+            Owner = Owner is { } owner
+                ? new VideoOwner { Mid = owner.Mid, Name = owner.Name, Face = owner.Face }
+                : null,
+            PublishTime = PublishTime,
+            OriginalPublishTime = OriginalPublishTime,
+            FirstFrame = FirstFrame,
+            Page = Page,
+            isSelected = isSelected,
+            order = order,
+            name = name,
+            duration = duration,
+            audioQualityFormat = audioQualityFormat,
+            videoQuality = quality,
+            AudioQualityMatch = AudioQualityMatch,
+            VideoQualityMatch = VideoQualityMatch,
+            LoadTagsAsync = LoadTagsAsync
+        };
+    }
 }

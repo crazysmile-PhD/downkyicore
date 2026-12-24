@@ -155,7 +155,7 @@ internal static class DownloadTaskDraftFactory
                 {
                     OrderFormat.Natural => page.Order.ToString(CultureInfo.InvariantCulture),
                     OrderFormat.LeadingZeros => page.Order.ToString(
-                        "D" + Math.Abs(section.VideoPages.Count).ToString(CultureInfo.InvariantCulture).Length,
+                        "D" + (section.SourcePageCount ?? section.VideoPages.Count).ToString(CultureInfo.InvariantCulture).Length,
                         CultureInfo.InvariantCulture),
                     _ => "ORDER"
                 },
