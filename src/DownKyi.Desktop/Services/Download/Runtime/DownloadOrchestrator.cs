@@ -66,7 +66,8 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         _admissionQueue = Channel.CreateUnbounded<DownloadTaskId>(new UnboundedChannelOptions
         {
             SingleReader = true,
-            SingleWriter = false
+            SingleWriter = false,
+            AllowSynchronousContinuations = true
         });
         _downloadQueue = Channel.CreateBounded<DownloadTaskId>(new BoundedChannelOptions(
             Math.Max(32, _workerCount * 8))
@@ -85,7 +86,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         return Task.CompletedTask;
     }
 
-    public async Task EnqueueAsync(
+    public Task EnqueueAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken = default)
     {
@@ -94,20 +95,13 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         cancellationToken.ThrowIfCancellationRequested();
         var queue = _admissionQueue
             ?? throw new InvalidOperationException("The download runtime has not started.");
-        if (!_scheduledTasks.TryAdd(taskId, 0))
+        if (!_scheduledTasks.TryAdd(taskId, 0) || queue.Writer.TryWrite(taskId))
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        try
-        {
-            await queue.Writer.WriteAsync(taskId, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            _scheduledTasks.TryRemove(taskId, out _);
-            throw;
-        }
+        _scheduledTasks.TryRemove(taskId, out _);
+        throw new ChannelClosedException();
     }
 
     public async Task<bool> CancelAsync(DownloadTaskId taskId)

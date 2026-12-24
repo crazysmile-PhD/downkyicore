@@ -99,7 +99,7 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
                 current,
                 userAgent,
                 credentials);
-            using var request = CreateProbeRequest(current, taskHeaders);
+            using var request = taskHeaders.CreateRequest(current, 0, 0);
             HttpResponseMessage response;
             try
             {
@@ -130,9 +130,10 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
             {
                 if (!IsRedirect(response.StatusCode))
                 {
-                    return new DownloadAddressAccepted(
-                        current,
-                        taskHeaders);
+                    return new DownloadAddressAccepted(current, taskHeaders)
+                    {
+                        RangeProbe = DownloadRangeProbe.Read(response)
+                    };
                 }
 
                 if (redirectCount >= MaximumRedirects)
@@ -202,30 +203,6 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
         }
     }
 
-    private static HttpRequestMessage CreateProbeRequest(
-        Uri address,
-        DownloadRequestHeaders taskHeaders)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, address);
-        request.Headers.Range = new RangeHeaderValue(0, 0);
-        request.Headers.TryAddWithoutValidation("User-Agent", taskHeaders.UserAgent);
-        foreach (var header in taskHeaders.Headers)
-        {
-            var separator = header.IndexOf(':', StringComparison.Ordinal);
-            if (separator <= 0)
-            {
-                request.Dispose();
-                throw new InvalidOperationException("A download request header is malformed.");
-            }
-
-            request.Headers.TryAddWithoutValidation(
-                header[..separator],
-                header[(separator + 1)..].TrimStart());
-        }
-
-        return request;
-    }
-
     private static RedirectResolution ResolveRedirect(
         Uri current,
         Uri? location)
@@ -287,7 +264,37 @@ public abstract record DownloadAddressResolution
 
 public sealed record DownloadAddressAccepted(
     Uri Address,
-    DownloadRequestHeaders Headers) : DownloadAddressResolution;
+    DownloadRequestHeaders Headers) : DownloadAddressResolution
+{
+    public DownloadRangeProbe? RangeProbe { get; internal init; }
+}
+
+public sealed record DownloadRangeProbe(
+    long TotalBytes, EntityTagHeaderValue? ETag, DateTimeOffset? LastModified, DateTimeOffset? Date)
+{
+    public static long? ReadLength(ContentRangeHeaderValue? range) =>
+        range is { From: 0, To: 0, Length: > 0 } &&
+        string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+            ? range.Length
+            : null;
+
+    internal static DownloadRangeProbe? Read(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.PartialContent) return null;
+
+        var headers = response.Content.Headers;
+        if (ReadLength(headers.ContentRange) is not { } totalBytes ||
+            headers.ContentLength is not (null or 1) ||
+            headers.ContentEncoding.Any(static encoding =>
+                !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        return new DownloadRangeProbe(
+            totalBytes, response.Headers.ETag, headers.LastModified, response.Headers.Date);
+    }
+}
 
 public abstract record DownloadAddressFailure : DownloadAddressResolution
 {

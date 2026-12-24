@@ -178,7 +178,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var result = await downloader.DownloadAsync(
                 targetFile,
                 request.ExpectedBytes,
-                request.CancellationToken, diagnosticContext).ConfigureAwait(true);
+                request.CancellationToken, diagnosticContext, accepted.RangeProbe).ConfigureAwait(true);
             var integrity = DownloadFileIntegrity.Check(targetFile, request.ExpectedBytes, result.ReceivedBytes, result.TotalBytes);
             return integrity.IsUsable ? DownloadTransferResult.Succeeded() :
                 DownloadTransferResult.Failed(DownloadTransferFailureKind.InvalidMedia, "download.transfer.invalid-media") with { Detail = integrity.Reason };

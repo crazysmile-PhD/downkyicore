@@ -462,7 +462,7 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
                             cancellationToken)
                         .ConfigureAwait(false)
                     : await _store
-                        .UpdateAsync(updated, current.Version, cancellationToken)
+                        .UpdateFromAsync(current, updated, cancellationToken)
                         .ConfigureAwait(false);
                 if (storeResult.IsSuccess)
                 {

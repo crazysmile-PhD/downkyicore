@@ -14,6 +14,17 @@ public interface IDownloadTaskStore
         long expectedVersion,
         CancellationToken cancellationToken);
 
+    Task<OperationResult> UpdateFromAsync(
+        DownloadTask previous,
+        DownloadTask task,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(task.Id, previous.Id);
+        return UpdateAsync(task, previous.Version, cancellationToken);
+    }
+
     Task<DownloadTask?> FindAsync(DownloadTaskId taskId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken);

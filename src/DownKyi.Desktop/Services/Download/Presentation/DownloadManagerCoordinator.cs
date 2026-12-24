@@ -130,7 +130,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         var taskId = GetTaskId(item);
         if (action == DownloadToggleAction.Pause)
         {
-            await _stateWriter.PauseAsync(taskId, cancellationToken).ConfigureAwait(true);
+            await _stateWriter.PauseAsync(taskId, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -138,7 +138,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         if (action == DownloadToggleAction.Restart)
         {
             var previous = _storage.GetRequiredSnapshot(taskId);
-            var restarted = await _fileService.RestartFailedAsync(previous, cancellationToken).ConfigureAwait(true);
+            var restarted = await _fileService.RestartFailedAsync(previous, cancellationToken).ConfigureAwait(false);
             var cause = previous.Failure?.Code;
             _logger.LogInformationMessage(
                 $"event=download.task.restarted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
@@ -147,10 +147,10 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         }
         else
         {
-            await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(true);
+            await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(false);
         }
 
-        await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+        await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(

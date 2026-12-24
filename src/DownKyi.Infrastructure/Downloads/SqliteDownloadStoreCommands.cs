@@ -8,6 +8,36 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
 {
     private readonly SqliteDownloadStoreDatabase _database = database;
 
+    public Task<OperationResult> UpdateFromAsync(
+        DownloadTask previous,
+        DownloadTask task,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(task.Id, previous.Id);
+        if (task.Phase is not (DownloadPhase.Queued or DownloadPhase.Downloading or DownloadPhase.Pausing or DownloadPhase.Paused) ||
+            task.Version - previous.Version != 1 || task.CreatedAtUtc != previous.CreatedAtUtc ||
+            previous.Failure != null || previous.Completion != null ||
+            !ReferenceEquals(task.Metadata, previous.Metadata) || !ReferenceEquals(task.Plan, previous.Plan) ||
+            !ReferenceEquals(task.Output, previous.Output))
+        {
+            return UpdateAsync(task, previous.Version, cancellationToken);
+        }
+
+        return _database.ExecuteTransactionAsync(
+            async (connection, transaction, token) =>
+            {
+                var changed = await DownloadTaskSqlWriter
+                    .UpdateActivityAsync(connection, transaction, task, previous, token)
+                    .ConfigureAwait(false);
+                return changed
+                    ? OperationResult.Success()
+                    : DownloadStoreOperationResults.Conflict(task.Id, "has changed since it was loaded");
+            },
+            cancellationToken);
+    }
+
     public Task<OperationResult> UpdateAsync(
         DownloadTask task,
         long expectedVersion,

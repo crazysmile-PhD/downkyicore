@@ -41,6 +41,7 @@ public sealed class DownloadAddressResolverTests
         {
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("bytes=0-0", request.Headers.Range?.ToString());
+            Assert.Equal("identity", Assert.Single(request.Headers.AcceptEncoding).Value);
             Assert.Equal(UserAgent, request.Headers.UserAgent.ToString());
             Assert.Equal("https://www.bilibili.com", Assert.Single(request.Headers.GetValues("Origin")));
             Assert.Equal(new Uri("https://www.bilibili.com"), request.Headers.Referrer);
@@ -61,6 +62,54 @@ public sealed class DownloadAddressResolverTests
         Assert.Equal(carriesCredentials, accepted.Headers.CarriesCredentials);
         Assert.Equal(carriesCredentials, accepted.Headers.Headers.Contains($"Cookie: {Credentials}"));
         Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task OnlyTheFinalRedirectResponseSuppliesRangeMetadata()
+    {
+        using var handler = new ProbeHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/media") return Redirect("/resolved");
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent([42])
+            };
+            response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(0, 0, 123);
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version\"");
+            return response;
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
+
+        var accepted = Assert.IsType<DownloadAddressAccepted>(result);
+        Assert.Equal(new Uri("https://cdn.example/resolved"), accepted.Address);
+        Assert.NotNull(accepted.RangeProbe);
+        Assert.Equal(123, accepted.RangeProbe.TotalBytes);
+        Assert.Equal("\"version\"", accepted.RangeProbe.ETag?.Tag);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("bytes 1-1/20", 1, null)]
+    [InlineData("bytes 0-0/*", 1, null)]
+    [InlineData("items 0-0/20", 1, null)]
+    [InlineData("bytes 0-0/20", 2, null)]
+    [InlineData("bytes 0-0/20", 1, "gzip")]
+    public async Task AmbiguousProbeDoesNotSupplyReusableRangeMetadata(string range, int length, string? encoding)
+    {
+        using var handler = new ProbeHandler((_, _) =>
+        {
+            var content = new ByteArrayContent(new byte[length]);
+            content.Headers.ContentRange = System.Net.Http.Headers.ContentRangeHeaderValue.Parse(range);
+            if (encoding != null) content.Headers.ContentEncoding.Add(encoding);
+            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content };
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.IsType<DownloadAddressAccepted>(result).RangeProbe);
     }
 
     [Fact]

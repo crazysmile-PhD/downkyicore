@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
@@ -24,41 +23,28 @@ internal static class DownloadOutputPathResolver
         ArgumentNullException.ThrowIfNull(getReservationKeysAsync);
         cancellationToken.ThrowIfCancellationRequested();
         comparer ??= PlatformComparer;
-        var files = await Task.Run(() => GetExistingFiles(basePath, cancellationToken), cancellationToken)
-            .ConfigureAwait(false);
-        var directory = Path.GetDirectoryName(basePath)!;
-        var occupiedPaths = files.Select(file => Path.Combine(directory, Path.GetFileNameWithoutExtension(file)))
-            .Select(CreateComparisonKey)
-            .ToHashSet(comparer);
         var baseKey = CreateComparisonKey(basePath);
-        var baseHasOutputClaimConflict = HasExistingOutputClaimConflict(basePath);
-        if (baseHasOutputClaimConflict)
-        {
-            occupiedPaths.Add(baseKey);
-        }
+        var occupiedPaths = await Task.Run(
+            () => GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!occupiedPaths.Contains(baseKey)
-            && !baseHasOutputClaimConflict &&
-            !await hasOutputClaimConflictAsync(basePath, cancellationToken).ConfigureAwait(false))
+            && !await hasOutputClaimConflictAsync(basePath, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             return basePath;
         }
 
         occupiedPaths.UnionWith(await getReservationKeysAsync(cancellationToken).ConfigureAwait(false));
-        for (var suffix = 0; ; suffix++)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!occupiedPaths.Contains(baseKey)) return basePath;
+
+        for (var suffix = 1; ; suffix++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidate = suffix == 0 ? basePath : $"{basePath}({suffix})";
-            var comparisonKey = CreateComparisonKey(candidate);
-            if (!occupiedPaths.Contains(comparisonKey)
-                && !HasExistingOutputClaimConflict(candidate))
-            {
-                return candidate;
-            }
+            var candidate = $"{basePath}({suffix})";
+            if (!occupiedPaths.Contains(CreateComparisonKey(candidate))) return candidate;
         }
-
-        bool HasExistingOutputClaimConflict(string path) => requestedClaims.HasAny && files.Any(file =>
-            DownloadOutputLayout.HasOutputClaimConflict(path, file, requestedClaims));
     }
 
     internal static StringComparer PlatformComparer =>
@@ -66,26 +52,50 @@ internal static class DownloadOutputPathResolver
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
 
-    private static string[] GetExistingFiles(string basePath, CancellationToken cancellationToken)
+    private static HashSet<string> GetOccupiedPaths(
+        string basePath,
+        string baseKey,
+        DownloadActionClaims requestedClaims,
+        StringComparer comparer,
+        CancellationToken cancellationToken)
     {
+        var occupied = new HashSet<string>(comparer);
         var directory = Path.GetDirectoryName(basePath);
-        if (directory == null || !Directory.Exists(directory))
-        {
-            return [];
-        }
+        if (directory == null || !Directory.Exists(directory)) return occupied;
 
-        var files = new List<string>();
+        var customComparer = comparer != PlatformComparer;
+        var comparison = DownloadOutputPathKey.UsesCaseInsensitiveComparison
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
         foreach (var file in Directory.EnumerateFiles(directory))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            files.Add(file);
+            var stem = CreateComparisonKey(Path.ChangeExtension(file, null));
+            var matchesPrefix = stem.StartsWith(baseKey, comparison);
+            if (matchesPrefix || customComparer) occupied.Add(stem);
+            if (!matchesPrefix || !requestedClaims.HasAny) continue;
+
+            var candidate = baseKey;
+            var tail = stem.AsSpan(baseKey.Length);
+            if (!tail.IsEmpty && tail[0] == '(')
+            {
+                var end = tail.IndexOf(')');
+                if (end < 0) continue;
+                candidate = string.Concat(baseKey, tail[..(end + 1)]);
+            }
+
+            if (!occupied.Contains(candidate)
+                && DownloadOutputLayout.HasOutputClaimConflict(candidate, file, requestedClaims))
+            {
+                occupied.Add(candidate);
+            }
         }
-        return files.ToArray();
+
+        return occupied;
     }
 
     private static string CreateComparisonKey(string path)
     {
         return DownloadOutputPathKey.Create(path, ignoreCase: false);
     }
-
 }

@@ -70,6 +70,12 @@ public sealed class SqliteDownloadTaskStore :
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _commands.UpdateAsync(task, expectedVersion, cancellationToken), cancellationToken);
 
+    public Task<OperationResult> UpdateFromAsync(
+        DownloadTask previous,
+        DownloadTask task,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _commands.UpdateFromAsync(previous, task, cancellationToken), cancellationToken);
+
     public Task<OperationResult> CompleteAsync(
         DownloadTask task,
         DownloadHistoryRecord history,

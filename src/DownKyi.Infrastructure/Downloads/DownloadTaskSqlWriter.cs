@@ -63,6 +63,58 @@ internal static class DownloadTaskSqlWriter
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public static async Task<bool> UpdateActivityAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        DownloadTask task,
+        DownloadTask previous,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE download_base SET version = @version, updated_at_utc = @updated_at_utc
+            WHERE id = @id AND version = @expected_version
+            """;
+        command.Parameters.AddWithValue("@id", task.Id.Value);
+        command.Parameters.AddWithValue("@version", task.Version);
+        command.Parameters.AddWithValue("@expected_version", previous.Version);
+        command.Parameters.AddWithValue("@updated_at_utc", task.UpdatedAtUtc.ToUnixTimeMilliseconds());
+        if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+        {
+            return false;
+        }
+
+        if (task.Phase == previous.Phase)
+        {
+            command.CommandText = """
+                UPDATE downloading SET
+                    gid = @gid, downloaded_files = @downloaded_files, download_content = @download_content,
+                    download_status_title = @download_status_title, max_speed = @max_speed,
+                    is_legacy_transfer = @is_legacy_transfer, progress = @progress,
+                    downloaded_bytes = @downloaded_bytes, total_bytes = @total_bytes,
+                    bytes_per_second = @bytes_per_second, downloading_file_size = @downloaded_size_text,
+                    speed_display = @speed_text
+                WHERE id = @id
+                """;
+            BindTransfer(command, task);
+            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+        }
+
+        if (!ReferenceEquals(task.Progress, previous.Progress) || !ReferenceEquals(task.Transfer, previous.Transfer))
+        {
+            return await UpsertDownloadingAsync(connection, transaction, task, cancellationToken).ConfigureAwait(false) == 1;
+        }
+
+        command.CommandText = """
+            UPDATE downloading SET phase = @phase, download_status = @download_status
+            WHERE id = @id
+            """;
+        command.Parameters.AddWithValue("@phase", (int)task.Phase);
+        command.Parameters.AddWithValue("@download_status", ToLegacyStatus(task.Phase));
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+    }
+
     public static void BindProgress(SqliteCommand command, DownloadProgress progress)
     {
         command.Parameters.AddWithValue("@progress", progress.Percentage);
@@ -135,7 +187,7 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue("@updated_at_utc", task.UpdatedAtUtc.ToUnixTimeMilliseconds());
     }
 
-    public static async Task UpsertDownloadingAsync(
+    public static async Task<int> UpsertDownloadingAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         DownloadTask task,
@@ -177,16 +229,9 @@ internal static class DownloadTaskSqlWriter
                 is_legacy_transfer = excluded.is_legacy_transfer
             """;
         command.Parameters.AddWithValue("@id", task.Id.Value);
-        command.Parameters.AddWithValue("@gid", task.Transfer.BackendIdentity ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("@download_files", DownloadStoreJson.WriteStringMap(task.Plan.TransferFiles));
-        command.Parameters.AddWithValue(
-            "@downloaded_files",
-            DownloadStoreJson.WriteStringList(task.Transfer.CompletedFileKeys));
         command.Parameters.AddWithValue("@play_stream_type", task.Plan.StreamType);
         command.Parameters.AddWithValue("@download_status", ToLegacyStatus(task.Phase));
-        command.Parameters.AddWithValue("@download_content", task.Transfer.ActiveContent ?? (object)DBNull.Value);
-        command.Parameters.AddWithValue("@download_status_title", task.Transfer.StatusText ?? (object)DBNull.Value);
-        command.Parameters.AddWithValue("@max_speed", task.Transfer.MaximumBytesPerSecond);
         command.Parameters.AddWithValue("@phase", (int)task.Phase);
         command.Parameters.AddWithValue("@failure_code", task.Failure?.Code ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("@failure_message", task.Failure?.Message ?? (object)DBNull.Value);
@@ -194,9 +239,21 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue(
             "@failure_transient",
             task.Failure == null ? DBNull.Value : task.Failure.IsTransient ? 1 : 0);
+        BindTransfer(command, task);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void BindTransfer(SqliteCommand command, DownloadTask task)
+    {
+        command.Parameters.AddWithValue("@gid", task.Transfer.BackendIdentity ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue(
+            "@downloaded_files",
+            DownloadStoreJson.WriteStringList(task.Transfer.CompletedFileKeys));
+        command.Parameters.AddWithValue("@download_content", task.Transfer.ActiveContent ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue("@download_status_title", task.Transfer.StatusText ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue("@max_speed", task.Transfer.MaximumBytesPerSecond);
         command.Parameters.AddWithValue("@is_legacy_transfer", task.Transfer.IsLegacyTransfer ? 1 : 0);
         BindProgress(command, task.Progress);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static int ToLegacyStatus(DownloadPhase phase)

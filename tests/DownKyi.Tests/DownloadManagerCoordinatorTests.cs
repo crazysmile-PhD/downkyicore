@@ -795,6 +795,47 @@ public sealed class DownloadManagerCoordinatorTests
     }
 
     [Fact]
+    public async Task ResumeDispatchesCommittedTaskWithoutReturningToTheCallerContext()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("resume-without-ui", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        await context.Coordinator.ToggleAsync(item, token);
+
+        var observer = new PostingObserver();
+        var previous = SynchronizationContext.Current;
+        Task resume;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(observer);
+            resume = context.Coordinator.ToggleAsync(item, token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await resume.WaitAsync(token);
+        Assert.Equal(0, observer.PostCount);
+        var queued = Assert.Single(context.Queue.Enqueued);
+        Assert.Equal(item.DownloadBase.Id, queued.Value);
+        Assert.Equal(DownloadPhase.Queued, (await context.GetTaskAsync(item)).Phase);
+    }
+
+    private sealed class PostingObserver : SynchronizationContext
+    {
+        private int _posts;
+        public int PostCount => Volatile.Read(ref _posts);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _posts);
+            base.Post(d, state);
+        }
+    }
+
+    [Fact]
     public async Task HiddenFailureActionCannotStartANewAttempt()
     {
         using var context = new CoordinatorContext();

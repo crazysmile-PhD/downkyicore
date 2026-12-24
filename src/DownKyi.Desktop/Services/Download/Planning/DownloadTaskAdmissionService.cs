@@ -64,27 +64,10 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         await _admissionGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
-            var cid = item.DownloadBase.Cid;
-            var duplicateKey = DuplicateKey.From(cid, item.DownloadBase.NeedDownloadContent);
-            var active = await _tasks
-                .GetUnfinishedByCidAsync(cid, cancellationToken)
-                .ConfigureAwait(true);
-            if (active.Any(existing => DuplicateKey.From(
-                    existing.Metadata.Media.Cid, existing.Plan.RequestedContent) == duplicateKey))
+            var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
+            if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(true))
             {
                 return false;
-            }
-
-            if (!redownloadCompleted)
-            {
-                var completed = await _history
-                    .GetByCidAsync(cid, cancellationToken)
-                    .ConfigureAwait(true);
-                if (completed.Any(existing => DuplicateKey.From(
-                        existing.Cid, existing.EffectiveRequestedContent) == duplicateKey))
-                {
-                    return false;
-                }
             }
 
             _runtimeAvailability.EnsureAcceptingTasks();
@@ -98,7 +81,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
                 physicalBasePath,
                 (path, token) => _outputReservations.HasOutputClaimConflictAsync(
                     path,
-                    item.DownloadBase.Cid,
+                    key.Cid,
                     requestedClaims,
                     DownloadOutputPathKey.UsesCaseInsensitiveComparison,
                     token),
@@ -128,6 +111,23 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         }
     }
 
+    private async Task<bool> IsDuplicateAsync(
+        DuplicateKey key,
+        bool redownloadCompleted,
+        CancellationToken cancellationToken)
+    {
+        var active = await _tasks.GetUnfinishedByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
+        if (active.Any(task => DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent) == key))
+        {
+            return true;
+        }
+
+        if (redownloadCompleted) return false;
+
+        var completed = await _history.GetByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
+        return completed.Any(record => DuplicateKey.From(record.Cid, record.EffectiveRequestedContent) == key);
+    }
+
     public async Task<DownloadDuplicateReview> ReviewDuplicatesAsync(
         IReadOnlyList<DownloadingItem> items,
         CancellationToken cancellationToken)
@@ -135,39 +135,41 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         ArgumentNullException.ThrowIfNull(items);
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        if (items.Count == 0)
-        {
-            return new DownloadDuplicateReview(new HashSet<string>(), new HashSet<string>());
-        }
-
-        var cids = items.Select(item => item.DownloadBase.Cid).Distinct().ToArray();
-        var active = await _tasks
-            .GetUnfinishedByCidsAsync(cids, cancellationToken)
-            .ConfigureAwait(true);
-        var completed = await _history
-            .GetByCidsAsync(cids, cancellationToken)
-            .ConfigureAwait(true);
-        var activeKeys = active.Select(task => DuplicateKey.From(
-            task.Metadata.Media.Cid, task.Plan.RequestedContent)).ToHashSet();
-        var completedKeys = completed.Select(history => DuplicateKey.From(
-            history.Cid, history.EffectiveRequestedContent)).ToHashSet();
-        var incomingKeys = new HashSet<DuplicateKey>();
         var activeDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
         var completedDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
+        var review = new DownloadDuplicateReview(activeDuplicateIds, completedDuplicateIds);
+        if (items.Count == 0) return review;
+
+        var pending = new Dictionary<DuplicateKey, string>(items.Count);
+        var cids = new HashSet<long>();
         foreach (var item in items)
         {
-            var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
-            if (activeKeys.Contains(key) || !incomingKeys.Add(key))
-            {
-                activeDuplicateIds.Add(item.DownloadBase.Id);
-            }
-            else if (completedKeys.Contains(key))
-            {
-                completedDuplicateIds.Add(item.DownloadBase.Id);
-            }
+            var download = item.DownloadBase;
+            var key = DuplicateKey.From(download.Cid, download.NeedDownloadContent);
+            if (pending.TryAdd(key, download.Id)) cids.Add(key.Cid);
+            else activeDuplicateIds.Add(download.Id);
         }
 
-        return new DownloadDuplicateReview(activeDuplicateIds, completedDuplicateIds);
+        var active = await _tasks.GetUnfinishedByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var task in active)
+        {
+            var key = DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent);
+            if (pending.Remove(key, out var id)) activeDuplicateIds.Add(id);
+        }
+
+        if (pending.Count == 0) return review;
+
+        if (active.Count > 0) cids = pending.Keys.Select(key => key.Cid).ToHashSet();
+        var completed = await _history.GetByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var record in completed)
+        {
+            var key = DuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
+            if (pending.Remove(key, out var id)) completedDuplicateIds.Add(id);
+        }
+
+        return review;
     }
 
     public void Dispose()

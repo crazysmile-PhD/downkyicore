@@ -14,6 +14,68 @@ namespace DownKyi.Tests;
 public sealed class BuiltinRangeDownloaderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolverProbeIsTheOnlyZeroByteRangeProbeForFreshAndResumedTransfers(bool resume)
+    {
+        var payload = CreatePayload(12);
+        var directory = CreateTemporaryDirectory("range-resolver");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            if (resume) await WritePartialAsync(target, payload, ResourceIdentity("\"resource-v1\""));
+            using var handler = new RangePayloadHandler(payload);
+            using var resolver = new DownloadAddressResolver(handler);
+            var accepted = Assert.IsType<DownloadAddressAccepted>(
+                await resolver.ResolveAsync(MediaAddress.AbsoluteUri, "DownKyi-Test", null, token));
+            using var downloader = CreateDownloader(handler, parallelCount: 2, segmentSize: 4);
+
+            await downloader.DownloadAsync(target, payload.Length, token, addressProbe: accepted.RangeProbe);
+
+            Assert.Equal(1, handler.Probes);
+            Assert.Equal(resume ? 2 : 3, handler.ChunkRanges.Length);
+            Assert.All(handler.IfRangeValues, value => Assert.Equal("\"resource-v1\"", value));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ResolverProbeCannotOverrideConflictingCheckpointValidator()
+    {
+        var payload = CreatePayload(12);
+        var directory = CreateTemporaryDirectory("range-resolver-conflict");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            await WritePartialAsync(target, payload, ResourceIdentity("\"previous\""));
+            var before = await File.ReadAllBytesAsync(target + ".download", token);
+            using var handler = new RangePayloadHandler(payload);
+            using var resolver = new DownloadAddressResolver(handler);
+            var accepted = Assert.IsType<DownloadAddressAccepted>(
+                await resolver.ResolveAsync(MediaAddress.AbsoluteUri, "DownKyi-Test", null, token));
+            using var downloader = CreateDownloader(handler, parallelCount: 2, segmentSize: 4);
+
+            var error = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() =>
+                downloader.DownloadAsync(target, payload.Length, token, addressProbe: accepted.RangeProbe));
+
+            Assert.Contains("validation=ResumeIdentityMismatch", error.FormatDiagnostic(), StringComparison.Ordinal);
+            Assert.Equal(1, handler.Probes);
+            Assert.Empty(handler.ChunkRanges);
+            Assert.Equal(before, await File.ReadAllBytesAsync(target + ".download", token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("{", "CheckpointJsonInvalid")]
     [InlineData("null", "CheckpointDocumentMissing")]
     [InlineData("""{"TotalFileSize":12,"Chunks":null}""", "CheckpointChunksMissing")]
@@ -1506,8 +1568,10 @@ public sealed class BuiltinRangeDownloaderTests
             }
         }
 
-        public IReadOnlyCollection<(long Start, long End)> ChunkRanges =>
+        public (long Start, long End)[] ChunkRanges =>
             _chunkRanges.ToArray();
+
+        public int Probes => Volatile.Read(ref _requests) - _chunkRanges.Count;
 
         public IReadOnlyCollection<string?> IfRangeValues => _ifRangeValues.ToArray();
 
