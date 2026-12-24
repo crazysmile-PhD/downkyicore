@@ -69,7 +69,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
                 item.DownloadBase.NeedDownloadContent,
                 includesNfo: item.Metadata != null);
             var admittedBasePath = await ResolveNewTaskAsync(
-                key, item.DownloadBase.FilePath, requestedClaims, redownloadCompleted, cancellationToken)
+                key, item, requestedClaims, redownloadCompleted, cancellationToken)
                 .ConfigureAwait(true);
             if (admittedBasePath == null) return false;
             item.DownloadBase.FilePath = admittedBasePath;
@@ -104,7 +104,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     }
 
     private async Task<string?> ResolveNewTaskAsync(
-        DuplicateKey key, string path, DownloadActionClaims claims, bool redownloadCompleted,
+        DuplicateKey key, DownloadingItem item, DownloadActionClaims claims, bool redownloadCompleted,
         CancellationToken cancellationToken)
     {
         if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(false))
@@ -113,7 +113,9 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         }
 
         _runtimeAvailability.EnsureAcceptingTasks();
-        var physicalPath = _physicalOutputPathResolver.ResolvePhysicalBasePath(path);
+        var download = item.DownloadBase;
+        var physicalPath = _physicalOutputPathResolver.ResolvePhysicalBasePath(download.FilePath);
+        var mediaExtension = DownloadOutputLayout.GetMediaExtension(key.Video, download.AudioCodec.Id);
         return await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
             physicalPath,
             (candidate, token) => _outputReservations.HasOutputClaimConflictAsync(
@@ -121,7 +123,8 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             token => _outputReservations.GetActiveOutputReservationKeysAsync(
                 DownloadOutputPathKey.UsesCaseInsensitiveComparison, token),
             cancellationToken,
-            claims).ConfigureAwait(false);
+            claims,
+            mediaExtension: mediaExtension).ConfigureAwait(false);
     }
 
     private async Task<bool> IsDuplicateAsync(

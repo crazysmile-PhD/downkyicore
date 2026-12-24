@@ -910,6 +910,47 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DirectoriesAtOutputDestinationsBlockOnlyMatchingArtifacts()
+    {
+        var basePath = Path.Combine(_directory, "episode");
+        Directory.CreateDirectory(basePath + ".mp4");
+        Directory.CreateDirectory(basePath + "(1)_English.srt");
+        Directory.CreateDirectory(basePath + "(2).Cover.jpg");
+
+        var resolved = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            basePath,
+            static (_, _) => Task.FromResult(false),
+            static _ => Task.FromResult<IReadOnlyList<string>>([]),
+            TestContext.Current.CancellationToken,
+            new DownloadActionClaims(DownloadActionClaim.Media | DownloadActionClaim.Subtitle));
+
+        Assert.Equal(basePath + "(2)", resolved);
+    }
+
+    [Fact]
+    public async Task NumberedOutputFitsTheFileNameAndRechecksShortenedCandidates()
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var prefix = Path.Combine(_directory, new string('a', 247));
+        var basePath = prefix + "🎵";
+        await File.WriteAllTextAsync(basePath + ".mp4", "original", token);
+        await File.WriteAllTextAsync(prefix + "(1).mp4", "occupied", token);
+
+        var resolved = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            basePath,
+            static (_, _) => Task.FromResult(false),
+            _ => Task.FromResult<IReadOnlyList<string>>([prefix + "(2)"]),
+            token,
+            new DownloadActionClaims(DownloadActionClaim.Media));
+
+        Assert.Equal(prefix + "(3)", resolved);
+        await File.WriteAllTextAsync(DownloadOutputLayout.GetDurlMediaPath(resolved), "new", token);
+        Assert.Equal("original", await File.ReadAllTextAsync(basePath + ".mp4", token));
+        Assert.Equal("occupied", await File.ReadAllTextAsync(prefix + "(1).mp4", token));
+    }
+
+    [Fact]
     public async Task NumberedSidecarsAndReservationsUseTheFirstAvailableName()
     {
         Directory.CreateDirectory(_directory);

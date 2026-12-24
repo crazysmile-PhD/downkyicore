@@ -18,18 +18,16 @@ internal static class DownloadOutputLayout
         int audioCodecId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
-        if (hasVideo)
-        {
-            return outputBasePath + ".mp4";
-        }
+        return outputBasePath + GetMediaExtension(hasVideo, audioCodecId);
+    }
 
-        return outputBasePath + (audioCodecId switch
+    internal static string GetMediaExtension(bool hasVideo, int audioCodecId) =>
+        hasVideo ? ".mp4" : audioCodecId switch
         {
             FlacAudioCodecId => ".flac",
             DolbyAudioCodecId => ".mp4",
             _ => ".m4a"
-        });
-    }
+        };
 
     public static string GetDurlMediaPath(string outputBasePath)
     {

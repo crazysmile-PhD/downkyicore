@@ -147,7 +147,9 @@ internal static class DownloadTaskDraftFactory
         string? collectionTitle)
     {
         var path = new StringBuilder();
-        foreach (var part in settings.Video.FileNameParts)
+        var parts = settings.Video.FileNameParts.AsSpan();
+        while (!parts.IsEmpty && parts[^1] == FileNamePart.Slash) parts = parts[..^1];
+        foreach (var part in parts)
         {
             path.Append((int)part >= 100 ? HyphenSeparated.Hyphen[(int)part] : part switch
             {
@@ -178,10 +180,14 @@ internal static class DownloadTaskDraftFactory
             });
         }
 
-        var relativePath = Regex.Replace(path.ToString(), @"//+", "/").TrimEnd('/').TrimStart('/');
+        var relativePath = Regex.Replace(path.ToString(), @"//+", "/").TrimStart('/');
         if (!relativePath.Any(char.IsLetterOrDigit))
         {
             relativePath = page.Cid.ToString(CultureInfo.InvariantCulture);
+        }
+        else if (relativePath[^1] == '/')
+        {
+            relativePath += page.Cid.ToString(CultureInfo.InvariantCulture);
         }
 
         return Path.Combine(directory, relativePath);
