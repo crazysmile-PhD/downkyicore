@@ -442,6 +442,8 @@
     <system:String x:Key="ExtractMedia">音影片分離</system:String>
     <system:String x:Key="ExtractAudio">提取音訊</system:String>
     <system:String x:Key="ExtractVideo">提取影片</system:String>
+    <system:String x:Key="ExtractMediaSaved">已儲存 {0}</system:String>
+    <system:String x:Key="ExtractMediaFailed">無法從 {0} 提取媒體</system:String>
 
     <system:String x:Key="Info">資訊</system:String>
     <system:String x:Key="Warning">警告</system:String>

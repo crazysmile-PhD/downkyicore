@@ -442,6 +442,8 @@
     <system:String x:Key="ExtractMedia">音声と動画を分離</system:String>
     <system:String x:Key="ExtractAudio">音声を抽出する</system:String>
     <system:String x:Key="ExtractVideo">動画を抽出</system:String>
+    <system:String x:Key="ExtractMediaSaved">{0} を保存しました</system:String>
+    <system:String x:Key="ExtractMediaFailed">{0} から抽出できませんでした</system:String>
 
     <system:String x:Key="Info">情報</system:String>
     <system:String x:Key="Warning">警告</system:String>

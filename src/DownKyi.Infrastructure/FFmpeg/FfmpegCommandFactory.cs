@@ -15,6 +15,9 @@ internal static class FfmpegCommandFactory
     private const string HardwareProbeFrame = "data:image/png;base64," +
         "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAARklEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABA9wbAgAABWam+hQAAAABJRU5ErkJggg==";
 
+    public static string CreateTemporaryOutputPath(string directory, string extension) =>
+        Path.Combine(directory, $".{Guid.NewGuid():N}.partial{extension}");
+
     public static FfmpegCommand BuildMerge(
         string? audioFile,
         string? videoFile,
@@ -75,17 +78,24 @@ internal static class FfmpegCommandFactory
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "merge-media");
     }
 
+    public static FfmpegCommand BuildAudioCodecProbe(string inputFile) =>
+        new(FfmpegExecutableLocator.Ffprobe,
+            ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
+                "-of", "default=noprint_wrappers=1:nokey=1", inputFile], "probe-audio-codec");
+
     public static FfmpegCommand BuildExtractAudio(string inputFile, string outputFile)
     {
         var arguments = CreateBaseArguments();
-        arguments.AddRange(["-i", inputFile, "-vn", "-c:a", "copy", outputFile]);
+        AddRequiredOutputContract(arguments);
+        arguments.AddRange(["-i", inputFile, "-map", "0:a:0", "-c:a", "copy", outputFile]);
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "extract-audio");
     }
 
     public static FfmpegCommand BuildExtractVideo(string inputFile, string outputFile)
     {
         var arguments = CreateBaseArguments();
-        arguments.AddRange(["-i", inputFile, "-an", "-c:v", "copy", outputFile]);
+        AddRequiredOutputContract(arguments);
+        arguments.AddRange(["-i", inputFile, "-map", "0:V:0", "-c:v", "copy", outputFile]);
         return new FfmpegCommand(FfmpegExecutableLocator.Ffmpeg, arguments, "extract-video");
     }
 

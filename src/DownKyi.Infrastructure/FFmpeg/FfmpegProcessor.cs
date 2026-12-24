@@ -241,6 +241,31 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         }
     }
 
+    public async Task<string> GetAudioExtractionExtensionAsync(
+        string video, CancellationToken cancellationToken = default)
+    {
+        using var slot = await _operationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        var command = FfmpegCommandFactory.BuildAudioCodecProbe(video);
+        var probe = await _processRunner.RunAsync(command, TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!probe.Succeeded)
+        {
+            LogResult(probe, command.Operation, action: null);
+            return ".mka";
+        }
+
+        return probe.StandardOutput.Trim() switch
+        {
+            "aac" => ".aac",
+            "mp3" => ".mp3",
+            "flac" => ".flac",
+            "alac" => ".m4a",
+            "opus" => ".opus",
+            _ => ".mka"
+        };
+    }
+
     public Task<bool> ExtractAudioAsync(
         string video,
         string audio,
@@ -250,7 +275,6 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         return RunToFileSucceededAsync(
             temporaryOutput => FfmpegCommandFactory.BuildExtractAudio(video, temporaryOutput),
             audio,
-            overwriteDestination: true,
             action,
             cancellationToken);
     }
@@ -264,7 +288,6 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
         return RunToFileSucceededAsync(
             temporaryOutput => FfmpegCommandFactory.BuildExtractVideo(video, temporaryOutput),
             destination,
-            overwriteDestination: true,
             action,
             cancellationToken);
     }
@@ -309,14 +332,13 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
     private async Task<bool> RunToFileSucceededAsync(
         Func<string, FfmpegCommand> commandFactory,
         string destination,
-        bool overwriteDestination,
         Action<string>? action,
         CancellationToken cancellationToken)
     {
         var result = await RunToFileAsync(
             commandFactory,
             destination,
-            overwriteDestination,
+            overwriteDestination: false,
             action,
             cancellationToken).ConfigureAwait(false);
         return result.Output.Succeeded;
@@ -345,10 +367,8 @@ public sealed class FfmpegProcessor : IFfmpegMediaMuxer
     {
         ArgumentNullException.ThrowIfNull(commandFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
-        var extension = Path.GetExtension(destination);
-        var temporaryOutput = Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(destination))!,
-            $".{Path.GetFileNameWithoutExtension(destination)}-{Guid.NewGuid():N}.partial{extension}");
+        var temporaryOutput = FfmpegCommandFactory.CreateTemporaryOutputPath(
+            Path.GetDirectoryName(Path.GetFullPath(destination))!, Path.GetExtension(destination));
         try
         {
             using var slot = await _operationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
