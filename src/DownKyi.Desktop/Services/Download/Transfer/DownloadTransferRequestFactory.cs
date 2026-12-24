@@ -37,7 +37,10 @@ internal static class DownloadTransferRequestFactory
             cancellationToken,
             stagingDirectory)
         {
-            PauseSignal = projections.GetPauseSignal(taskId)
+            PauseSignal = projections.GetPauseSignal(taskId),
+            ResumeLengthHint = expectedBytes == 0 && projections.TryGetSnapshot(taskId, out var current)
+                ? current.Progress.TotalBytes
+                : null
         };
     }
 }

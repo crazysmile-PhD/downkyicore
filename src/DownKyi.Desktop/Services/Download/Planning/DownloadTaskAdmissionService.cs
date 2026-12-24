@@ -26,7 +26,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     private readonly IPhysicalOutputPathResolver _physicalOutputPathResolver;
     private readonly IUiDispatcher? _uiDispatcher;
     private readonly SemaphoreSlim _admissionGate = new(1, 1);
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public DownloadTaskAdmissionService(
         DownloadListState downloadLists,
@@ -74,16 +74,26 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             if (admittedBasePath == null) return false;
             item.DownloadBase.FilePath = admittedBasePath;
 
-            await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(true);
             var taskId = new DownloadTaskId(item.DownloadBase.Id);
+            await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(_uiDispatcher == null);
+            var presentation = Task.CompletedTask;
             try
             {
                 if (_uiDispatcher == null) _downloadLists.AddDownloading(item);
-                else await _uiDispatcher.InvokeAsync(() => _downloadLists.AddDownloading(item)).ConfigureAwait(true);
+                else presentation = _uiDispatcher.InvokeAsync(() =>
+                {
+                    // A fast worker can finish before the UI processes this addition.
+                    if (!_disposed && _projections.TryGetSnapshot(taskId, out _))
+                    {
+                        _downloadLists.AddDownloading(item);
+                    }
+                });
             }
             finally
             {
-                await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+                // Dispatch even if posting to the UI failed synchronously.
+                var dispatch = _committedTaskDispatcher.EnqueueCommittedAsync(taskId);
+                await Task.WhenAll(dispatch, presentation).ConfigureAwait(false);
             }
             return true;
         }

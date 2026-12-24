@@ -162,20 +162,35 @@ internal sealed class DownloadTransferCoordinator
         CancellationToken cancellationToken)
     {
         var pause = request.PauseSignal;
-        using var surveyLifetime = pause == null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var surveyToken = surveyLifetime?.Token ?? cancellationToken;
-        var survey = Task.WhenAll(addresses.Take(3)
-            .TakeWhile(_ => pause is not { IsCompleted: true })
-            .Select(async address =>
-                (Address: address, Observation: await probe.ProbeAsync(request, address, surveyToken)
-                    .ConfigureAwait(false))));
-        if (surveyLifetime != null &&
-            await StopOnPauseAsync(survey, pause!, surveyLifetime, cancellationToken).ConfigureAwait(true))
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<(string Address, DownloadSourceObservation Observation)> MeasureAsync(string address)
         {
-            return false;
+            try
+            {
+                var result = await probe.ProbeAsync(request, address, lifetime.Token).ConfigureAwait(false);
+                if (result is DownloadSourceReady { Bytes: > 0 }) available.TrySetResult();
+                return (address, result);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                return (address, new DownloadSourceUnavailable());
+            }
         }
 
-        var surveyed = await survey.ConfigureAwait(true);
+        var survey = Task.WhenAll(addresses.Take(3)
+            .TakeWhile(_ => pause is not { IsCompleted: true }).Select(MeasureAsync));
+        if (!survey.IsCompleted)
+        {
+            await Task.WhenAny(survey, available.Task, pause ?? survey).ConfigureAwait(false);
+            if (!survey.IsCompleted) await lifetime.CancelAsync().ConfigureAwait(false);
+        }
+
+        var surveyed = await survey.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (pause is { IsCompleted: true }) return false;
+
         surveyed
             .OrderByDescending(static source => source.Observation is DownloadSourceReady ready
                 ? ready.Bytes / Math.Max(ready.Elapsed.TotalSeconds, 0.001) : 0)

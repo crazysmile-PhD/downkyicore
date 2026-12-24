@@ -312,6 +312,25 @@ public sealed class DownloadTransferSessionTests
         }
     }
 
+    [Fact]
+    public async Task ReadySourceCancelsSlowerSurveyBeforeStartingTheTransfer()
+    {
+        var directory = Directory.CreateTempSubdirectory("downkyi-backup-").FullName;
+        try
+        {
+            var backend = new SurveyBackend { StallPrimary = true };
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            await Coordinator(backend, new TestClock()).TransferAsync(Request(directory), timeout.Token);
+            Assert.True(backend.StoppedBeforeTransfer);
+            Assert.Equal("https://backup.invalid/media", backend.Chosen);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static async Task TickAsync(Channel<bool> ticks) =>
         _ = await ticks.Reader.ReadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
 
@@ -334,18 +353,37 @@ public sealed class DownloadTransferSessionTests
     private sealed class SurveyBackend : ITransferBackend, IDownloadSourceProbe
     {
         private int _probes;
+        private bool _stopped;
+        public bool StallPrimary { get; init; }
+        public bool StoppedBeforeTransfer { get; private set; }
         public int Probes => _probes;
         public string? Chosen { get; private set; }
         public string Name => "survey-test";
         public Task<DownloadSourceObservation> ProbeAsync(DownloadTransferRequest transfer, string address, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _probes);
+            if (StallPrimary && address.Contains("primary", StringComparison.Ordinal))
+                return WaitForCancellationAsync(cancellationToken);
             return Task.FromResult<DownloadSourceObservation>(new DownloadSourceReady(
                 TimeSpan.FromSeconds(address.Contains("primary", StringComparison.Ordinal) ? 2 : 0.1), 65536, true, true));
         }
 
+        private async Task<DownloadSourceObservation> WaitForCancellationAsync(CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+                return new DownloadSourceUnavailable();
+            }
+            finally
+            {
+                _stopped = true;
+            }
+        }
+
         public Task<DownloadTransferResult> TransferAsync(DownloadTransferRequest request)
         {
+            StoppedBeforeTransfer = _stopped;
             Chosen = request.Urls[0];
             return Task.FromResult(DownloadTransferResult.Succeeded());
         }

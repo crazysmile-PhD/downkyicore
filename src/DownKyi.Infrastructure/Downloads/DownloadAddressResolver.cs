@@ -10,6 +10,14 @@ public interface IDownloadAddressResolver : IDisposable
         string userAgent,
         string? credentials,
         CancellationToken cancellationToken);
+
+    Task<DownloadAddressResolution> ResolveAsync(
+        string address,
+        string userAgent,
+        string? credentials,
+        DownloadOpeningRange? opening,
+        CancellationToken cancellationToken) =>
+        ResolveAsync(address, userAgent, credentials, cancellationToken);
 }
 
 public sealed class DownloadAddressResolver : IDownloadAddressResolver
@@ -75,10 +83,18 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
         }
     }
 
+    public Task<DownloadAddressResolution> ResolveAsync(
+        string address,
+        string userAgent,
+        string? credentials,
+        CancellationToken cancellationToken) =>
+        ResolveAsync(address, userAgent, credentials, null, cancellationToken);
+
     public async Task<DownloadAddressResolution> ResolveAsync(
         string address,
         string userAgent,
         string? credentials,
+        DownloadOpeningRange? opening,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -99,10 +115,13 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
                 current,
                 userAgent,
                 credentials);
-            using var request = taskHeaders.CreateRequest(current, 0, 0);
+            var firstRange = redirectCount == 0 ? opening : null;
             HttpResponseMessage response;
             try
             {
+                using var request = firstRange == null
+                    ? taskHeaders.CreateRequest(current, 0, 0)
+                    : firstRange.CreateRequest(current, taskHeaders);
                 response = await _http.SendAsync(
                     request,
                     probeCancellation.Token).ConfigureAwait(false);
@@ -126,13 +145,18 @@ public sealed class DownloadAddressResolver : IDownloadAddressResolver
                 return new DownloadAddressTransportFailure { Cause = exception };
             }
 
+            if (firstRange?.TryAccept(response) == true)
+            {
+                return new DownloadAddressAccepted(current, taskHeaders);
+            }
+
             using (response)
             {
                 if (!IsRedirect(response.StatusCode))
                 {
                     return new DownloadAddressAccepted(current, taskHeaders)
                     {
-                        RangeProbe = DownloadRangeProbe.Read(response)
+                        RangeProbe = firstRange == null ? DownloadRangeProbe.Read(response) : null
                     };
                 }
 
@@ -267,6 +291,106 @@ public sealed record DownloadAddressAccepted(
     DownloadRequestHeaders Headers) : DownloadAddressResolution
 {
     public DownloadRangeProbe? RangeProbe { get; internal init; }
+}
+
+public sealed class DownloadOpeningRange : IDisposable
+{
+    private readonly Lock _gate = new();
+
+    public DownloadOpeningRange(long start, long end, long totalBytes, EntityTagHeaderValue? validator)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(start);
+        ArgumentOutOfRangeException.ThrowIfLessThan(end, start);
+        if (totalBytes != 0 || start != 0 || validator != null)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(totalBytes, end);
+        }
+
+        if ((start != 0 || validator != null) && !IsStrong(validator))
+        {
+            throw new ArgumentException("A resumed range requires a strong entity tag.", nameof(validator));
+        }
+
+        Start = start;
+        End = end;
+        TotalBytes = totalBytes;
+        Validator = validator;
+    }
+
+    public long Start { get; }
+    public long End { get; private set; }
+    public long TotalBytes { get; private set; }
+    public EntityTagHeaderValue? Validator { get; }
+    public bool Attempted { get; private set; }
+    public HttpResponseMessage? Response { get; private set; }
+
+    public HttpRequestMessage CreateRequest(Uri address, DownloadRequestHeaders headers)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(headers);
+        var request = headers.CreateRequest(address, Start, End);
+        if (Validator != null)
+        {
+            request.Headers.IfRange = new RangeConditionHeaderValue(Validator);
+        }
+
+        Attempted = true;
+        return request;
+    }
+
+    public bool TryAccept(HttpResponseMessage response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.StatusCode != HttpStatusCode.PartialContent) return false;
+
+        var headers = response.Content.Headers;
+        var range = headers.ContentRange;
+        if (range?.Length is not { } total || total <= 0 || (TotalBytes != 0 && total != TotalBytes))
+        {
+            return false;
+        }
+
+        var end = Math.Min(End, total - 1);
+        var length = headers.ContentLength;
+        if (range.From != Start || range.To != end ||
+            !string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase) ||
+            (length != null ? length != end - Start + 1 : headers.Contains("Content-Length")) ||
+            headers.ContentEncoding.Any(static encoding =>
+                !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var tag = response.Headers.ETag;
+        if (Validator != null ? !Validator.Equals(tag) : end != total - 1 && !IsStrong(tag))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (Response != null) return false;
+            End = end;
+            TotalBytes = total;
+            Response = response;
+            return true;
+        }
+    }
+
+    public HttpResponseMessage? TakeResponse(long start, long end)
+    {
+        lock (_gate)
+        {
+            if (start != Start || end != End) return null;
+            var response = Response;
+            Response = null;
+            return response;
+        }
+    }
+
+    public void Dispose() => TakeResponse(Start, End)?.Dispose();
+
+    private static bool IsStrong(EntityTagHeaderValue? tag) => tag is { IsWeak: false, Tag: not "*" };
 }
 
 public sealed record DownloadRangeProbe(

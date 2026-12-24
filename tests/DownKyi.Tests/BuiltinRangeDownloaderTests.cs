@@ -14,6 +14,156 @@ namespace DownKyi.Tests;
 public sealed class BuiltinRangeDownloaderTests
 {
     [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, 3, 0)]
+    [InlineData(12345, 1, 0)]
+    [InlineData(12345, 3, 1)]
+    public async Task UnknownMediaLengthComesFromResponseAndStaleHintsCannotMoveTheOffset(
+        int retained, int parallel, int hintError)
+    {
+        var payload = new byte[1024 * 1024 + 359];
+        for (var i = 0; i < payload.Length; i++) payload[i] = (byte)((i ^ (i >> 10)) % 251);
+        var directory = CreateTemporaryDirectory("range-unknown");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            if (retained > 0) await WriteSingleChunkPartialAsync(target, payload, ResourceIdentity("\"resource-v1\""), retained);
+            using var handler = new RangePayloadHandler(payload) { ClampRangeEnd = true };
+            using var resolver = new DownloadAddressResolver(handler);
+            var opening = await BuiltinRangeOpening.PrepareAsync(
+                target, MediaAddress.AbsoluteUri, 0, parallel, token, payload.LongLength + hintError);
+            await using var lifetime = opening.ConfigureAwait(true);
+            var accepted = Assert.IsType<DownloadAddressAccepted>(await resolver.ResolveAsync(
+                MediaAddress.AbsoluteUri, "DownKyi-Test", null, opening.Range, token));
+
+            using var downloader = CreateDownloader(handler, parallel, BuiltinRangeDownloader.DefaultSegmentSize, opening: opening);
+            await downloader.DownloadAsync(target, 0, token, addressProbe: accepted.RangeProbe);
+
+            Assert.Equal(hintError == 0 ? 0 : 1, handler.Probes);
+            Assert.Equal(retained, handler.ChunkRanges[0].Start);
+            Assert.Equal(payload.LongLength - retained, handler.ChunkRanges.Sum(range => range.End - range.Start + 1));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 3)]
+    [InlineData(true, true, 3)]
+    public async Task OpeningResponseSuppliesTheFirstMissingRangeOnce(bool resolve, bool resume, int parallel)
+    {
+        var payload = CreatePayload(108);
+        var directory = CreateTemporaryDirectory("opening-range");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            if (resume) await WriteSingleChunkPartialAsync(target, payload, ResourceIdentity("\"resource-v1\""), 13);
+            using var handler = new RangePayloadHandler(payload);
+            using var resolver = new DownloadAddressResolver(handler);
+            var opening = await BuiltinRangeOpening.PrepareAsync(
+                target, MediaAddress.AbsoluteUri, payload.Length, parallel, token);
+            await using var lifetime = opening.ConfigureAwait(true);
+            if (resolve)
+            {
+                Assert.IsType<DownloadAddressAccepted>(await resolver.ResolveAsync(
+                    MediaAddress.AbsoluteUri, "DownKyi-Test", null, opening.Range, token));
+                Assert.NotNull(opening.Range?.Response);
+            }
+
+            using var downloader = CreateDownloader(handler, parallel, BuiltinRangeDownloader.DefaultSegmentSize, opening: opening);
+            await downloader.DownloadAsync(target, payload.Length, token);
+
+            Assert.Equal(0, handler.Probes);
+            Assert.Null(opening.Range?.Response);
+            Assert.Equal(resume ? 1 : parallel, handler.ChunkRanges.Length);
+            Assert.Equal((resume ? 13L : 0L, resume ? 107L : (108L / parallel) - 1), handler.ChunkRanges[0]);
+            Assert.Equal(resume ? "\"resource-v1\"" : null, handler.IfRangeValues.First());
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.False(File.Exists(target + ".download"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpeningCannotAppendToChangedOrUnverifiedRetainedBytes(bool strongIdentity)
+    {
+        var payload = CreatePayload(64);
+        var directory = CreateTemporaryDirectory("opening-change");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            await WriteSingleChunkPartialAsync(target, payload, strongIdentity ? ResourceIdentity("\"resource-v1\"") : null, 7);
+            var before = await File.ReadAllBytesAsync(target + ".download", token);
+            payload[1] ^= 1;
+            using var handler = new RangePayloadHandler(payload, entityTag: strongIdentity ? "\"resource-v2\"" : null);
+            var opening = await BuiltinRangeOpening.PrepareAsync(target, MediaAddress.AbsoluteUri, payload.Length, 1, token);
+            await using (opening.ConfigureAwait(true))
+            {
+                Assert.Equal(strongIdentity, opening.Range != null);
+                using var downloader = CreateDownloader(handler, 1, BuiltinRangeDownloader.DefaultSegmentSize, opening: opening);
+                await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() => downloader.DownloadAsync(target, payload.Length, token));
+            }
+
+            Assert.Equal(1, handler.Probes);
+            Assert.False(File.Exists(target));
+            Assert.Equal(before, await File.ReadAllBytesAsync(target + ".download", token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CanceledOpeningLeavesTheCheckpointUntouchedAndReleasesTheResponse()
+    {
+        var payload = CreatePayload(64);
+        var directory = CreateTemporaryDirectory("opening-cancel");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            await WriteSingleChunkPartialAsync(target, payload, ResourceIdentity("\"resource-v1\""), 7);
+            var before = await File.ReadAllBytesAsync(target + ".download", token);
+            using var handler = new RangePayloadHandler(payload);
+            using var resolver = new DownloadAddressResolver(handler);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var opening = await BuiltinRangeOpening.PrepareAsync(target, MediaAddress.AbsoluteUri, payload.Length, 1, token);
+            await using (opening.ConfigureAwait(true))
+            {
+                await resolver.ResolveAsync(MediaAddress.AbsoluteUri, "DownKyi-Test", null, opening.Range, token);
+                Assert.NotNull(opening.Range?.Response);
+                using var downloader = CreateDownloader(handler, 1, BuiltinRangeDownloader.DefaultSegmentSize, opening: opening);
+                await cancel.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => downloader.DownloadAsync(target, payload.Length, cancel.Token));
+            }
+
+            Assert.Null(opening.Range.Response);
+            Assert.False(File.Exists(target));
+            Assert.Equal(before, await File.ReadAllBytesAsync(target + ".download", token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ResolverProbeIsTheOnlyZeroByteRangeProbeForFreshAndResumedTransfers(bool resume)
@@ -1431,7 +1581,8 @@ public sealed class BuiltinRangeDownloaderTests
         DownloadBandwidthLimiter.TransferLease? bandwidthLimiter = null,
         Action<int>? planCreated = null,
         ILogger? logger = null,
-        Action<long, long>? progress = null)
+        Action<long, long>? progress = null,
+        BuiltinRangeOpening? opening = null)
     {
         return new BuiltinRangeDownloader(
             handler,
@@ -1447,7 +1598,8 @@ public sealed class BuiltinRangeDownloaderTests
             readStallTimeout,
             disposeHandler: false,
             bandwidthLimiter: bandwidthLimiter,
-            planCreated: planCreated);
+            planCreated: planCreated,
+            opening: opening);
     }
 
     private static byte[] CreatePayload(int length) =>
@@ -1625,6 +1777,8 @@ public sealed class BuiltinRangeDownloaderTests
             }
         }
 
+        public bool ClampRangeEnd { get; init; }
+
         public (long Start, long End)[] ChunkRanges =>
             _chunkRanges.ToArray();
 
@@ -1648,6 +1802,7 @@ public sealed class BuiltinRangeDownloaderTests
             var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
             var start = range.From ?? 0;
             var end = range.To ?? (_payload.LongLength - 1);
+            if (ClampRangeEnd) end = Math.Min(end, _payload.LongLength - 1);
             var isProbe = start == 0 && end == 0;
             if (!isProbe)
             {

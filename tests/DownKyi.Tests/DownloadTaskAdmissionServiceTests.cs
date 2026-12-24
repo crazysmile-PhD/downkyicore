@@ -45,6 +45,97 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         Assert.Single(queued.Enqueued);
     }
 
+    [Theory]
+    [InlineData("queued")]
+    [InlineData("completed")]
+    [InlineData("deleted")]
+    [InlineData("shutdown")]
+    public async Task CommittedTaskCanRunBeforeListPresentationWithoutRevivingRemovedItems(string outcome)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = CreateStore();
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        var state = new DownloadListState();
+        var queue = new SignalingQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcher = new TestDispatcher(async action =>
+        {
+            await release.Task.ConfigureAwait(false);
+            action();
+        });
+        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        var item = CreateItem("delayed", Path.Combine(_directory, "item"));
+        var admitting = admission.AdmitAsync(item, token);
+        try
+        {
+            var id = await queue.Enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Queued, projections.GetRequiredSnapshot(id).Phase);
+            Assert.Empty(state.Downloading);
+            Assert.False(admitting.IsCompleted);
+
+            var writer = new DownloadTaskStateWriter(tasks);
+            switch (outcome)
+            {
+                case "completed":
+                    await writer.StartAsync(id, token);
+                    await writer.CompleteAsync(id, new DownloadCompletion(1, "completed", null), token);
+                    break;
+                case "deleted":
+                    await writer.CancelAsync(id, token);
+                    await writer.DeleteAsync(id, token);
+                    break;
+                case "shutdown":
+                    await projections.DisposeAsync();
+                    break;
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await admitting.WaitAsync(TimeSpan.FromSeconds(5), token));
+        if (outcome == "queued") Assert.Same(item, Assert.Single(state.Downloading));
+        else Assert.Empty(state.Downloading);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PresentationFailureStillAwaitsCommittedDispatch(bool throwWhilePosting)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = CreateStore();
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        var state = new DownloadListState();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = new SignalingQueue { Response = release.Task };
+        var failure = new InvalidOperationException("Presentation failed.");
+        var dispatcher = new TestDispatcher(_ => throwWhilePosting ? throw failure : Task.FromException(failure));
+        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        var item = CreateItem("failed-ui", Path.Combine(_directory, "item"));
+        var admitting = admission.AdmitAsync(item, token);
+        try
+        {
+            var id = await queue.Enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Queued, projections.GetRequiredSnapshot(id).Phase);
+            Assert.False(admitting.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => admitting));
+        Assert.Empty(state.Downloading);
+    }
+
     [Fact]
     public async Task ConcurrentAdmissionsPersistDistinctOutputPathsBeforeQueueing()
     {
@@ -1622,6 +1713,26 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             Inputs.Add(logicalBasePath);
             return resolve(logicalBasePath);
         }
+    }
+
+    private sealed class TestDispatcher(Func<Action, Task> invoke) : IUiDispatcher
+    {
+        public Task InvokeAsync(Action action) => invoke(action);
+    }
+
+    private sealed class SignalingQueue : IDownloadTaskQueue
+    {
+        public TaskCompletionSource<DownloadTaskId> Enqueued { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Response { get; init; } = Task.CompletedTask;
+
+        public Task EnqueueAsync(DownloadTaskId taskId, CancellationToken cancellationToken = default)
+        {
+            Enqueued.SetResult(taskId);
+            return Response;
+        }
+
+        public Task<bool> CancelAsync(DownloadTaskId taskId) => Task.FromResult(false);
     }
 
     private sealed class TrackingDispatcher : IUiDispatcher

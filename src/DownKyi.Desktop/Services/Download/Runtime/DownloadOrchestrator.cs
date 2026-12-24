@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -25,7 +24,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
     private readonly ILogger<DownloadOrchestrator> _logger;
     private readonly HashSet<DownloadTaskId> _scheduledTasks = [];
     private ResumeRequest? _pendingResume;
-    private readonly ConcurrentDictionary<DownloadTaskId, ActiveDownloadExecution> _activeExecutions = new();
+    private readonly Dictionary<DownloadTaskId, ActiveDownloadExecution> _activeExecutions = [];
     private readonly Lock _schedulerSync = new();
     private readonly SemaphoreSlim _schedulerIntentGate = new(1, 1);
     private readonly HashSet<DownloadTaskId> _pauseOwnedTasks = [];
@@ -331,9 +330,14 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
 
             foreach (var taskId in pausedTaskIds)
             {
-                if (_activeExecutions.TryGetValue(taskId, out var execution))
+                Task? completion;
+                lock (_schedulerSync)
                 {
-                    await Task.WhenAny(execution.Completion, superseded)
+                    completion = _activeExecutions.GetValueOrDefault(taskId)?.Completion;
+                }
+                if (completion != null)
+                {
+                    await Task.WhenAny(completion, superseded)
                         .WaitAsync(cancellationToken).ConfigureAwait(false);
                 }
 
@@ -538,7 +542,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                         await ConfirmPauseAfterWorkerStopsAsync(taskId).ConfigureAwait(false);
                         lock (_schedulerSync)
                         {
-                            _activeExecutions.TryRemove(KeyValuePair.Create(taskId, execution));
+                            _activeExecutions.Remove(taskId);
                             _scheduledTasks.Remove(taskId);
                         }
 
