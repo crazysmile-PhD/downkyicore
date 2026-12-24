@@ -151,10 +151,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             progress.Report(new LegacyUpgradeProgress(DictionaryResource.GetString("MigrationDownloadComplete", "下载信息迁移完成"), 100));
             return new LegacyUpgradeResult(LegacyUpgradeOutcome.Completed);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
         catch (Exception e) when (IsMigrationException(e))
         {
             _logger.LogErrorMessage("Legacy upgrade failed.", e);
@@ -177,10 +173,6 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         try
         {
             MigrateLogin(progress, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
         }
         catch (Exception e) when (IsLegacyRecordException(e) || e is IOException or UnauthorizedAccessException)
         {

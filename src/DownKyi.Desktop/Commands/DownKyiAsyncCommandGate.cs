@@ -31,11 +31,7 @@ internal sealed class DownKyiAsyncCommandGate(Dispatcher? dispatcher = null) : I
 
     internal void Exit()
     {
-        if (Interlocked.Exchange(ref _isExecuting, 0) == 0)
-        {
-            return;
-        }
-
+        Volatile.Write(ref _isExecuting, 0);
         IsExecutingChanged?.Invoke(this, EventArgs.Empty);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecuting)));
     }

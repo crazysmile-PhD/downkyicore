@@ -28,6 +28,22 @@ public sealed class DownloadTaskQueueGatewayTests
     }
 
     [Fact]
+    public async Task FaultDuringPendingDispatchCannotBeOverwrittenByReady()
+    {
+        var gateway = new DownloadTaskQueueGateway();
+        var failure = new InvalidOperationException("Startup failed during dispatch.");
+        using var runtime = new RecordingRuntime { OnEnqueue = () => gateway.MarkFaulted(failure) };
+        var token = TestContext.Current.CancellationToken;
+        await gateway.EnqueueAsync(new DownloadTaskId("pending"), token);
+        await gateway.AttachAsync(runtime, token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => gateway.MarkReadyAsync(runtime, token));
+
+        Assert.Throws<DownloadRuntimeUnavailableException>(() => gateway.EnsureAcceptingTasks());
+        Assert.Same(failure, (await gateway.WaitForStartupOutcomeAsync(token)).Failure);
+    }
+
+    [Fact]
     public async Task CancelBeforeRuntimeStartRemovesPendingAdmission()
     {
         var gateway = new DownloadTaskQueueGateway();
@@ -80,6 +96,8 @@ public sealed class DownloadTaskQueueGatewayTests
 
     private sealed class RecordingRuntime : IDownloadRuntime
     {
+        public Action? OnEnqueue { get; init; }
+
         public List<DownloadTaskId> Enqueued { get; } = [];
 
         public int PauseCount { get; private set; }
@@ -102,6 +120,7 @@ public sealed class DownloadTaskQueueGatewayTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Enqueued.Add(taskId);
+            OnEnqueue?.Invoke();
             return Task.CompletedTask;
         }
 

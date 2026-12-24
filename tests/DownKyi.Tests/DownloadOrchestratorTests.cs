@@ -14,6 +14,56 @@ namespace DownKyi.Tests;
 public sealed class DownloadOrchestratorTests
 {
     [Fact]
+    public async Task WorkerUsesOneStoreReadToClaimAQueuedTaskAndSkipsStaleEntries()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var ids = await context.AddQueuedTasksAsync(2);
+        await context.StateWriter.PauseAsync(ids[0], token);
+        var readsBeforeStart = context.QueuedReads;
+        var started = new TaskCompletionSource<DownloadTaskId>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executor = new RecordingExecutor((id, _) =>
+        {
+            started.TrySetResult(id);
+            return Task.CompletedTask;
+        });
+        using var orchestrator = context.CreateOrchestrator(executor, 1);
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(new DownloadTaskId("missing"), token);
+        await orchestrator.EnqueueAsync(ids[0], token);
+        await orchestrator.EnqueueAsync(ids[1], token);
+        Assert.Equal(ids[1], await started.Task.WaitAsync(token));
+        await orchestrator.StopAsync(token);
+        Assert.Equal(1, context.QueuedReads - readsBeforeStart);
+        Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, ids[0])).Phase);
+        Assert.False(await context.StateWriter.TryStartAsync(ids[1], token));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task WorkerReleasesTheSlotWhenAStoreReadFailsDuringCleanup(int failingRead)
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var ids = await context.AddQueuedTasksAsync(2);
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executor = new RecordingExecutor((id, _) =>
+        {
+            if (id == ids[0]) context.FailCleanupRead(failingRead);
+            else next.TrySetResult();
+            return Task.CompletedTask;
+        });
+        using var orchestrator = context.CreateOrchestrator(executor, 1);
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(ids[0], token);
+        await orchestrator.EnqueueAsync(ids[1], token);
+        await next.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.False(await orchestrator.CancelAsync(ids[0]));
+        await orchestrator.StopAsync(token);
+    }
+
+    [Fact]
     public async Task PauseAcknowledgementAfterCompletionDoesNotReportAnError()
     {
         using var context = new OrchestratorContext();
@@ -745,6 +795,8 @@ public sealed class DownloadOrchestratorTests
         public DownloadTaskApplicationService Tasks { get; }
 
         public DownloadTaskStateWriter StateWriter { get; }
+        public int QueuedReads => _store.QueuedReads;
+        public void FailCleanupRead(int index) => _store.ReadsUntilFailure = index;
 
         public async Task<DownloadTaskId[]> AddQueuedTasksAsync(int count)
         {
@@ -928,6 +980,9 @@ public sealed class DownloadOrchestratorTests
             return Task.FromResult(OperationResult.Success());
         }
 
+        public int QueuedReads { get; private set; }
+        public int ReadsUntilFailure { get; set; }
+
         public Task<DownloadTask?> FindAsync(
             DownloadTaskId taskId,
             CancellationToken cancellationToken)
@@ -935,7 +990,13 @@ public sealed class DownloadOrchestratorTests
             cancellationToken.ThrowIfCancellationRequested();
             lock (_sync)
             {
+                if (ReadsUntilFailure > 0 && --ReadsUntilFailure == 0)
+                {
+                    throw new Microsoft.Data.Sqlite.SqliteException("Simulated busy store", 5);
+                }
+
                 _tasks.TryGetValue(taskId, out var task);
+                if (task?.Phase == DownloadPhase.Queued) QueuedReads++;
                 return Task.FromResult(task);
             }
         }

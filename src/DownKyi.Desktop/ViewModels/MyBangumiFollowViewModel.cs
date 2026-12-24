@@ -210,6 +210,7 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
         var items = Medias
+            .Where(media => !isOnlySelected || media.IsSelected)
             .Select(media => media.Input is { } input
                 ? new ContentDownloadItem(input, media.IsSelected, media.Title)
                 : null)
@@ -278,17 +279,8 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
                 VideoNumberInPage,
                 cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
-            LoadingVisibility = false;
             Pager.Count = page.PageCount;
-            if (page.Medias.Count == 0)
-            {
-                NoDataVisibility = true;
-                return;
-            }
-
-            ContentVisibility = true;
             Medias.AddRange(page.Medias);
-            NoDataVisibility = false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -297,13 +289,17 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
-            LoadingVisibility = false;
-            NoDataVisibility = true;
             _logger.LogErrorMessage("Bangumi page loading failed.", e);
         }
         finally
         {
-            IsEnabled = true;
+            if (_loadCancellation?.Token == cancellationToken)
+            {
+                NoDataVisibility = Medias.Count == 0;
+                if (!NoDataVisibility) ContentVisibility = true;
+                LoadingVisibility = false;
+                IsEnabled = true;
+            }
         }
     }
 

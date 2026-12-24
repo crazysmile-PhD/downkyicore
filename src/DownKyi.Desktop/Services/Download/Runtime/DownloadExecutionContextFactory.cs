@@ -160,16 +160,15 @@ internal sealed class DownloadExecutionContextFactory
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var task = _projectionStore.GetRequiredSnapshot(taskId);
-        // A resume can return this task to the queue before the previous worker exits.
-        if (task.Phase is DownloadPhase.Pausing or DownloadPhase.Paused or DownloadPhase.Queued)
+        switch (_projectionStore.GetRequiredSnapshot(taskId).Phase)
         {
-            throw new DownloadPausedException();
-        }
-
-        if (task.Phase != DownloadPhase.Downloading)
-        {
-            throw new OperationCanceledException("Task is no longer active.");
+            case DownloadPhase.Downloading:
+                return;
+            // A resume can return this task to the queue before the previous worker exits.
+            case DownloadPhase.Pausing or DownloadPhase.Paused or DownloadPhase.Queued:
+                throw new DownloadPausedException();
+            default:
+                throw new OperationCanceledException("Task is no longer active.");
         }
     }
 }

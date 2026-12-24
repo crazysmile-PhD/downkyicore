@@ -349,8 +349,11 @@ public sealed class DownloadQueueInteractionTests
         Assert.Equal([1, 4], selectedCounts);
         Assert.Empty(summaries);
 
+        var beforeFailure = groups[0].Summary;
+        Assert.False(groups[0].HasFailures);
         first.Downloading = new Downloading { DownloadStatus = DownloadStatus.DownloadFailed };
         Assert.True(groups[0].HasFailures);
+        Assert.NotEqual(beforeFailure, groups[0].Summary);
         Assert.Equal([groups[0]], summaries);
         Assert.Equal([1, 4], selectedCounts);
 

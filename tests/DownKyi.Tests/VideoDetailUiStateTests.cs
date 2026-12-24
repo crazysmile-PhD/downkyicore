@@ -57,6 +57,24 @@ public sealed class VideoDetailUiStateTests
     }
 
     [Fact]
+    public void BusyNotificationsOnlyTrackBusyTransitions()
+    {
+        var uiState = new VideoDetailUiState();
+        var changes = new List<bool>();
+        uiState.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(VideoDetailUiState.IsBusy)) changes.Add(uiState.IsBusy);
+        };
+
+        uiState.DisplayState = VideoDetailDisplayState.Empty;
+        uiState.DisplayState = VideoDetailDisplayState.Busy;
+        uiState.DisplayState = VideoDetailDisplayState.Content;
+        uiState.DisplayState = VideoDetailDisplayState.Idle;
+
+        Assert.Equal([true, false], changes);
+    }
+
+    [Fact]
     public void BusyStateKeepsLoadedContentVisible()
     {
         var uiState = new VideoDetailUiState

@@ -152,13 +152,7 @@ internal class BaseWebImageLoader : IAsyncImageLoader
             _logger?.Log(this, "Image request timed out: {Exception}", e);
             return null;
         }
-        catch (HttpRequestException e)
-        {
-            _logger?.Log(this,
-                "Failed to resolve image from request with uri: {RequestUri}\nException: {Exception}", url, e);
-            return null;
-        }
-        catch (InvalidOperationException e)
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
         {
             _logger?.Log(this,
                 "Failed to resolve image from request with uri: {RequestUri}\nException: {Exception}", url, e);

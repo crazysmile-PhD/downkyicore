@@ -63,22 +63,6 @@ internal static class DownloadTaskSqlWriter
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public static async Task WriteStateRowAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        DownloadTask task,
-        CancellationToken cancellationToken)
-    {
-        if (task.Phase is DownloadPhase.Completed or DownloadPhase.Deleted)
-        {
-            throw new ArgumentException(
-                "Only recoverable download tasks have active state rows.",
-                nameof(task));
-        }
-
-        await UpsertDownloadingAsync(connection, transaction, task, cancellationToken).ConfigureAwait(false);
-    }
-
     public static void BindProgress(SqliteCommand command, DownloadProgress progress)
     {
         command.Parameters.AddWithValue("@progress", progress.Percentage);
@@ -91,17 +75,19 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue("@speed_text", progress.SpeedText ?? (object)DBNull.Value);
     }
 
-    public static async Task DeleteBaseAsync(
+    public static async Task<int> DeleteBaseAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         DownloadTaskId taskId,
+        long expectedVersion,
         CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "DELETE FROM download_base WHERE id = @id";
+        command.CommandText = "DELETE FROM download_base WHERE id = @id AND version = @expected_version";
         command.Parameters.AddWithValue("@id", taskId.Value);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        command.Parameters.AddWithValue("@expected_version", expectedVersion);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void BindBase(SqliteCommand command, DownloadTask task)
@@ -127,11 +113,7 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue("@file_path", task.Output.BasePath);
         command.Parameters.AddWithValue(
             "@output_reservation_key",
-            task.Phase is DownloadPhase.Completed or DownloadPhase.Deleted
-                ? DBNull.Value
-                : DownloadOutputPathKey.Create(
-                    task.Output.BasePath,
-                    DownloadOutputPathKey.UsesCaseInsensitiveComparison));
+            DownloadOutputPathKey.Create(task.Output.BasePath, DownloadOutputPathKey.UsesCaseInsensitiveComparison));
         command.Parameters.AddWithValue("@file_size", task.Output.FileSizeText ?? (object)DBNull.Value);
         command.Parameters.AddWithValue(
             "@published_artifacts",
@@ -153,7 +135,7 @@ internal static class DownloadTaskSqlWriter
         command.Parameters.AddWithValue("@updated_at_utc", task.UpdatedAtUtc.ToUnixTimeMilliseconds());
     }
 
-    private static async Task UpsertDownloadingAsync(
+    public static async Task UpsertDownloadingAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         DownloadTask task,
@@ -221,14 +203,10 @@ internal static class DownloadTaskSqlWriter
     {
         return phase switch
         {
-            DownloadPhase.Queued => 1,
             DownloadPhase.Pausing => 2,
-            DownloadPhase.Paused => 3,
+            DownloadPhase.Paused or DownloadPhase.Canceled => 3,
             DownloadPhase.Downloading => 4,
-            DownloadPhase.Completed => 5,
             DownloadPhase.Failed => 6,
-            DownloadPhase.Canceled => 3,
-            DownloadPhase.Deleted => 3,
             _ => 1
         };
     }

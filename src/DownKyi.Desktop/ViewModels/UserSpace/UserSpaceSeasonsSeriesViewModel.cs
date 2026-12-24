@@ -1,5 +1,5 @@
 using System;
-using System.Collections.ObjectModel;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Net.Http;
@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Core.BiliApi.Users.Models;
 using DownKyi.CustomControl;
 using DownKyi.Images;
+using DownKyi.Presentation;
 using DownKyi.Services.UserSpace;
 using DownKyi.Utils;
 using Microsoft.Extensions.Logging;
@@ -19,7 +21,7 @@ namespace DownKyi.ViewModels.UserSpace;
 internal sealed class UserSpaceSeasonsSeriesViewModel : ViewModelBase, IUserSpacePageLifetime
 {
     public const string Tag = "PageUserSpaceSeasonsSeries";
-    public ObservableCollection<SeasonsSeries> SeasonsSeries { get; } = [];
+    public RangeObservableCollection<SeasonsSeries> SeasonsSeries { get; } = [];
     private RelayCommand<object>? _seasonsSeriesCommand;
     public RelayCommand<object> SeasonsSeriesCommand => _seasonsSeriesCommand ??= RequiredParameterCommand.Create<object>(OpenCollection);
     private void OpenCollection(object parameter)
@@ -111,39 +113,38 @@ internal sealed class UserSpaceSeasonsSeriesViewModel : ViewModelBase, IUserSpac
             _hasLoadedPage = false;
             IsEmpty = false;
             HasError = false;
-            SeasonsSeries.Clear();
+            if (SeasonsSeries.Count > 0) SeasonsSeries.Clear();
             var result = await _coordinator.LoadSeasonsSeriesPageAsync(requestedMid, page, 20, token).ConfigureAwait(true);
             token.ThrowIfCancellationRequested();
             if (requestedMid != _mid) return;
-            foreach (var item in result.Items.SeasonsList)
+            var items = result.Items;
+            var rows = new List<SeasonsSeries>(items.SeasonsList.Count + items.SeriesList.Count);
+            foreach (var season in items.SeasonsList)
             {
-                if (item.Meta.Total <= 0) continue;
-                SeasonsSeries.Add(new SeasonsSeries
-                {
-                    Id = item.Meta.SeasonId,
-                    Cover = string.IsNullOrEmpty(item.Meta.Cover) ? "avares://DownKyi.Desktop/Resources/video-placeholder.png" : item.Meta.Cover,
-                    TypeImage = NormalIcon.Current.SeasonsSeries,
-                    Name = item.Meta.Name,
-                    Count = item.Meta.Total,
-                    Ctime = DateTimeOffset.FromUnixTimeSeconds(item.Meta.Ptime).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)
-                });
+                AddRow(season.Meta, season.Meta.SeasonId, season.Meta.Ptime, NormalIcon.Current.SeasonsSeries);
             }
-            foreach (var item in result.Items.SeriesList)
+            foreach (var series in items.SeriesList)
             {
-                if (item.Meta.Total <= 0) continue;
-                SeasonsSeries.Add(new SeasonsSeries
-                {
-                    Id = item.Meta.SeriesId,
-                    Cover = string.IsNullOrEmpty(item.Meta.Cover) ? "avares://DownKyi.Desktop/Resources/video-placeholder.png" : item.Meta.Cover,
-                    TypeImage = NormalIcon.Current.Channel1,
-                    Name = item.Meta.Name,
-                    Count = item.Meta.Total,
-                    Ctime = DateTimeOffset.FromUnixTimeSeconds(item.Meta.Mtime).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)
-                });
+                AddRow(series.Meta, series.Meta.SeriesId, series.Meta.Mtime, NormalIcon.Current.Channel1);
             }
+            SeasonsSeries.AddRange(rows);
             Pager.Count = result.PageCount;
             IsEmpty = SeasonsSeries.Count == 0;
             _hasLoadedPage = true;
+
+            void AddRow(SpaceSeasonsSeriesMeta meta, long id, long timestamp, VectorImage icon)
+            {
+                if (meta.Total <= 0) return;
+                rows.Add(new SeasonsSeries
+                {
+                    Id = id,
+                    Cover = string.IsNullOrEmpty(meta.Cover) ? "avares://DownKyi.Desktop/Resources/video-placeholder.png" : meta.Cover,
+                    TypeImage = icon,
+                    Name = meta.Name,
+                    Count = meta.Total,
+                    Ctime = DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)
+                });
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException

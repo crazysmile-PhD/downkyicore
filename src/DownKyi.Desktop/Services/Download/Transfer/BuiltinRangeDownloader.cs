@@ -136,12 +136,12 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             probe.ResourceIdentity,
             cancellationToken).ConfigureAwait(false);
         _planCreated?.Invoke(state.Chunks.Length);
+        var receivedBytes = state.Chunks.Sum(static chunk => chunk.Position);
         _logger.LogInformationMessage(
             $"Built-in range plan; ranges={probe.SupportsRanges}; " +
             $"validator={probe.ResourceIdentity.HasContinuityValidator}; " +
             $"workers={Math.Min(_parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
-            $"retainedBytes={state.Chunks.Sum(static chunk => chunk.Position)}.");
-        var receivedBytes = state.Chunks.Sum(static chunk => chunk.Position);
+            $"retainedBytes={receivedBytes}.");
         _progress(receivedBytes, probe.TotalBytes);
 
         var storage = new FileStream(
@@ -749,6 +749,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     private async Task ObserveTransferAsync(
         FileStream storage, BuiltinRangeResumeState state, Task workers, CancellationTokenSource lifetime)
     {
+        if (workers.IsCompleted) return;
+
         var cancellationToken = lifetime.Token;
         using var timer = new PeriodicTimer(_schedulingPolicy.PollInterval, Clock);
         var lastCheckpoint = Clock.GetTimestamp();
@@ -812,32 +814,32 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         var won = false;
         try
         {
-            if (await Task.WhenAny(primary, activity.HedgeRequested.Task).ConfigureAwait(false) != primary)
+            if (await Task.WhenAny(primary, activity.HedgeRequested.Task).ConfigureAwait(false) == primary)
+            {
+                await primary.ConfigureAwait(false);
+                return;
+            }
+
+            try
             {
                 var hedge = await activity.HedgeRequested.Task.ConfigureAwait(false);
                 won = await RaceChunkAsync(storage, state, chunk, primary, lifetime,
                     reportBytes, hedge, cancellationToken).ConfigureAwait(false);
-                return;
             }
-
-            await primary.ConfigureAwait(false);
-        }
-        finally
-        {
-            try
+            finally
             {
                 await lifetime.CancelAsync().ConfigureAwait(false);
                 await ObserveRevokedWorkerAsync(primary, lifetime.Token).ConfigureAwait(false);
             }
-            finally
+        }
+        finally
+        {
+            var hedge = activity.Finish();
+            if (hedge != null)
             {
-                var hedge = activity.Finish();
-                if (hedge != null)
-                {
-                    _schedulingPolicy.Complete(hedge, won);
-                    _logger.LogInformationMessage($"Speculative range settled; won={won}; " +
-                        $"bodyBytes={hedge.BytesReceived}; reservedBytes={hedge.ReservedBytes}.");
-                }
+                _schedulingPolicy.Complete(hedge, won);
+                _logger.LogInformationMessage($"Speculative range settled; won={won}; " +
+                    $"bodyBytes={hedge.BytesReceived}; reservedBytes={hedge.ReservedBytes}.");
             }
         }
     }
@@ -918,9 +920,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     {
         using var request = CreateRequest(start, end, state.ResourceIdentity.IfRangeValue);
         using var response = await SendWithStallTimeoutAsync(request, cancellationToken).ConfigureAwait(false);
-        ValidateChunkResponse(response, start, end, state.TotalBytes, true, state.ResourceIdentity);
-        if (state.ResourceIdentity.CompareContinuity(BuiltinRangeResourceIdentity.Create(_address, response))
-            != BuiltinRangeContinuity.Match)
+        var continuity = ValidateChunkResponse(response, start, end, state.TotalBytes, true, state.ResourceIdentity);
+        if (continuity != BuiltinRangeContinuity.Match)
         {
             throw new BuiltinResumeRejectedException(
                 "A speculative range must confirm the same resource version.",
@@ -959,13 +960,9 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         {
             _logger.LogDebugMessage("Revoked range worker acknowledged cancellation.");
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or TimeoutException)
+        catch (Exception exception) when (exception is not BuiltinResumeRejectedException &&
+            exception is HttpRequestException or IOException or TimeoutException)
         {
-            if (exception is BuiltinResumeRejectedException)
-            {
-                throw;
-            }
-
             _logger.LogDebugMessage($"Revoked range joined; failure={exception.GetType().Name}.", exception);
         }
     }
@@ -1184,7 +1181,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         long? rangeStart, long? rangeEnd, string? ifRange = null) =>
         _headers.CreateRequest(_address, rangeStart, rangeEnd, ifRange);
 
-    private void ValidateChunkResponse(
+    private BuiltinRangeContinuity ValidateChunkResponse(
         HttpResponseMessage response,
         long requestStart,
         long requestEnd,
@@ -1255,15 +1252,16 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 Diagnose(BuiltinResumeValidation.ChunkLengthMismatch));
         }
 
-        if (supportsRanges
-            && resourceIdentity.CompareContinuity(
-                BuiltinRangeResourceIdentity.Create(_address, response))
-            == BuiltinRangeContinuity.Mismatch)
+        if (!supportsRanges) return BuiltinRangeContinuity.Unavailable;
+
+        var comparison = resourceIdentity.CompareContinuity(BuiltinRangeResourceIdentity.Create(_address, response));
+        if (comparison == BuiltinRangeContinuity.Mismatch)
         {
             throw new BuiltinResumeRejectedException(
                 "The media response resource identity changed during the transfer.",
                 Diagnose(BuiltinResumeValidation.ChunkIdentityMismatch));
         }
+        return comparison;
     }
 
     private static void ThrowForHttpFailure(HttpResponseMessage response)

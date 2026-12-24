@@ -115,7 +115,10 @@ namespace DownKyi.ViewModels
         public bool IsEnabled
         {
             get => _isEnabled;
-            set => SetProperty(ref _isEnabled, value);
+            set
+            {
+                if (SetProperty(ref _isEnabled, value)) _searchCommand?.NotifyCanExecuteChanged();
+            }
         }
 
         private CustomPagerViewModel _pager;
@@ -358,11 +361,6 @@ namespace DownKyi.ViewModels
                 e.Cancel = true;
                 return;
             }
-
-            Medias.Clear();
-            IsSelectAll = false;
-            LoadingVisibility = true;
-            NoDataVisibility = false;
 
             RunFireAndForget(
                 UpdatePublicationAsync(((CustomPagerViewModel)sender!).ProposedCurrent),

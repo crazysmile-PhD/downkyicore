@@ -131,13 +131,7 @@ internal class FollowerViewModel : ViewModelBase
                 return;
             }
 
-            if (data?.List == null || data.List.Count == 0)
-            {
-                ContentVisibility = false;
-                LoadingVisibility = false;
-                NoDataVisibility = true;
-                return;
-            }
+            if (data?.List is not { Count: > 0 }) return;
 
             Contents.AddRange(data.List.Select(item => new FriendInfo(
                 Navigation,
@@ -149,20 +143,9 @@ internal class FollowerViewModel : ViewModelBase
                 Sign = item.Sign
             }));
 
-            var userInfo = _settingsStore.Current.User;
-            if (userInfo != null && userInfo.Mid == _mid)
-            {
-                Pager.Count = (int)Math.Ceiling((double)data.Total / NumberInPage);
-            }
-            else
-            {
-                var page = (int)Math.Ceiling((double)data.Total / NumberInPage);
-                Pager.Count = page > 5 ? 5 : page;
-            }
-
+            var pageCount = (int)Math.Ceiling((double)data.Total / NumberInPage);
+            Pager.Count = _settingsStore.Current.User?.Mid == _mid ? pageCount : Math.Min(5, pageCount);
             ContentVisibility = true;
-            LoadingVisibility = false;
-            NoDataVisibility = false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -172,17 +155,13 @@ internal class FollowerViewModel : ViewModelBase
             or ArgumentException or FormatException or Newtonsoft.Json.JsonException)
         {
             _logger.LogErrorMessage("Follower page loading failed.", e);
-            if (_loadCancellation?.Token == cancellationToken)
-            {
-                ContentVisibility = false;
-                LoadingVisibility = false;
-                NoDataVisibility = true;
-            }
         }
         finally
         {
             if (_loadCancellation?.Token == cancellationToken)
             {
+                LoadingVisibility = false;
+                NoDataVisibility = !ContentVisibility;
                 IsEnabled = true;
             }
         }
@@ -238,7 +217,7 @@ internal class FollowerViewModel : ViewModelBase
         InitView();
 
 
-        ReplacePager(new CustomPagerViewModel(1, (int)Math.Ceiling((double)1 / NumberInPage)));
+        ReplacePager(new CustomPagerViewModel(1, 1));
         Pager.Current = 1;
     }
 

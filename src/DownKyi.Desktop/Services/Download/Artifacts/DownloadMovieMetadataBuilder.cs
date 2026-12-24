@@ -67,10 +67,6 @@ internal sealed class DownloadMovieMetadataBuilder
         {
             return await page.LoadTagsAsync(cancellationToken).ConfigureAwait(true);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
         catch (Exception exception) when (exception is HttpRequestException
             or IOException
             or BilibiliApiResponseException

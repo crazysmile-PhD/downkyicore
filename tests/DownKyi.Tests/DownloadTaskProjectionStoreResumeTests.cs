@@ -60,13 +60,22 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         var execution = new DownloadExecutionContextFactory(fixture.Projections, settings.Store).Create(fixture.Id);
         execution.EnsureActive(token);
+        var pause = fixture.Projections.GetPauseSignal(fixture.Id);
+        Assert.NotNull(pause);
+        Assert.False(pause.IsCompleted);
 
         await fixture.Writer.PauseAsync(fixture.Id, token);
+        Assert.True(pause.IsCompletedSuccessfully);
         Assert.Throws<DownloadPausedException>(() => execution.EnsureActive(token));
         await fixture.Writer.ResumeAsync(fixture.Id, token);
         Assert.Throws<DownloadPausedException>(() => execution.EnsureActive(token));
         await fixture.Writer.ConfirmPausedIfPausingAsync(fixture.Id, token);
         Assert.Equal(DownloadPhase.Queued, fixture.Projections.GetRequiredSnapshot(fixture.Id).Phase);
+        Assert.True(fixture.Projections.GetPauseSignal(fixture.Id)?.IsCompletedSuccessfully);
+        await fixture.Writer.StartAsync(fixture.Id, token);
+        var nextPause = fixture.Projections.GetPauseSignal(fixture.Id);
+        Assert.NotNull(nextPause);
+        Assert.False(nextPause.IsCompleted);
     }
 
     [Fact]
@@ -147,19 +156,19 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
             await writer.StartAsync(id, TestContext.Current.CancellationToken);
             var backend = new PausingTransferBackend();
             var coordinator = new DownloadTransferCoordinator(backend, new DownloadRetryPolicy(),
-                TimeProvider.System, NullLogger<DownloadTransferCoordinator>.Instance);
+                TimeProvider.System, NullLogger<DownloadTransferCoordinator>.Instance,
+                watchdog: DownloadTransferWatchdog.Default with { PollInterval = TimeSpan.FromMinutes(1) });
             var request = DownloadTransferRequestFactory.Create(id, ["https://media.invalid/file"],
                 _directory, _directory, "media", 100, projections, writer, static () => { },
                 TestContext.Current.CancellationToken);
 
-            var transfer = coordinator.TransferAsync(request,
-
-                TestContext.Current.CancellationToken);
+            var transfer = coordinator.TransferAsync(request, TestContext.Current.CancellationToken);
             await backend.Started.Task.ConfigureAwait(true);
             Assert.Equal(60, item.Progress);
             Assert.Equal(0, projections.GetRequiredSnapshot(id).Progress.Percentage);
             await writer.PauseAsync(id, TestContext.Current.CancellationToken);
-            Assert.Equal(DownloadTransferOutcome.Paused, (await transfer.ConfigureAwait(true)).Outcome);
+            var result = await transfer.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal(DownloadTransferOutcome.Paused, result.Outcome);
             Assert.True(backend.Stopped);
             await writer.ConfirmPausedIfPausingAsync(id, TestContext.Current.CancellationToken);
 

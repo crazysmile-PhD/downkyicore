@@ -261,6 +261,32 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
     }
 
     [Fact]
+    public async Task DeletionChecksTheVersionWithoutRewritingTheRow()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var task = _fixture.CreatePausedTask("delete-version");
+        using var store = _fixture.CreateStore();
+        Assert.True((await store.AddAsync(task, token)).IsSuccess);
+        using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_rewrite BEFORE UPDATE ON download_base
+            BEGIN SELECT RAISE(ABORT, 'Unexpected update before deletion'); END;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+        var deleted = task.Delete(task.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+
+        var stale = await store.UpdateAsync(deleted, task.Version - 1, token);
+        Assert.Equal("download.store.conflict", stale.Error?.Code);
+        Assert.Equal(task.Version, (await store.FindAsync(task.Id, token))?.Version);
+
+        Assert.True((await store.UpdateAsync(deleted, task.Version, token)).IsSuccess);
+        Assert.Null(await store.FindAsync(task.Id, token));
+        command.CommandText = "SELECT COUNT(*) FROM downloading";
+        Assert.Equal(0L, await command.ExecuteScalarAsync(token));
+    }
+
+    [Fact]
     public async Task ContendedForegroundWriteReturnsAnIncompleteTaskBeforeTheWriterIsReleased()
     {
         var original = DownloadTask.Create(new DownloadTaskId("background-write"),

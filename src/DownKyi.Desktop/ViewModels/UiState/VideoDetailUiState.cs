@@ -61,7 +61,6 @@ internal sealed partial class VideoDetailUiState : ObservableObject
     private VideoPage? _selectedVideoPage;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(IsContentVisible))]
     [NotifyPropertyChangedFor(nameof(IsEmptyVisible))]
     private VideoDetailDisplayState _displayState;
@@ -78,6 +77,8 @@ internal sealed partial class VideoDetailUiState : ObservableObject
 
     public void SetOperationStatus(VideoDetailOperationStatus status, string message)
     {
+        if (OperationStatus == status && OperationStatusText == message) return;
+
         var previousStatus = OperationStatus;
         var previousText = OperationStatusText;
         var previousIcon = OperationStatusIcon;
@@ -106,6 +107,7 @@ internal sealed partial class VideoDetailUiState : ObservableObject
         if ((oldValue == VideoDetailDisplayState.Busy) != (newValue == VideoDetailDisplayState.Busy))
         {
             IsBusyChanged?.Invoke();
+            OnPropertyChanged(nameof(IsBusy));
         }
     }
 }

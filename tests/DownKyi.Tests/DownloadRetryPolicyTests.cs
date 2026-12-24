@@ -771,6 +771,79 @@ public sealed class DownloadRetryPolicyTests
     }
 
     [Fact]
+    public async Task CoordinatorPauseInterruptsBackoffWithoutAnotherAttempt()
+    {
+        var backend = new SignalingBackend();
+        var coordinator = new DownloadTransferCoordinator(
+            backend, new DownloadRetryPolicy(baseDelay: TimeSpan.FromMinutes(1)),
+            TimeProvider.System, NullLogger<DownloadTransferCoordinator>.Instance);
+        var pause = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = CreateRequest("https://primary.invalid/media") with { PauseSignal = pause.Task };
+        var token = TestContext.Current.CancellationToken;
+
+        var transfer = coordinator.TransferAsync(request, token);
+        await backend.FirstAttempt.WaitAsync(token);
+        pause.SetResult();
+
+        var result = await transfer.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(DownloadTransferOutcome.Paused, result.Outcome);
+        Assert.Equal(1, backend.Attempts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CoordinatorDrainsEveryPausedProbeBeforeReturning(bool cancelWhileDraining)
+    {
+        var backend = new BlockingSurveyBackend();
+        var pause = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = CreateRequestAt(Path.GetTempPath(), Path.GetRandomFileName(),
+            "https://primary.invalid/media", "https://backup.invalid/media") with
+        { PauseSignal = pause.Task };
+        var token = TestContext.Current.CancellationToken;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var transfer = CreateCoordinator(backend, 2).TransferAsync(request, caller.Token);
+        try
+        {
+            Assert.Equal(2, backend.Probes);
+            pause.SetResult();
+            await backend.BothStopping.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.False(transfer.IsCompleted);
+            if (cancelWhileDraining) await caller.CancelAsync();
+        }
+        finally
+        {
+            backend.Release.SetResult();
+        }
+
+        if (cancelWhileDraining)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transfer);
+        }
+        else
+        {
+            Assert.Equal(DownloadTransferOutcome.Paused, (await transfer.ConfigureAwait(true)).Outcome);
+        }
+        Assert.Equal(0, backend.Attempts);
+    }
+
+    [Fact]
+    public async Task CoordinatorDoesNotStartSurveyWhenAlreadyPaused()
+    {
+        var backend = new BlockingSurveyBackend();
+        var request = CreateRequestAt(Path.GetTempPath(), Path.GetRandomFileName(),
+            "https://primary.invalid/media", "https://backup.invalid/media") with
+        { PauseSignal = Task.CompletedTask };
+        var token = TestContext.Current.CancellationToken;
+        var result = await CreateCoordinator(backend, 2).TransferAsync(request, token)
+            .WaitAsync(TimeSpan.FromSeconds(5), token);
+
+        Assert.Equal(DownloadTransferOutcome.Paused, result.Outcome);
+        Assert.Equal(0, backend.Probes);
+        Assert.Equal(0, backend.Attempts);
+    }
+
+    [Fact]
     public async Task CoordinatorCancellationInterruptsBackoffWithoutAnotherAttempt()
     {
         var backend = new SignalingBackend();
@@ -1114,6 +1187,38 @@ public sealed class DownloadRetryPolicyTests
             throw new OperationCanceledException(request.CancellationToken);
         }
 
+    }
+
+    private sealed class BlockingSurveyBackend : ITransferBackend, IDownloadSourceProbe
+    {
+        private int _stopping;
+        public int Probes { get; private set; }
+        public int Attempts { get; private set; }
+        public TaskCompletionSource BothStopping { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Name => "blocking-survey";
+
+        public async Task<DownloadSourceObservation> ProbeAsync(
+            DownloadTransferRequest transfer, string address, CancellationToken cancellationToken)
+        {
+            Probes++;
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                return new DownloadSourceUnavailable();
+            }
+            finally
+            {
+                if (Interlocked.Increment(ref _stopping) == 2) BothStopping.SetResult();
+                await Release.Task.ConfigureAwait(false);
+            }
+        }
+
+        public Task<DownloadTransferResult> TransferAsync(DownloadTransferRequest request)
+        {
+            Attempts++;
+            return Task.FromResult(DownloadTransferResult.Succeeded());
+        }
     }
 
     private sealed class SignalingBackend : ITransferBackend

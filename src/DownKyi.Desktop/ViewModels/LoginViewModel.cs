@@ -113,13 +113,8 @@ internal class LoginViewModel : ViewModelBase
                 return;
             }
 
-            if (loginUrl.Data?.QrCodeAddress == null || loginUrl.Data?.QrcodeKey == null)
-            {
-                Notifications.Show(DictionaryResource.GetString("GetLoginUrlFailed"));
-                return;
-            }
-
-            if (!Uri.TryCreate(loginUrl.Data.QrCodeAddress, UriKind.Absolute, out var loginUri))
+            if (loginUrl.Data?.QrcodeKey is not { } key
+                || !Uri.TryCreate(loginUrl.Data.QrCodeAddress, UriKind.Absolute, out var loginUri))
             {
                 Notifications.Show(DictionaryResource.GetString("GetLoginUrlFailed"));
                 return;
@@ -133,7 +128,7 @@ internal class LoginViewModel : ViewModelBase
                 }
             });
 
-            await GetLoginStatusAsync(loginUrl.Data.QrcodeKey, cancellationToken).ConfigureAwait(true);
+            await GetLoginStatusAsync(key, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -159,11 +159,11 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         try
         {
             var decisions = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var items = pending.Select(download => download.Item).ToArray();
             DownloadDuplicateReview review;
             while (true)
             {
-                review = await _admission.ReviewDuplicatesAsync(
-                    pending.Select(download => download.Item).ToArray(), cancellationToken).ConfigureAwait(true);
+                review = await _admission.ReviewDuplicatesAsync(items, cancellationToken).ConfigureAwait(true);
                 var undecided = review.CompletedDuplicateIds.Where(id => !decisions.ContainsKey(id)).ToHashSet();
                 if (undecided.Count == 0) break;
                 var completedNames = pending
@@ -186,7 +186,8 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
             foreach (var download in pending)
             {
                 var id = download.Item.DownloadBase.Id;
-                if (review.CompletedDuplicateIds.Contains(id) && !decisions.GetValueOrDefault(id))
+                var completedDuplicate = review.CompletedDuplicateIds.Contains(id);
+                if (completedDuplicate && !decisions.GetValueOrDefault(id))
                 {
                     duplicateCount++;
                     continue;
@@ -202,10 +203,7 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                 try
                 {
                     var admitted = await _admission
-                        .AdmitAsync(
-                            download.Item,
-                            cancellationToken,
-                            review.CompletedDuplicateIds.Contains(id) && decisions.GetValueOrDefault(id))
+                        .AdmitAsync(download.Item, cancellationToken, redownloadCompleted: completedDuplicate)
                         .ConfigureAwait(true);
                     if (!admitted)
                     {

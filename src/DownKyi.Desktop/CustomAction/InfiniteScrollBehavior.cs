@@ -1,7 +1,6 @@
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Threading;
 using Avalonia.Xaml.Interactivity;
 
 
@@ -37,22 +36,18 @@ internal class InfiniteScrollBehavior : Behavior<ListBox>
 
     private void HandleScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_isExecuting || LoadMoreCommand == null)
-            return;
-
-        var scrollViewer = e.Source as ScrollViewer;
-
-        if (scrollViewer == null ||
-            scrollViewer.Offset.Y + scrollViewer.Viewport.Height < scrollViewer.Extent.Height - 50)
+        if (_isExecuting || e.Source is not ScrollViewer scrollViewer ||
+            scrollViewer.Offset.Y + scrollViewer.Viewport.Height < scrollViewer.Extent.Height - 50 ||
+            LoadMoreCommand is not { } command)
             return;
 
         _isExecuting = true;
 
         try
         {
-            if (LoadMoreCommand?.CanExecute(null) == true)
+            if (command.CanExecute(null))
             {
-                LoadMoreCommand.Execute(null);
+                command.Execute(null);
             }
         }
         finally

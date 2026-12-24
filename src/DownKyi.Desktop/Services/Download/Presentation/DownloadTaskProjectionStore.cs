@@ -29,6 +29,7 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
     private readonly Lock _presentationGate = new();
     private Task _presentationUpdates = Task.CompletedTask;
     private readonly Dictionary<DownloadTaskId, PendingLiveProgress> _pendingProgress = new();
+    private readonly Dictionary<DownloadTaskId, TaskCompletionSource> _pauseSignals = new();
     private readonly ConcurrentDictionary<DownloadTaskId, DownloadTask> _snapshots = new();
     private readonly ConcurrentDictionary<DownloadTaskId, DownloadingItem> _downloadingProjections = new();
     private volatile bool _disposed;
@@ -159,6 +160,24 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
         return _snapshots.TryGetValue(taskId, out task);
     }
 
+    internal Task? GetPauseSignal(DownloadTaskId taskId)
+    {
+        lock (_presentationGate)
+        {
+            if (_disposed || !_snapshots.TryGetValue(taskId, out var task)) return null;
+            if (task.Phase is DownloadPhase.Pausing or DownloadPhase.Paused or DownloadPhase.Queued) return Task.CompletedTask;
+            if (task.Phase != DownloadPhase.Downloading) return null;
+
+            // Share one signal across transfers in this run. A resumed run gets a fresh signal.
+            if (!_pauseSignals.TryGetValue(taskId, out var signal))
+            {
+                signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _pauseSignals.Add(taskId, signal);
+            }
+            return signal.Task;
+        }
+    }
+
     public DownloadingItem GetRequiredDownloadingProjection(DownloadTaskId taskId)
     {
         ArgumentNullException.ThrowIfNull(taskId);
@@ -259,6 +278,7 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
         {
             _disposed = true;
             _pendingProgress.Clear();
+            _pauseSignals.Clear();
         }
         _tasks.TaskChanged -= OnTaskChanged;
         _downloadingProjections.Clear();
@@ -291,6 +311,7 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             lock (_presentationGate)
             {
                 _pendingProgress.Remove(args.TaskId);
+                _pauseSignals.Remove(args.TaskId);
                 _snapshots.TryRemove(args.TaskId, out _);
                 _downloadingProjections.TryRemove(args.TaskId, out _);
             }
@@ -326,6 +347,11 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             else
             {
                 _snapshots[task.Id] = task;
+            }
+            if (task.Phase != DownloadPhase.Downloading && _pauseSignals.Remove(task.Id, out var signal) &&
+                task.Phase is DownloadPhase.Pausing or DownloadPhase.Paused)
+            {
+                signal.TrySetResult();
             }
             UpdatePresentation(task.Id, item => DownloadTaskProjectionMapper.Apply(task, item, preceding));
         }

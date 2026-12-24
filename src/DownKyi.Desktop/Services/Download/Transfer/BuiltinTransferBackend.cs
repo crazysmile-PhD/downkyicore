@@ -183,11 +183,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             return integrity.IsUsable ? DownloadTransferResult.Succeeded() :
                 DownloadTransferResult.Failed(DownloadTransferFailureKind.InvalidMedia, "download.transfer.invalid-media") with { Detail = integrity.Reason };
         }
-        catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (request.IsPauseRequested())
+        catch (OperationCanceledException) when (!request.CancellationToken.IsCancellationRequested && request.IsPauseRequested())
         {
             return DownloadTransferResult.Paused();
         }

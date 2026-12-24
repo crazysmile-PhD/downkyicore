@@ -23,6 +23,8 @@ internal sealed record DownloadTransferRequest(
     Action<int>? NetworkBytesReceived = null,
     BuiltinRangeSchedulingPolicy? RangeSchedulingPolicy = null)
 {
+    public Task? PauseSignal { get; init; }
+
     public string DiagnosticContext(string address) =>
         $"task={DownloadDiagnosticLogger.ShortId(TaskId.Value)}; transfer={DownloadDiagnosticLogger.ShortId(FileName)}; source={DownloadDiagnosticLogger.ShortId(address)}";
 }

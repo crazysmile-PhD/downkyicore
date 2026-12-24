@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DownKyi.Models;
 using DownKyi.Utils;
@@ -35,24 +34,29 @@ internal sealed class DownloadQueueGroup(DownloadQueueSourceViewState viewState)
     public string Chevron => IsExpanded ? "M 3,5 L 8,10 L 13,5" : "M 5,3 L 10,8 L 5,13";
     public string ExpansionHint => DictionaryResource.GetString(
         IsExpanded ? "DownloadCollapseGroup" : "DownloadExpandGroup");
-    public bool HasFailures => Matches.Any(IsFailed);
+    public bool HasFailures => Counts.Failed > 0;
     public bool? SelectionState => GetSelectionState(Matches);
 
     internal static bool? GetSelectionState(IEnumerable<DownloadingItem> items)
     {
-        bool? state = null;
-        foreach (var item in items)
+        using var iterator = items.GetEnumerator();
+        if (!iterator.MoveNext()) return false;
+
+        var selected = iterator.Current.IsSelected;
+        while (iterator.MoveNext())
         {
-            if (state.HasValue && state != item.IsSelected) return null;
-            state = item.IsSelected;
+            if (iterator.Current.IsSelected != selected) return null;
         }
-        return state ?? false;
+
+        return selected;
     }
 
-    public string Summary
+    private (int Active, int Paused, int Failed)? _counts;
+    private (int Active, int Paused, int Failed) Counts
     {
         get
         {
+            if (_counts is { } counts) return counts;
             var active = 0;
             var paused = 0;
             var failed = 0;
@@ -71,6 +75,16 @@ internal sealed class DownloadQueueGroup(DownloadQueueSourceViewState viewState)
                         break;
                 }
             }
+            _counts = (active, paused, failed);
+            return _counts.Value;
+        }
+    }
+
+    public string Summary
+    {
+        get
+        {
+            var (active, paused, failed) = Counts;
             return Matches.Count == Items.Count
                 ? DictionaryResource.Format("DownloadGroupSummary", "{0} tasks · Active {1} · Paused {2} · Failed {3}",
                     Items.Count, active, paused, failed)
@@ -85,15 +99,16 @@ internal sealed class DownloadQueueGroup(DownloadQueueSourceViewState viewState)
         Items = items ?? throw new ArgumentNullException(nameof(items));
         Matches = matches ?? throw new ArgumentNullException(nameof(matches));
         viewState.HasHeader |= items.Count > 1;
+        RefreshStatus();
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(SourceLabel));
         OnPropertyChanged(nameof(Chevron));
         OnPropertyChanged(nameof(ExpansionHint));
-        RefreshStatus();
     }
 
     public void RefreshStatus()
     {
+        _counts = null;
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasFailures));
     }

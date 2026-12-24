@@ -58,7 +58,7 @@ internal sealed class SqliteDownloadStoreOutputReservations(SqliteDownloadStoreD
                         .InsertBaseAsync(connection, transaction, task, token)
                         .ConfigureAwait(false);
                     await DownloadTaskSqlWriter
-                        .WriteStateRowAsync(connection, transaction, task, token)
+                        .UpsertDownloadingAsync(connection, transaction, task, token)
                         .ConfigureAwait(false);
                     return OperationResult.Success();
                 }

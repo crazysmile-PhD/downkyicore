@@ -101,13 +101,24 @@ public sealed class BangumiFollowInputTests
             viewModel.DownloadCommandGate);
 
         Assert.Equal(onlySelected, downloads.OnlySelected);
-        Assert.Equal(expectedInputs, downloads.Items.Select(item => item.Input));
-        Assert.Equal([true, false, true, true], downloads.Items.Select(item => item.IsSelected));
-        Assert.Equal(["known season", "missing season", "invalid season", "season only"],
-            downloads.Items.Select(item => item.DisplayName));
+        BilibiliMediaInput[] requestedInputs = onlySelected
+            ? [expectedInputs[0], expectedInputs[2], expectedInputs[3]]
+            : expectedInputs;
+        Assert.Equal(requestedInputs, downloads.Items.Select(item => item.Input));
+        if (onlySelected)
+        {
+            Assert.All(downloads.Items, item => Assert.True(item.IsSelected));
+            Assert.Equal(["known season", "invalid season", "season only"], downloads.Items.Select(item => item.DisplayName));
+        }
+        else
+        {
+            Assert.Equal([true, false, true, true], downloads.Items.Select(item => item.IsSelected));
+            Assert.Equal(["known season", "missing season", "invalid season", "season only"],
+                downloads.Items.Select(item => item.DisplayName));
+        }
 
         var factory = new ContentInfoServiceFactory(settings.Store, new NoTags(), new TestWbiKeyProvider(), client);
-        long[] expectedSeasons = [2001, 2002, 2003, 2004];
+        long[] expectedSeasons = onlySelected ? [2001, 2003, 2004] : [2001, 2002, 2003, 2004];
         for (var index = 0; index < downloads.Items.Count; index++)
         {
             requests.Clear();

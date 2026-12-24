@@ -31,12 +31,12 @@ internal static class DownloadTaskRecordMapper
         var requestedContent = DownloadStoreJson.ReadContentSelection(
             reader.GetString(reader.GetOrdinal("need_download_content")),
             "need_download_content");
-        var transferFiles = reader.IsDBNull(reader.GetOrdinal("download_files"))
-            ? ImmutableDictionary<string, string>.Empty
-            : DownloadStoreJson.ReadStringMap(reader.GetString(reader.GetOrdinal("download_files")), "download_files");
-        var completedFiles = reader.IsDBNull(reader.GetOrdinal("downloaded_files"))
-            ? ImmutableArray<string>.Empty
-            : DownloadStoreJson.ReadStringList(reader.GetString(reader.GetOrdinal("downloaded_files")), "downloaded_files");
+        var transferFiles = GetNullableString(reader, "download_files") is { } files
+            ? DownloadStoreJson.ReadStringMap(files, "download_files")
+            : ImmutableDictionary<string, string>.Empty;
+        var completedFiles = GetNullableString(reader, "downloaded_files") is { } completed
+            ? DownloadStoreJson.ReadStringList(completed, "downloaded_files")
+            : ImmutableArray<string>.Empty;
         var metadata = new DownloadTaskMetadata(
             new DownloadMediaIdentity(
                 GetString(reader, "bvid"),
@@ -54,24 +54,20 @@ internal static class DownloadTaskRecordMapper
             GetString(reader, "cover_url"),
             GetString(reader, "page_cover_url"),
             reader.GetInt32(reader.GetOrdinal("zone_id")));
+        var streamType = reader.GetOrdinal("play_stream_type");
         var plan = new DownloadPlan(
             requestedContent,
             transferFiles,
-            reader.IsDBNull(reader.GetOrdinal("play_stream_type"))
-                ? 0
-                : reader.GetInt32(reader.GetOrdinal("play_stream_type")),
-            reader.IsDBNull(reader.GetOrdinal("nfo_request"))
-                ? null
-                : DownloadStoreJson.ReadNfoRequest(
-                    reader.GetString(reader.GetOrdinal("nfo_request")),
-                    "nfo_request"));
+            reader.IsDBNull(streamType) ? 0 : reader.GetInt32(streamType),
+            GetNullableString(reader, "nfo_request") is { } nfo
+                ? DownloadStoreJson.ReadNfoRequest(nfo, "nfo_request")
+                : null);
+        var percentage = reader.GetOrdinal("progress");
         var progress = new DownloadProgress(
-            reader.IsDBNull(reader.GetOrdinal("progress")) ? 0 : reader.GetDouble(reader.GetOrdinal("progress")),
+            reader.IsDBNull(percentage) ? 0 : reader.GetDouble(percentage),
             GetNullableInt64(reader, "downloaded_bytes"),
             GetNullableInt64(reader, "total_bytes"),
-            reader.IsDBNull(reader.GetOrdinal("bytes_per_second"))
-                ? 0
-                : reader.GetInt64(reader.GetOrdinal("bytes_per_second")),
+            GetNullableInt64(reader, "bytes_per_second") ?? 0,
             GetNullableString(reader, "downloading_file_size"),
             GetNullableString(reader, "speed_display"));
         var transfer = new DownloadTransferState(
@@ -79,19 +75,17 @@ internal static class DownloadTaskRecordMapper
             completedFiles,
             GetNullableString(reader, "download_content"),
             GetNullableString(reader, "download_status_title"),
-            reader.IsDBNull(reader.GetOrdinal("max_speed")) ? 0 : reader.GetInt64(reader.GetOrdinal("max_speed")),
+            GetNullableInt64(reader, "max_speed") ?? 0,
             reader.GetBoolean(reader.GetOrdinal("is_legacy_transfer")));
         var phase = ReadPhase(reader);
         DownloadFailure? failure = null;
         if (phase == DownloadPhase.Failed)
         {
+            var transient = reader.GetOrdinal("failure_transient");
             failure = new DownloadFailure(
                 GetNullableString(reader, "failure_code") ?? "download.legacy.failed",
-                GetNullableString(reader, "failure_message")
-                    ?? GetNullableString(reader, "download_status_title")
-                    ?? "Stored download failed.",
-                !reader.IsDBNull(reader.GetOrdinal("failure_transient"))
-                    && reader.GetBoolean(reader.GetOrdinal("failure_transient")))
+                GetNullableString(reader, "failure_message") ?? transfer.StatusText ?? "Stored download failed.",
+                !reader.IsDBNull(transient) && reader.GetBoolean(transient))
             {
                 Detail = GetNullableString(reader, "failure_detail")
             };
@@ -126,9 +120,10 @@ internal static class DownloadTaskRecordMapper
 
     private static DownloadPhase ReadPhase(SqliteDataReader reader)
     {
-        var value = reader.IsDBNull(reader.GetOrdinal("phase"))
+        var ordinal = reader.GetOrdinal("phase");
+        var value = reader.IsDBNull(ordinal)
             ? MapLegacyStatus(reader.GetInt32(reader.GetOrdinal("download_status")))
-            : (DownloadPhase)reader.GetInt32(reader.GetOrdinal("phase"));
+            : (DownloadPhase)reader.GetInt32(ordinal);
         if (!Enum.IsDefined(value) || value is DownloadPhase.Completed or DownloadPhase.Deleted)
         {
             throw new DownloadRecordCorruptException("phase", "Stored download phase is invalid for an unfinished row.");
@@ -144,7 +139,6 @@ internal static class DownloadTaskRecordMapper
             2 => DownloadPhase.Pausing,
             3 => DownloadPhase.Paused,
             4 => DownloadPhase.Downloading,
-            5 => DownloadPhase.Queued,
             6 => DownloadPhase.Failed,
             _ => DownloadPhase.Queued
         };
@@ -190,9 +184,6 @@ internal static class DownloadTaskRecordMapper
 
     private static DateTimeOffset ReadTimestamp(SqliteDataReader reader, string column)
     {
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) || reader.GetInt64(ordinal) == 0
-            ? DateTimeOffset.UnixEpoch
-            : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(ordinal));
+        return DateTimeOffset.FromUnixTimeMilliseconds(GetNullableInt64(reader, column) ?? 0);
     }
 }

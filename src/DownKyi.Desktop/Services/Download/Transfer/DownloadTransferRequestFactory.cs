@@ -35,6 +35,9 @@ internal static class DownloadTransferRequestFactory
             progress => projections.PublishLiveProgress(taskId, progress),
             (progress, token) => stateWriter.UpdateProgressAsync(taskId, progress, token),
             cancellationToken,
-            stagingDirectory);
+            stagingDirectory)
+        {
+            PauseSignal = projections.GetPauseSignal(taskId)
+        };
     }
 }

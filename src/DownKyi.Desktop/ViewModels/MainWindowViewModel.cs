@@ -467,8 +467,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             var about = _settingsStore.Current.About;
-            var isAutoUpdate = about.AutoUpdateWhenLaunch != AllowStatus.Yes;
-            if (isAutoUpdate) return;
+            if (about.AutoUpdateWhenLaunch != AllowStatus.Yes) return;
             var release = await _versionChecker
                 .GetLatestReleaseAsync(
                     about.IsReceiveBetaVersion == AllowStatus.Yes,

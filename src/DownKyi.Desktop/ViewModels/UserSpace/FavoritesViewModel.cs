@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
 using DownKyi.CustomControl;
 using DownKyi.Images;
+using DownKyi.Presentation;
 using DownKyi.Services.UserSpace;
 using DownKyi.Utils;
 using Microsoft.Extensions.Logging;
@@ -18,7 +20,7 @@ namespace DownKyi.ViewModels.UserSpace;
 
 internal sealed class FavoritesViewModel : ViewModelBase, IUserSpacePageLifetime
 {
-    private readonly ObservableCollection<FavoriteFolder> _favorites = [];
+    private readonly RangeObservableCollection<FavoriteFolder> _favorites = [];
     private RelayCommand<object>? _favoritesCommand;
     public ReadOnlyObservableCollection<FavoriteFolder> Favorites { get; }
     public RelayCommand<object> FavoritesCommand => _favoritesCommand ??= RequiredParameterCommand.Create<object>(OpenFavoriteFolder);
@@ -110,14 +112,14 @@ internal sealed class FavoritesViewModel : ViewModelBase, IUserSpacePageLifetime
             _hasLoadedPage = false;
             IsEmpty = false;
             HasError = false;
-            _favorites.Clear();
+            if (_favorites.Count > 0) _favorites.Clear();
             var result = await _coordinator.LoadFavoriteFoldersPageAsync(requestedMid, page, 50, token).ConfigureAwait(true);
             token.ThrowIfCancellationRequested();
             if (requestedMid != _mid) return;
-            foreach (var folder in result.Folders)
-                _favorites.Add(new FavoriteFolder(folder.Id, folder.Cover, NormalIcon.Current.Favorite,
-                    folder.Title, folder.MediaCount, DateTimeOffset.FromUnixTimeSeconds(folder.UpdatedAtUnixSeconds)
-                        .ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture)));
+            _favorites.AddRange(result.Folders.Select(static folder => new FavoriteFolder(
+                folder.Id, folder.Cover, NormalIcon.Current.Favorite, folder.Title, folder.MediaCount,
+                DateTimeOffset.FromUnixTimeSeconds(folder.UpdatedAtUnixSeconds)
+                    .ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.CurrentCulture))));
             Pager.Count = result.PageCount;
             IsEmpty = _favorites.Count == 0;
             _hasLoadedPage = true;

@@ -235,15 +235,8 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                 return;
             }
 
-            var allPausedExecutionsStopped = Task.WhenAll(pausedCompletions);
-            var completionOrSuperseded = await Task
-                .WhenAny(allPausedExecutionsStopped, superseded)
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (ReferenceEquals(completionOrSuperseded, allPausedExecutionsStopped))
-            {
-                await allPausedExecutionsStopped.ConfigureAwait(false);
-            }
+            var stopped = pausedCompletions.Count == 1 ? pausedCompletions[0] : Task.WhenAll(pausedCompletions);
+            await Task.WhenAny(stopped, superseded).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -268,16 +261,8 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
             {
                 if (_activeExecutions.TryGetValue(taskId, out var execution))
                 {
-                    var completionOrSuperseded = await Task
-                        .WhenAny(execution.Completion, superseded)
-                        .WaitAsync(cancellationToken)
-                        .ConfigureAwait(false);
-                    if (ReferenceEquals(completionOrSuperseded, superseded))
-                    {
-                        return;
-                    }
-
-                    await execution.Completion.ConfigureAwait(false);
+                    await Task.WhenAny(execution.Completion, superseded)
+                        .WaitAsync(cancellationToken).ConfigureAwait(false);
                 }
 
                 if (superseded.IsCompleted)
@@ -430,13 +415,11 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                 var (taskId, execution) = admission.Value;
                 try
                 {
-                    var task = await _tasks.FindAsync(taskId, shutdownToken).ConfigureAwait(false);
-                    if (task?.Phase != DownloadPhase.Queued)
+                    if (!await _stateWriter.TryStartAsync(taskId, execution.Token).ConfigureAwait(false))
                     {
                         continue;
                     }
 
-                    await _stateWriter.StartAsync(taskId, execution.Token).ConfigureAwait(false);
                     execution.ReportStarted();
                     await _executor.ExecuteAsync(taskId, execution.Token).ConfigureAwait(false);
                 }
@@ -484,7 +467,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
                     }
                     finally
                     {
-                        execution?.Complete();
+                        execution.Complete();
                     }
                 }
             }
@@ -534,14 +517,16 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         }
     }
 
+    private static bool IsStoreFailure(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or InvalidOperationException or SqliteException;
+
     private async Task TryMarkFailedAsync(DownloadTaskId taskId)
     {
         try
         {
             await _executor.MarkFailedAsync(taskId, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or InvalidOperationException or SqliteException)
+        catch (Exception exception) when (IsStoreFailure(exception))
         {
             _logger.LogErrorMessage("Download failure state could not be persisted.", exception);
         }
@@ -554,7 +539,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
             await _stateWriter.ConfirmPausedIfPausingAsync(taskId, CancellationToken.None)
                 .ConfigureAwait(false);
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception) when (IsStoreFailure(exception))
         {
             _logger.LogErrorMessage("Download pause acknowledgement failed.", exception);
         }
@@ -584,6 +569,10 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         catch (ChannelClosedException)
         {
             return;
+        }
+        catch (Exception exception) when (IsStoreFailure(exception))
+        {
+            _logger.LogErrorMessage("Download requeue check failed.", exception);
         }
     }
 

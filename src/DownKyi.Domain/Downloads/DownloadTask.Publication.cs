@@ -26,17 +26,23 @@ public sealed partial class DownloadTask
             }
         }
 
-        return UpdateOutput(new DownloadOutput(
+        return WithOutput(new DownloadOutput(
             Output.BasePath, Output.FileSizeText, Output.PublishedArtifacts,
             Output.StagingToken, publishing), now);
     }
 
-    public OperationResult<DownloadTask> ClearPublishingArtifact(DateTimeOffset now) =>
-        Output.PublishingArtifact == null
-            ? PublishingConflict()
-            : UpdatePublishingOutput(new DownloadOutput(
-                Output.BasePath, Output.FileSizeText, Output.PublishedArtifacts,
-                Output.StagingToken), now);
+    public OperationResult<DownloadTask> ClearPublishingArtifact(DateTimeOffset now)
+    {
+        if (Output.PublishingArtifact == null)
+        {
+            return PublishingConflict();
+        }
+
+        return Phase == DownloadPhase.Deleted
+            ? InvalidTransition(Phase)
+            : WithOutput(new DownloadOutput(
+                Output.BasePath, Output.FileSizeText, Output.PublishedArtifacts, Output.StagingToken), now);
+    }
 
     public OperationResult<DownloadTask> RecordPublishedArtifact(
         DownloadPublishingArtifact publishing,
@@ -69,20 +75,7 @@ public sealed partial class DownloadTask
             Output.FileSizeText,
             Output.PublishedArtifacts.SetItem(publishing.Key, path),
             Output.StagingToken);
-        return UpdatePublishingOutput(output, now);
-    }
-
-    private OperationResult<DownloadTask> UpdatePublishingOutput(DownloadOutput output, DateTimeOffset now)
-    {
-        if (Phase == DownloadPhase.Deleted)
-        {
-            return InvalidTransition(Phase);
-        }
-
-        EnsureTimestampDoesNotMoveBackward(now);
-        return OperationResult.Success(new DownloadTask(
-            Id, Metadata, Plan, output, Phase, Progress, Transfer, Failure, Completion,
-            checked(Version + 1), CreatedAtUtc, now));
+        return WithOutput(output, now);
     }
 
     private static OperationResult<DownloadTask> PublishingConflict() =>

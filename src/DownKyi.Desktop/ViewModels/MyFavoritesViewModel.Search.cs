@@ -78,7 +78,6 @@ internal partial class MyFavoritesViewModel
             MediaLoadingVisibility = true;
             MediaNoDataVisibility = false;
             IsEnabled = false;
-            SearchCommand.NotifyCanExecuteChanged();
             _hasLoadedMediaPage = false;
 
             var tab = TabHeaders[SelectTabId];
@@ -90,11 +89,8 @@ internal partial class MyFavoritesViewModel
                 cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
 
-            Medias.Clear();
-            Medias.AddRange(page.Medias);
+            Medias.ReplaceRange(page.Medias);
             MediaContentVisibility = true;
-            MediaLoadingVisibility = false;
-            MediaNoDataVisibility = page.Medias.Count == 0;
             _hasLoadedMediaPage = true;
             if (!string.IsNullOrEmpty(_activeSearchText))
             {
@@ -108,14 +104,16 @@ internal partial class MyFavoritesViewModel
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
-            MediaLoadingVisibility = false;
-            MediaNoDataVisibility = Medias.Count == 0;
             _logger.LogErrorMessage("Favorites media loading failed.", e);
         }
         finally
         {
-            IsEnabled = true;
-            SearchCommand.NotifyCanExecuteChanged();
+            if (_mediaLoadCancellation?.Token == cancellationToken)
+            {
+                MediaLoadingVisibility = false;
+                MediaNoDataVisibility = Medias.Count == 0;
+                IsEnabled = true;
+            }
         }
     }
 
@@ -152,7 +150,7 @@ internal partial class MyFavoritesViewModel
 
         if (_loadedMid == mid && _foldersLoaded)
         {
-            if (!_hasLoadedMediaPage)
+            if (!_hasLoadedMediaPage && TabHeaders.Count > 0)
             {
                 RunFireAndForget(
                     UpdateFavoritesMediaListAsync(Pager.Current),
@@ -169,7 +167,6 @@ internal partial class MyFavoritesViewModel
     private async Task LoadFoldersAsync(long mid)
     {
         InitView();
-        _mid = mid;
         _loadedMid = mid;
         var cancellationToken = ReplaceCancellationSource(ref _folderLoadCancellation);
         try
@@ -178,10 +175,11 @@ internal partial class MyFavoritesViewModel
             cancellationToken.ThrowIfCancellationRequested();
             TabHeaders.AddRange(folders);
             _foldersLoaded = true;
-            ContentVisibility = TabHeaders.Count > 0;
+            var hasFolders = TabHeaders.Count > 0;
+            ContentVisibility = hasFolders;
             LoadingVisibility = false;
-            NoDataVisibility = TabHeaders.Count == 0;
-            if (TabHeaders.Count == 0)
+            NoDataVisibility = !hasFolders;
+            if (!hasFolders)
             {
                 return;
             }
@@ -205,6 +203,7 @@ internal partial class MyFavoritesViewModel
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
+            if (cancellationToken.IsCancellationRequested) return;
             LoadingVisibility = false;
             NoDataVisibility = true;
             _logger.LogErrorMessage("Favorites folder loading failed.", e);

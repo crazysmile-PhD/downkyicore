@@ -31,8 +31,6 @@ internal partial class MyFavoritesViewModel : ViewModelBase
 
     public DownKyiAsyncCommandGate DownloadCommandGate { get; } = new();
 
-    private long _mid = -1;
-
     private const int VideoNumberInPage = 20;
 
     #region 页面属性申明
@@ -138,7 +136,10 @@ internal partial class MyFavoritesViewModel : ViewModelBase
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => SetProperty(ref _isEnabled, value);
+        set
+        {
+            if (SetProperty(ref _isEnabled, value)) _searchCommand?.NotifyCanExecuteChanged();
+        }
     }
 
     private CustomPagerViewModel _pager = null!;

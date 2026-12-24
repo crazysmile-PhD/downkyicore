@@ -25,6 +25,15 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.StartAsync(taskId, cancellationToken));
 
+    public async Task<bool> TryStartAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        var result = await _tasks.StartAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess) return true;
+        if (result.Error?.Code is "download.store.not_found" or "download.transition.invalid") return false;
+
+        throw new InvalidOperationException(result.Error?.Message ?? "Download start failed.");
+    }
+
     public Task<DownloadTask> PauseAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken = default) =>
