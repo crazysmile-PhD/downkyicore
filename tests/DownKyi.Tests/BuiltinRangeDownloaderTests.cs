@@ -909,6 +909,51 @@ public sealed class BuiltinRangeDownloaderTests
     }
 
     [Fact]
+    public async Task PauseAfterLastChunkPreservesCompleteCheckpointUntilSourceIsConfirmed()
+    {
+        var payload = CreatePayload(12);
+        var directory = CreateTemporaryDirectory("range-pause-last-chunk");
+        var target = Path.Combine(directory, "media.bin");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var pause = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var handler = new RangePayloadHandler(payload);
+            using var downloader = CreateDownloader(handler, parallelCount: 1, segmentSize: 4,
+                progress: (received, total) =>
+                {
+                    if (received == total) pause.Cancel();
+                });
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                downloader.DownloadAsync(target, payload.Length, pause.Token));
+            Assert.False(File.Exists(target));
+
+            using var changed = new RangePayloadHandler(payload, entityTag: "\"resource-v2\"");
+            using var rejected = CreateDownloader(changed, parallelCount: 1, segmentSize: 4);
+            var error = await Assert.ThrowsAsync<BuiltinResumeRejectedException>(() =>
+                rejected.DownloadAsync(target, payload.Length, token));
+            Assert.Equal(BuiltinResumeValidation.ResumeIdentityMismatch, error.Diagnostic.Validation);
+            Assert.False(File.Exists(target));
+
+            using var resumed = new RangePayloadHandler(payload);
+            var opening = await BuiltinRangeOpening.PrepareAsync(target, MediaAddress.AbsoluteUri, payload.Length, 1, token);
+            await using var lifetime = opening.ConfigureAwait(true);
+            using var finalAttempt = CreateDownloader(resumed, parallelCount: 1, segmentSize: 4, opening: opening);
+            await finalAttempt.DownloadAsync(target, payload.Length, token);
+
+            Assert.Equal(1, resumed.Probes);
+            Assert.Empty(resumed.ChunkRanges);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.False(File.Exists(target + ".download"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ResumeWithMatchingStrongEntityTagRequestsOnlyMissingRangeBytes()
     {
         var payload = CreatePayload(12);

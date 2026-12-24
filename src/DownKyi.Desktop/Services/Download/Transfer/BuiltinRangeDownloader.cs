@@ -212,6 +212,16 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 probe.SupportsRanges,
                 receivedBytes,
                 cancellationToken).ConfigureAwait(false);
+
+            if (state.Chunks.Any(static chunk => !chunk.IsComplete))
+            {
+                throw new HttpIOException(
+                    HttpRequestError.ResponseEnded,
+                    "The range queue ended before every segment completed.");
+            }
+
+            await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
+            storage.SetLength(probe.TotalBytes);
         }
         catch
         {
@@ -231,15 +241,6 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             throw;
         }
 
-        if (state.Chunks.Any(static chunk => !chunk.IsComplete))
-        {
-            throw new HttpIOException(
-                HttpRequestError.ResponseEnded,
-                "The range queue ended before every segment completed.");
-        }
-
-        storage.SetLength(probe.TotalBytes);
-        await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
         if (sparse) WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: false);
         await storage.DisposeAsync().ConfigureAwait(false);
         File.Move(partialFile, targetFile, overwrite: false);
