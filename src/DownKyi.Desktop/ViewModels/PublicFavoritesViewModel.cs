@@ -244,7 +244,7 @@ internal class PublicFavoritesViewModel : ViewModelBase
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        var items = FavoritesSelectionPolicy.CreateDownloadItems(FavoritesMedias);
+        var items = FavoritesSelectionPolicy.CreateDownloadItems(FavoritesMedias, isOnlySelected);
         try
         {
             var result = await _downloadCoordinator.AddAsync(
@@ -301,48 +301,41 @@ internal class PublicFavoritesViewModel : ViewModelBase
 
     private async Task OnNavigatedToAsync(AppNavigationContext navigationContext)
     {
+        var parameter = navigationContext.Parameters.GetValue<long>("Parameter");
+        if (parameter == 0) return;
+
+        var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
         try
         {
-            var parameter = navigationContext.Parameters.GetValue<long>("Parameter");
-            if (parameter == 0)
-            {
-                return;
-            }
-
             InitView();
             LoadingVisibility = true;
-            var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
             var snapshot = await _favoritesCoordinator
                 .LoadPublicFavoritesAsync(parameter, cancellationToken)
                 .ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
+            LoadingVisibility = false;
             if (snapshot == null)
             {
                 _logger.LogDebugMessage("Favorites response was empty.");
-                LoadingVisibility = false;
                 NoDataVisibility = true;
                 return;
             }
 
             Favorites = snapshot.Favorites;
             ContentVisibility = true;
-            LoadingVisibility = false;
-            MediaLoadingVisibility = false;
-            if (snapshot.Medias.Count == 0)
-            {
-                MediaNoDataVisibility = true;
-                return;
-            }
-
+            MediaNoDataVisibility = snapshot.Medias.Count == 0;
             FavoritesMedias.AddRange(snapshot.Medias);
         }
-        catch (OperationCanceledException) when (_loadCancellation?.IsCancellationRequested != false)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return;
         }
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
+            if (cancellationToken.IsCancellationRequested) return;
+            LoadingVisibility = false;
+            NoDataVisibility = true;
             _logger.LogErrorMessage("Public favorites loading failed.", e);
         }
     }

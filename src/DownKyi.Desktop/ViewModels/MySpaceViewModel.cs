@@ -106,35 +106,12 @@ internal partial class MySpaceViewModel : ViewModelBase
 
     private void ExecuteStatusListCommand()
     {
-        if (SelectedStatus == -1)
+        if (SelectedStatus is 0 or 1)
         {
-            return;
-        }
-
-        var data = new Dictionary<string, object>
-        {
-            { "mid", _mid },
-            { "friendId", 0 }
-        };
-
-        switch (SelectedStatus)
-        {
-            case 0:
-                data["friendId"] = 0;
-                Navigation.Navigate(new AppNavigationRequest(
-                    AppRoute.Friends,
-                    AppRoute.MySpace,
-                    data));
-                break;
-            case 1:
-                data["friendId"] = 1;
-                Navigation.Navigate(new AppNavigationRequest(
-                    AppRoute.Friends,
-                    AppRoute.MySpace,
-                    data));
-                break;
-            default:
-                break;
+            Navigation.Navigate(new AppNavigationRequest(
+                AppRoute.Friends,
+                AppRoute.MySpace,
+                new Dictionary<string, object> { ["mid"] = _mid, ["friendId"] = SelectedStatus }));
         }
 
         SelectedStatus = -1;

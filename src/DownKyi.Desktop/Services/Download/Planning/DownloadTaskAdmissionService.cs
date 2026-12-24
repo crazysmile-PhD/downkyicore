@@ -26,7 +26,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     private readonly IPhysicalOutputPathResolver _physicalOutputPathResolver;
     private readonly IUiDispatcher? _uiDispatcher;
     private readonly SemaphoreSlim _admissionGate = new(1, 1);
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public DownloadTaskAdmissionService(
         DownloadListState downloadLists,
@@ -64,61 +64,36 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         await _admissionGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
-            var cid = item.DownloadBase.Cid;
-            var duplicateKey = DuplicateKey.From(cid, item.DownloadBase.NeedDownloadContent);
-            var active = await _tasks
-                .GetUnfinishedByCidAsync(cid, cancellationToken)
-                .ConfigureAwait(true);
-            if (active.Any(existing => DuplicateKey.From(
-                    existing.Metadata.Media.Cid, existing.Plan.RequestedContent) == duplicateKey))
-            {
-                return false;
-            }
-
-            if (!redownloadCompleted)
-            {
-                var completed = await _history
-                    .GetByCidAsync(cid, cancellationToken)
-                    .ConfigureAwait(true);
-                if (completed.Any(existing => DuplicateKey.From(
-                        existing.Cid, existing.EffectiveRequestedContent) == duplicateKey))
-                {
-                    return false;
-                }
-            }
-
-            _runtimeAvailability.EnsureAcceptingTasks();
-
-            var physicalBasePath = _physicalOutputPathResolver.ResolvePhysicalBasePath(
-                item.DownloadBase.FilePath);
+            var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
             var requestedClaims = DownloadActionClaims.From(
                 item.DownloadBase.NeedDownloadContent,
                 includesNfo: item.Metadata != null);
-            var admittedBasePath = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
-                physicalBasePath,
-                (path, token) => _outputReservations.HasOutputClaimConflictAsync(
-                    path,
-                    item.DownloadBase.Cid,
-                    requestedClaims,
-                    DownloadOutputPathKey.UsesCaseInsensitiveComparison,
-                    token),
-                token => _outputReservations.GetActiveOutputReservationKeysAsync(
-                    DownloadOutputPathKey.UsesCaseInsensitiveComparison,
-                    token),
-                cancellationToken,
-                requestedClaims).ConfigureAwait(true);
+            var admittedBasePath = await ResolveNewTaskAsync(
+                key, item.DownloadBase.FilePath, requestedClaims, redownloadCompleted, cancellationToken)
+                .ConfigureAwait(true);
+            if (admittedBasePath == null) return false;
             item.DownloadBase.FilePath = admittedBasePath;
 
-            await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(true);
             var taskId = new DownloadTaskId(item.DownloadBase.Id);
+            await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(_uiDispatcher == null);
+            var presentation = Task.CompletedTask;
             try
             {
                 if (_uiDispatcher == null) _downloadLists.AddDownloading(item);
-                else await _uiDispatcher.InvokeAsync(() => _downloadLists.AddDownloading(item)).ConfigureAwait(true);
+                else presentation = _uiDispatcher.InvokeAsync(() =>
+                {
+                    // A fast worker can finish before the UI processes this addition.
+                    if (!_disposed && _projections.TryGetSnapshot(taskId, out _))
+                    {
+                        _downloadLists.AddDownloading(item);
+                    }
+                });
             }
             finally
             {
-                await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+                // Dispatch even if posting to the UI failed synchronously.
+                var dispatch = _committedTaskDispatcher.EnqueueCommittedAsync(taskId);
+                await Task.WhenAll(dispatch, presentation).ConfigureAwait(false);
             }
             return true;
         }
@@ -128,6 +103,44 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         }
     }
 
+    private async Task<string?> ResolveNewTaskAsync(
+        DuplicateKey key, string path, DownloadActionClaims claims, bool redownloadCompleted,
+        CancellationToken cancellationToken)
+    {
+        if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        _runtimeAvailability.EnsureAcceptingTasks();
+        var physicalPath = _physicalOutputPathResolver.ResolvePhysicalBasePath(path);
+        return await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            physicalPath,
+            (candidate, token) => _outputReservations.HasOutputClaimConflictAsync(
+                candidate, key.Cid, claims, DownloadOutputPathKey.UsesCaseInsensitiveComparison, token),
+            token => _outputReservations.GetActiveOutputReservationKeysAsync(
+                DownloadOutputPathKey.UsesCaseInsensitiveComparison, token),
+            cancellationToken,
+            claims).ConfigureAwait(false);
+    }
+
+    private async Task<bool> IsDuplicateAsync(
+        DuplicateKey key,
+        bool redownloadCompleted,
+        CancellationToken cancellationToken)
+    {
+        var active = await _tasks.GetUnfinishedByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
+        if (active.Any(task => DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent) == key))
+        {
+            return true;
+        }
+
+        if (redownloadCompleted) return false;
+
+        var completed = await _history.GetByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
+        return completed.Any(record => DuplicateKey.From(record.Cid, record.EffectiveRequestedContent) == key);
+    }
+
     public async Task<DownloadDuplicateReview> ReviewDuplicatesAsync(
         IReadOnlyList<DownloadingItem> items,
         CancellationToken cancellationToken)
@@ -135,39 +148,41 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         ArgumentNullException.ThrowIfNull(items);
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        if (items.Count == 0)
-        {
-            return new DownloadDuplicateReview(new HashSet<string>(), new HashSet<string>());
-        }
-
-        var cids = items.Select(item => item.DownloadBase.Cid).Distinct().ToArray();
-        var active = await _tasks
-            .GetUnfinishedByCidsAsync(cids, cancellationToken)
-            .ConfigureAwait(true);
-        var completed = await _history
-            .GetByCidsAsync(cids, cancellationToken)
-            .ConfigureAwait(true);
-        var activeKeys = active.Select(task => DuplicateKey.From(
-            task.Metadata.Media.Cid, task.Plan.RequestedContent)).ToHashSet();
-        var completedKeys = completed.Select(history => DuplicateKey.From(
-            history.Cid, history.EffectiveRequestedContent)).ToHashSet();
-        var incomingKeys = new HashSet<DuplicateKey>();
         var activeDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
         var completedDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
+        var review = new DownloadDuplicateReview(activeDuplicateIds, completedDuplicateIds);
+        if (items.Count == 0) return review;
+
+        var pending = new Dictionary<DuplicateKey, string>(items.Count);
+        var cids = new HashSet<long>();
         foreach (var item in items)
         {
-            var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
-            if (activeKeys.Contains(key) || !incomingKeys.Add(key))
-            {
-                activeDuplicateIds.Add(item.DownloadBase.Id);
-            }
-            else if (completedKeys.Contains(key))
-            {
-                completedDuplicateIds.Add(item.DownloadBase.Id);
-            }
+            var download = item.DownloadBase;
+            var key = DuplicateKey.From(download.Cid, download.NeedDownloadContent);
+            if (pending.TryAdd(key, download.Id)) cids.Add(key.Cid);
+            else activeDuplicateIds.Add(download.Id);
         }
 
-        return new DownloadDuplicateReview(activeDuplicateIds, completedDuplicateIds);
+        var active = await _tasks.GetUnfinishedByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var task in active)
+        {
+            var key = DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent);
+            if (pending.Remove(key, out var id)) activeDuplicateIds.Add(id);
+        }
+
+        if (pending.Count == 0) return review;
+
+        if (active.Count > 0) cids = pending.Keys.Select(key => key.Cid).ToHashSet();
+        var completed = await _history.GetByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var record in completed)
+        {
+            var key = DuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
+            if (pending.Remove(key, out var id)) completedDuplicateIds.Add(id);
+        }
+
+        return review;
     }
 
     public void Dispose()

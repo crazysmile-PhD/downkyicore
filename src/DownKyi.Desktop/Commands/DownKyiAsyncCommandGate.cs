@@ -1,12 +1,15 @@
 using System;
 using System.ComponentModel;
 using System.Threading;
+using Avalonia.Threading;
 
 namespace DownKyi.Commands;
 
-internal sealed class DownKyiAsyncCommandGate : INotifyPropertyChanged
+internal sealed class DownKyiAsyncCommandGate(Dispatcher? dispatcher = null) : INotifyPropertyChanged
 {
     private int _isExecuting;
+
+    internal Dispatcher? Dispatcher { get; } = dispatcher;
 
     public event EventHandler? IsExecutingChanged;
 
@@ -28,11 +31,7 @@ internal sealed class DownKyiAsyncCommandGate : INotifyPropertyChanged
 
     internal void Exit()
     {
-        if (Interlocked.Exchange(ref _isExecuting, 0) == 0)
-        {
-            return;
-        }
-
+        Volatile.Write(ref _isExecuting, 0);
         IsExecutingChanged?.Invoke(this, EventArgs.Empty);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecuting)));
     }

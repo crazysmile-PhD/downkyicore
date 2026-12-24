@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using DownKyi.Application.Desktop;
+using DownKyi.Application.FileName;
 using DownKyi.Application.Settings;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Platform;
@@ -12,6 +13,62 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class VideoSettingsPersistenceTests
 {
+    [AvaloniaFact]
+    public void FileNameTemplateLoadsWithoutWritingAndSavesEachEditOnce()
+    {
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var settingsPath = Path.Combine(Path.GetTempPath(), $"downkyi-template-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var persistedStore = new SettingsStore(settingsPath);
+            persistedStore.Update(settings => settings with
+            {
+                Video = settings.Video with { FileNameParts = [FileNamePart.MainTitle, FileNamePart.PageTitle] }
+            });
+            using var store = new RejectingSettingsStore(persistedStore);
+            var notifications = new RecordingNotificationService();
+            var tips = 0;
+            notifications.NotificationRaised += (_, _) => tips++;
+            using var navigation = new AvaloniaNavigationService(
+                _ => throw new InvalidOperationException("Navigation is not expected."), action => action());
+            using var viewModel = new VideoViewModel(
+                new DesktopInteractionContext(notifications, navigation, new DialogStub()),
+                new SelectedFolderFilePicker("D:/DownKyi"), store, NullLogger<VideoViewModel>.Instance);
+            var templates = new List<FileNamePart[]>();
+            viewModel.SelectedFileName.CollectionChanged += (_, _) =>
+                templates.Add(viewModel.SelectedFileName.Select(part => part.Id).ToArray());
+
+            viewModel.OnNavigatedTo(new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsVideo,
+                AppRoute.Settings, null, new AppNavigationParameters()));
+            Assert.Equal(0, store.UpdateCount);
+            Assert.Equal([FileNamePart.MainTitle, FileNamePart.PageTitle], Assert.Single(templates));
+
+            var field = viewModel.OptionalFields.Single(part => part.Id == FileNamePart.Order);
+            viewModel.SelectedOptionalField = viewModel.OptionalFields.IndexOf(field);
+            viewModel.OptionalFieldsCommand.Execute(field);
+            Assert.Equal(1, store.UpdateCount);
+            Assert.Equal([FileNamePart.MainTitle, FileNamePart.PageTitle, FileNamePart.Order], store.Current.Video.FileNameParts);
+
+            templates.Clear();
+            viewModel.ResetCommand.Execute(null);
+            Assert.Equal(2, store.UpdateCount);
+            Assert.Equal(ApplicationSettingsDefaults.FileNameParts, Assert.Single(templates));
+            Assert.Equal(ApplicationSettingsDefaults.FileNameParts, store.Current.Video.FileNameParts);
+
+            viewModel.SelectedFileName.Move(0, 1);
+            Assert.Equal(3, store.UpdateCount);
+            Assert.Equal(FileNamePart.Slash, store.Current.Video.FileNameParts[0]);
+            viewModel.SelectedFileNameRightCommand.Execute(viewModel.SelectedFileName[0]);
+            Assert.Equal(4, store.UpdateCount);
+            Assert.Equal(ApplicationSettingsDefaults.FileNameParts.RemoveAt(1), store.Current.Video.FileNameParts);
+            Assert.Equal(4, tips);
+        }
+        finally
+        {
+            File.Delete(settingsPath);
+        }
+    }
+
     [AvaloniaFact]
     public async Task AutomaticQualityFallbackSwitchDefaultsOffAndPersists()
     {
@@ -207,8 +264,13 @@ public sealed class VideoSettingsPersistenceTests
     {
         public ApplicationSettings Current => inner.Current;
 
-        public ApplicationSettings Update(Func<ApplicationSettings, ApplicationSettings> update) =>
-            inner.Update(update);
+        public int UpdateCount { get; private set; }
+
+        public ApplicationSettings Update(Func<ApplicationSettings, ApplicationSettings> update)
+        {
+            UpdateCount++;
+            return inner.Update(update);
+        }
 
         public Task<SettingsCommitResult> CommitAsync(
             Func<ApplicationSettings, ApplicationSettings> update,

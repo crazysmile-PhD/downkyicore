@@ -36,6 +36,12 @@ internal sealed class DownloadTransferAttempt
         DownloadTransferRequest request,
         CancellationToken cancellationToken)
     {
+        if (request.PauseSignal is { IsCompleted: true })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return DownloadTransferResult.Paused();
+        }
+
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var leasedRequest = request with
         {
@@ -75,20 +81,26 @@ internal sealed class DownloadTransferAttempt
                 }
             }
         };
-        DownloadTransferResult? interrupted = null;
         Task<DownloadTransferResult>? worker = null;
         var observed = false;
         var persistProgress = false;
         try
         {
-            worker = backend.TransferAsync(leasedRequest);
-            interrupted = await MonitorAsync(worker, request, cancellationToken).ConfigureAwait(false);
-            lock (_gate)
+            DownloadTransferResult? interrupted;
+            try
             {
-                _revoked = true;
+                worker = backend.TransferAsync(leasedRequest);
+                interrupted = await MonitorAsync(worker, request, cancellationToken).ConfigureAwait(false);
             }
+            finally
+            {
+                lock (_gate)
+                {
+                    _revoked = true;
+                }
 
-            await lifetime.CancelAsync().ConfigureAwait(false);
+                await lifetime.CancelAsync().ConfigureAwait(false);
+            }
             DownloadTransferResult? result = null;
             try
             {
@@ -122,21 +134,9 @@ internal sealed class DownloadTransferAttempt
         }
         finally
         {
-            lock (_gate)
+            if (worker != null && !observed)
             {
-                _revoked = true;
-            }
-
-            try
-            {
-                await lifetime.CancelAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                if (worker != null && !observed)
-                {
-                    await DrainAsync(worker, lifetime.Token).ConfigureAwait(false);
-                }
+                await DrainAsync(worker, lifetime.Token).ConfigureAwait(false);
             }
 
             if (_progress != null && !cancellationToken.IsCancellationRequested &&
@@ -162,6 +162,8 @@ internal sealed class DownloadTransferAttempt
     private async Task<DownloadTransferResult?> MonitorAsync(
         Task worker, DownloadTransferRequest request, CancellationToken cancellationToken)
     {
+        if (worker.IsCompleted) return null;
+
         var started = _clock.GetTimestamp();
         var windowStarted = started;
         var windowBytes = 0L;
@@ -169,11 +171,11 @@ internal sealed class DownloadTransferAttempt
         using var timer = new PeriodicTimer(_policy.PollInterval, _clock);
         while (!worker.IsCompleted)
         {
-            if (await Task.WhenAny(worker, timer.WaitForNextTickAsync(cancellationToken).AsTask())
-                    .ConfigureAwait(false) == worker)
-            {
-                break;
-            }
+            var tick = timer.WaitForNextTickAsync(cancellationToken).AsTask();
+            var completed = request.PauseSignal is { } pause
+                ? await Task.WhenAny(worker, pause, tick).ConfigureAwait(false)
+                : await Task.WhenAny(worker, tick).ConfigureAwait(false);
+            if (completed != tick) break;
 
             cancellationToken.ThrowIfCancellationRequested();
             if (request.IsPauseRequested())
@@ -204,7 +206,7 @@ internal sealed class DownloadTransferAttempt
             }
         }
 
-        return null;
+        return request.PauseSignal is { IsCompleted: true } ? DownloadTransferResult.Paused() : null;
     }
 }
 

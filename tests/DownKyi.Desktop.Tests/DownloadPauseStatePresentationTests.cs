@@ -5,6 +5,7 @@ using DownKyi.Domain.Downloads;
 using DownKyi.Images;
 using DownKyi.Models;
 using DownKyi.Services.Download;
+using DownKyi.ViewModels.DownloadManager;
 
 namespace DownKyi.Desktop.Tests;
 
@@ -45,6 +46,35 @@ public sealed class DownloadPauseStatePresentationTests
     }
 
     [AvaloniaFact]
+    public Task PausingAQueuedTaskUpdatesOnlyTheAffectedBindings()
+    {
+        return AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            DesktopTestResources.EnsureDownloadProjectionResources();
+            var queued = CreateTask();
+            var item = DownloadTaskProjectionMapper.ToDownloadingItem(queued);
+            Assert.Equal(DownloadToggleAction.Pause, item.ToggleAction);
+            var changed = new List<string?>();
+            item.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+            var paused = queued.Pause(DateTimeOffset.UnixEpoch.AddSeconds(1)).RequireValue();
+            DownloadTaskProjectionMapper.Apply(paused, item, queued);
+
+            Assert.Equal(DownloadToggleAction.Resume, item.ToggleAction);
+            Assert.Equal(
+                [nameof(item.DownloadStatusTitle), nameof(item.Downloading), nameof(item.OperationTip), nameof(item.StartOrPause)],
+                changed.Order(StringComparer.Ordinal));
+            changed.Clear();
+            DownloadTaskProjectionMapper.Apply(paused, item, paused);
+            Assert.Empty(changed);
+
+            var canceled = paused.Cancel(DateTimeOffset.UnixEpoch.AddSeconds(2)).RequireValue();
+            DownloadTaskProjectionMapper.Apply(canceled, item, paused);
+            Assert.False(item.IsToggleVisible);
+            Assert.Equal(DownloadToggleAction.None, item.ToggleAction);
+        });
+    }
+
+    [AvaloniaFact]
     public async Task RetiredLegacyFailureHidesTheUnavailableRetryAction()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
@@ -72,6 +102,7 @@ public sealed class DownloadPauseStatePresentationTests
 
             Assert.Equal(DownloadStatus.DownloadFailed, item.Downloading.DownloadStatus);
             Assert.Same(ButtonIcon.Retry, item.StartOrPause);
+            Assert.Equal(DownloadToggleAction.None, item.ToggleAction);
             Assert.False(item.IsToggleVisible);
         }).ConfigureAwait(true);
     }

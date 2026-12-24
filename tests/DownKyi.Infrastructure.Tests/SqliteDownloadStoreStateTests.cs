@@ -261,6 +261,281 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
     }
 
     [Fact]
+    public async Task PhaseChangesPreserveResumePayloadWithoutRewritingIt()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paused = _fixture.CreatePausedTask("phase-only", nfoRequest: SqliteDownloadStoreFixture.CreateNfoRequest())
+            .UpdateTransferState(new DownloadTransferState(null, ["cover"], "video", "Paused", 4_000_000),
+                _fixture.Clock.UtcNow.AddSeconds(6)).RequireValue();
+        var clock = new SqliteDownloadStoreFixture.TestClock(paused.UpdatedAtUtc.AddSeconds(1));
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(paused, token)).IsSuccess);
+            using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER reject_base_rewrite BEFORE UPDATE OF nfo_request, file_path ON download_base
+                BEGIN SELECT RAISE(ABORT, 'Unexpected metadata rewrite'); END;
+                CREATE TRIGGER reject_transfer_rewrite BEFORE UPDATE OF download_files, progress ON downloading
+                BEGIN SELECT RAISE(ABORT, 'Unexpected transfer rewrite'); END;
+                """;
+            await command.ExecuteNonQueryAsync(token);
+            using var tasks = new DownloadTaskApplicationService(
+                store, DownloadHistoryService.CreateForSharedStore(store), clock);
+            command.CommandText = "SELECT download_status FROM downloading";
+
+            Assert.True((await tasks.ResumeAsync(paused.Id, token)).IsSuccess);
+            Assert.Equal(1L, await command.ExecuteScalarAsync(token));
+            Assert.True((await tasks.StartAsync(paused.Id, token)).IsSuccess);
+            Assert.Equal(4L, await command.ExecuteScalarAsync(token));
+            Assert.True((await tasks.PauseAsync(paused.Id, token)).IsSuccess);
+            Assert.Equal(2L, await command.ExecuteScalarAsync(token));
+            Assert.True((await tasks.ConfirmPausedAsync(paused.Id, token)).IsSuccess);
+            Assert.Equal(3L, await command.ExecuteScalarAsync(token));
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var saved = Assert.IsType<DownloadTask>(await reopened.FindAsync(paused.Id, token));
+        Assert.Equal(DownloadPhase.Paused, saved.Phase);
+        Assert.Equal(paused.Version + 4, saved.Version);
+        Assert.Equal(clock.UtcNow, saved.UpdatedAtUtc);
+        Assert.Equal(paused.CreatedAtUtc, saved.CreatedAtUtc);
+        Assert.Equal(paused.Output.StagingToken, saved.Output.StagingToken);
+        Assert.Equal(paused.Plan.TransferFiles, saved.Plan.TransferFiles);
+        Assert.Equal(paused.Plan.NfoRequest?.Title, saved.Plan.NfoRequest?.Title);
+        Assert.Equal(paused.Transfer.CompletedFileKeys, saved.Transfer.CompletedFileKeys);
+        Assert.Equal(paused.Progress, saved.Progress);
+        Assert.Empty(await reopened.GetPendingStagingCleanupAsync(token));
+    }
+
+    [Fact]
+    public async Task PhaseUpdateRejectsAnUnrelatedTaskOrStaleVersion()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var queued = _fixture.CreateQueuedTask("version-guard", Path.Combine(_fixture.TempDirectory, "video"));
+        var unrelated = _fixture.CreateQueuedTask("other", Path.Combine(_fixture.TempDirectory, "other"));
+        Assert.True((await store.AddAsync(queued, token)).IsSuccess);
+        var started = queued.Start(queued.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        var paused = queued.Pause(queued.UpdatedAtUtc.AddSeconds(2)).RequireValue();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.UpdateFromAsync(unrelated, started, token));
+        Assert.True((await store.UpdateFromAsync(queued, started, token)).IsSuccess);
+        var stale = await store.UpdateFromAsync(queued, paused, token);
+
+        Assert.Equal("download.store.conflict", stale.Error?.Code);
+        var saved = Assert.IsType<DownloadTask>(await store.FindAsync(queued.Id, token));
+        Assert.Equal(started.Version, saved.Version);
+        Assert.Equal(started.Phase, saved.Phase);
+        Assert.Equal(started.UpdatedAtUtc, saved.UpdatedAtUtc);
+    }
+
+    [Fact]
+    public async Task RepeatedCommitsWithAnOpenReaderPreserveTheLatestVersionAfterReopen()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var first = _fixture.CreateQueuedTask("long-reader", Path.Combine(_fixture.TempDirectory, "long-reader"));
+        var task = first;
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(first, token)).IsSuccess);
+            using var reader = await _fixture.OpenConnectionAsync(readOnly: true);
+            using var query = reader.CreateCommand();
+            query.CommandText = "SELECT version FROM download_base";
+            using var snapshot = await query.ExecuteReaderAsync(token);
+            Assert.True(await snapshot.ReadAsync(token));
+            for (var index = 0; index < 260; index++)
+            {
+                var now = task.UpdatedAtUtc.AddSeconds(1);
+                var next = (task.Phase == DownloadPhase.Queued ? task.Pause(now) : task.Resume(now)).RequireValue();
+                Assert.True((await store.UpdateFromAsync(task, next, token)).IsSuccess);
+                task = next;
+            }
+
+            Assert.Equal(first.Version, snapshot.GetInt64(0));
+            var stale = await store.UpdateFromAsync(first, first.Pause(task.UpdatedAtUtc).RequireValue(), token);
+            Assert.Equal("download.store.conflict", stale.Error?.Code);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var latest = Assert.IsType<DownloadTask>(await reopened.FindAsync(first.Id, token));
+        Assert.Equal(first.Version + 260, latest.Version);
+        Assert.Equal(first.Output.StagingToken, latest.Output.StagingToken);
+        Assert.Equal(DownloadPhase.Queued, latest.Phase);
+    }
+
+    [Fact]
+    public async Task CheckpointBeforeResumePreservesProgressWithoutUpdatingMediaOrPathIndexes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var progress = new DownloadProgress(40, 40, 100, 17, "40 B", "17 B/s");
+        var task = _fixture.CreateQueuedTask("checkpoint", Path.Combine(_fixture.TempDirectory, "clip"))
+            .Start(_fixture.Clock.UtcNow).RequireValue();
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(task, token)).IsSuccess);
+            using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER reject_base_rewrite BEFORE UPDATE OF nfo_request, file_path, cid ON download_base
+                BEGIN SELECT RAISE(ABORT, 'Unexpected metadata rewrite at checkpoint'); END;
+                CREATE TRIGGER reject_status_rewrite BEFORE UPDATE OF phase, download_status, download_files ON downloading
+                WHEN NEW.progress <> OLD.progress
+                BEGIN SELECT RAISE(ABORT, 'Unexpected status rewrite at checkpoint'); END;
+                """;
+            await command.ExecuteNonQueryAsync(token);
+            using var tasks = new DownloadTaskApplicationService(
+                store, DownloadHistoryService.CreateForSharedStore(store), _fixture.Clock);
+            Assert.True((await tasks.PauseAsync(task.Id, token)).IsSuccess);
+            Assert.True((await tasks.UpdateProgressAsync(task.Id, progress, token)).IsSuccess);
+            Assert.True((await tasks.ConfirmPausedAsync(task.Id, token)).IsSuccess);
+            Assert.True((await tasks.ResumeAsync(task.Id, token)).IsSuccess);
+            Assert.True((await tasks.StartAsync(task.Id, token)).IsSuccess);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var saved = Assert.IsType<DownloadTask>(await reopened.FindAsync(task.Id, token));
+        Assert.Equal(DownloadPhase.Downloading, saved.Phase);
+        Assert.Equal(task.Version + 5, saved.Version);
+        Assert.Equal(progress, saved.Progress);
+        Assert.Equal(17L, saved.Transfer.MaximumBytesPerSecond);
+        Assert.Equal(task.Output.StagingToken, saved.Output.StagingToken);
+    }
+
+    [Fact]
+    public async Task ResumeAndStartCommitsOnceAndRecoversAfterReopen()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paused = _fixture.CreatePausedTask("direct-resume")
+            .UpdateTransferState(new DownloadTransferState(null, ["cover"]),
+                _fixture.Clock.UtcNow.AddSeconds(6)).RequireValue();
+        var clock = new SqliteDownloadStoreFixture.TestClock(paused.UpdatedAtUtc.AddSeconds(1));
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(paused, token)).IsSuccess);
+            using var tasks = new DownloadTaskApplicationService(
+                store, DownloadHistoryService.CreateForSharedStore(store), clock);
+            var changes = new List<DownloadTaskChangedEventArgs>();
+            tasks.TaskChanged += (_, args) => changes.Add(args);
+
+            var results = await Task.WhenAll(
+                tasks.ResumeAndStartAsync(paused.Id, token),
+                tasks.ResumeAndStartAsync(paused.Id, token));
+
+            var running = Assert.Single(results, result => result.IsSuccess).RequireValue();
+            Assert.Equal(DownloadPhase.Downloading, running.Phase);
+            Assert.Equal(paused.Version + 1, running.Version);
+            Assert.Same(running, Assert.Single(changes).Snapshot);
+            Assert.Equal("download.transition.invalid", Assert.Single(results, result => !result.IsSuccess).Error?.Code);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var saved = Assert.Single(await reopened.GetUnfinishedAsync(token));
+        Assert.Equal(DownloadPhase.Downloading, saved.Phase);
+        Assert.Equal(paused.Version + 1, saved.Version);
+        Assert.Equal(clock.UtcNow, saved.UpdatedAtUtc);
+        using var recovery = new DownloadTaskApplicationService(
+            reopened, DownloadHistoryService.CreateForSharedStore(reopened), clock);
+        var queued = (await recovery.ReconcileInterruptedAsync(saved.Id, saved.Version, token)).RequireValue();
+        Assert.Equal(DownloadPhase.Queued, queued.Phase);
+        Assert.Equal(paused.Output.StagingToken, queued.Output.StagingToken);
+        Assert.Equal(paused.Plan.TransferFiles, queued.Plan.TransferFiles);
+        Assert.Equal(paused.Transfer.CompletedFileKeys, queued.Transfer.CompletedFileKeys);
+        Assert.Equal(paused.Progress, queued.Progress);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SkippedPhaseWriteRollsBackVersionWithoutPublishing(bool resume)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var queued = _fixture.CreateQueuedTask("phase-rollback", Path.Combine(_fixture.TempDirectory, "video"));
+        var original = resume ? queued.Pause(_fixture.Clock.UtcNow).RequireValue() : queued;
+        Assert.True((await store.AddAsync(original, token)).IsSuccess);
+        using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER skip_phase BEFORE UPDATE OF phase ON downloading
+            BEGIN SELECT RAISE(IGNORE); END;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+        var clock = new SqliteDownloadStoreFixture.TestClock(original.UpdatedAtUtc.AddSeconds(1));
+        using var tasks = new DownloadTaskApplicationService(
+            store, DownloadHistoryService.CreateForSharedStore(store), clock);
+        var changes = 0;
+        tasks.TaskChanged += (_, _) => changes++;
+
+        var result = resume
+            ? await tasks.ResumeAndStartAsync(original.Id, token)
+            : await tasks.StartAsync(original.Id, token);
+
+        Assert.Equal("download.store.conflict", result.Error?.Code);
+        Assert.Equal(0, changes);
+        var saved = Assert.IsType<DownloadTask>(await store.FindAsync(original.Id, token));
+        Assert.Equal(original.Version, saved.Version);
+        Assert.Equal(original.UpdatedAtUtc, saved.UpdatedAtUtc);
+        Assert.Equal(original.Phase, saved.Phase);
+    }
+
+    [Fact]
+    public async Task ResumingFailureStillReplacesStagingAndClearsTransferData()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        using var tasks = new DownloadTaskApplicationService(
+            store, DownloadHistoryService.CreateForSharedStore(store), _fixture.Clock);
+        var running = _fixture.CreateQueuedTask("retry", Path.Combine(_fixture.TempDirectory, "video"))
+            .Start(_fixture.Clock.UtcNow).RequireValue()
+            .UpdateProgressAndTransfer(new DownloadProgress(40, 40, 100),
+                new DownloadTransferState(null, ["cover"]), _fixture.Clock.UtcNow).RequireValue();
+        Assert.True((await store.AddAsync(running, token)).IsSuccess);
+        var failure = new DownloadFailure("network.timeout", "Timed out", true);
+        Assert.True((await tasks.FailAsync(running.Id, failure, token)).IsSuccess);
+
+        var resumed = (await tasks.ResumeAsync(running.Id, token)).RequireValue();
+
+        var saved = Assert.IsType<DownloadTask>(await store.FindAsync(running.Id, token));
+        Assert.Equal(DownloadPhase.Queued, saved.Phase);
+        Assert.Equal(running.Version + 2, saved.Version);
+        Assert.Null(saved.Failure);
+        Assert.Empty(saved.Plan.TransferFiles);
+        Assert.Empty(saved.Transfer.CompletedFileKeys);
+        Assert.Equal(DownloadProgress.None, saved.Progress);
+        Assert.NotEqual(running.Output.StagingToken, saved.Output.StagingToken);
+        Assert.Equal(resumed.Output.StagingToken, saved.Output.StagingToken);
+        Assert.Equal(new DownloadStagingCleanup(running.Id, running.Output.BasePath, running.Output.StagingToken),
+            Assert.Single(await store.GetPendingStagingCleanupAsync(token)));
+    }
+
+    [Fact]
+    public async Task DeletionChecksTheVersionWithoutRewritingTheRow()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var task = _fixture.CreatePausedTask("delete-version");
+        using var store = _fixture.CreateStore();
+        Assert.True((await store.AddAsync(task, token)).IsSuccess);
+        using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_rewrite BEFORE UPDATE ON download_base
+            BEGIN SELECT RAISE(ABORT, 'Unexpected update before deletion'); END;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+        var deleted = task.Delete(task.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+
+        var stale = await store.UpdateAsync(deleted, task.Version - 1, token);
+        Assert.Equal("download.store.conflict", stale.Error?.Code);
+        Assert.Equal(task.Version, (await store.FindAsync(task.Id, token))?.Version);
+
+        Assert.True((await store.UpdateAsync(deleted, task.Version, token)).IsSuccess);
+        Assert.Null(await store.FindAsync(task.Id, token));
+        command.CommandText = "SELECT COUNT(*) FROM downloading";
+        Assert.Equal(0L, await command.ExecuteScalarAsync(token));
+    }
+
+    [Fact]
     public async Task ContendedForegroundWriteReturnsAnIncompleteTaskBeforeTheWriterIsReleased()
     {
         var original = DownloadTask.Create(new DownloadTaskId("background-write"),

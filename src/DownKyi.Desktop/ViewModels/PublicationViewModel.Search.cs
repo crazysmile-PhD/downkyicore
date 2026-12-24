@@ -82,14 +82,16 @@ internal partial class PublicationViewModel
         }
 
         IsEnabled = false;
-        SearchCommand.NotifyCanExecuteChanged();
+        if (Medias.Count > 0) Medias.Clear();
+        IsSelectAll = false;
         LoadingVisibility = true;
         NoDataVisibility = false;
         _hasLoadedPage = false;
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
-        var tab = TabHeaders[SelectTabId];
         try
         {
+            IReadOnlyList<PublicationMedia> medias;
+            int pageCount;
             if (_dynamicVideoMode)
             {
                 if (!_dynamicOffsets.TryGetValue(current, out var offset))
@@ -103,43 +105,37 @@ internal partial class PublicationViewModel
                     cancellationToken).ConfigureAwait(true);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                Medias.Clear();
-                Medias.AddRange(dynamicPage.Medias);
-                IsSelectAll = false;
-                LoadingVisibility = false;
-                NoDataVisibility = dynamicPage.Medias.Count == 0;
-                _hasLoadedPage = true;
-                Pager.Count = current + (dynamicPage.HasMore ? 1 : 0);
+                medias = dynamicPage.Medias;
+                pageCount = current;
                 if (dynamicPage.HasMore)
                 {
-                    _dynamicOffsets[current + 1] = dynamicPage.NextOffset;
+                    pageCount++;
+                    _dynamicOffsets[pageCount] = dynamicPage.NextOffset;
                 }
-
-                return;
             }
-
-            var page = await _userSpaceCoordinator.LoadPublicationPageAsync(
-                _mid,
-                current,
-                VideoNumberInPage,
-                tab.Id,
-                _activeSearchText,
-                cancellationToken).ConfigureAwait(true);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            Medias.Clear();
-            Medias.AddRange(page.Medias);
-            IsSelectAll = false;
-            LoadingVisibility = false;
-            NoDataVisibility = page.Medias.Count == 0;
-            _hasLoadedPage = true;
-
-            var pageCount = Math.Max(1, (int)Math.Ceiling((double)page.TotalCount / VideoNumberInPage));
-            Pager.Count = Math.Max(current, pageCount);
-            if (string.IsNullOrEmpty(_activeSearchText))
+            else
             {
-                tab.SubTitle = page.TotalCount.ToString(CultureInfo.CurrentCulture);
+                var tab = TabHeaders[SelectTabId];
+                var page = await _userSpaceCoordinator.LoadPublicationPageAsync(
+                    _mid,
+                    current,
+                    VideoNumberInPage,
+                    tab.Id,
+                    _activeSearchText,
+                    cancellationToken).ConfigureAwait(true);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                medias = page.Medias;
+                pageCount = Math.Max(current, (int)Math.Ceiling((double)page.TotalCount / VideoNumberInPage));
+                if (string.IsNullOrEmpty(_activeSearchText))
+                {
+                    tab.SubTitle = page.TotalCount.ToString(CultureInfo.CurrentCulture);
+                }
             }
+
+            Medias.AddRange(medias);
+            _hasLoadedPage = true;
+            Pager.Count = pageCount;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -148,14 +144,16 @@ internal partial class PublicationViewModel
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
-            LoadingVisibility = false;
-            NoDataVisibility = Medias.Count == 0;
             _logger.LogErrorMessage("Publication page loading failed.", e);
         }
         finally
         {
-            IsEnabled = true;
-            SearchCommand.NotifyCanExecuteChanged();
+            if (_loadCancellation?.Token == cancellationToken)
+            {
+                LoadingVisibility = false;
+                NoDataVisibility = Medias.Count == 0;
+                IsEnabled = true;
+            }
         }
     }
 

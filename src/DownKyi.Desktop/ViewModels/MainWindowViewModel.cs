@@ -182,14 +182,13 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _clipboardMonitor.Changed += ClipboardMonitorOnChanged;
         _navigationService.Navigate(pendingStartupNavigation
             ?? new AppNavigationRequest(AppRoute.Index, Parameter: "start"));
-        if (!string.IsNullOrWhiteSpace(pendingStartupInput)
-            && MainContent is IndexViewModel index)
-        {
-            index.InputText = pendingStartupInput;
-        }
-
         if (!string.IsNullOrWhiteSpace(pendingStartupInput))
         {
+            if (MainContent is IndexViewModel index)
+            {
+                index.InputText = pendingStartupInput;
+            }
+
             _searchService.BiliInput(
                 pendingStartupInput,
                 AppRoute.Index,
@@ -468,8 +467,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             var about = _settingsStore.Current.About;
-            var isAutoUpdate = about.AutoUpdateWhenLaunch != AllowStatus.Yes;
-            if (isAutoUpdate) return;
+            if (about.AutoUpdateWhenLaunch != AllowStatus.Yes) return;
             var release = await _versionChecker
                 .GetLatestReleaseAsync(
                     about.IsReceiveBetaVersion == AllowStatus.Yes,

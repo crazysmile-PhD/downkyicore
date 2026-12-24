@@ -165,16 +165,17 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             AppRoute.SeasonsSeries));
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand =>
-        _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-    private void ExecuteSelectAllCommand(object parameter)
+    private void ExecuteSelectAllCommand()
     {
+        var selected = IsSelectAll;
         foreach (var item in Medias)
         {
-            item.IsSelected = IsSelectAll;
+            item.IsSelected = selected;
         }
     }
 
@@ -195,7 +196,7 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
 
     public DownKyiAsyncDelegateCommand AddToDownloadCommand =>
         _addToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
-            () => AddToDownloadAsync(true),
+            () => AddToDownloadAsync(onlySelected: true),
             _logger,
             executionGate: DownloadCommandGate,
             executionRejected: ShowDownloadPreparationConflict);
@@ -204,7 +205,7 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
 
     public DownKyiAsyncDelegateCommand AddAllToDownloadCommand =>
         _addAllToDownloadCommand ??= new DownKyiAsyncDelegateCommand(
-            AddAllToDownloadAsync,
+            () => AddToDownloadAsync(onlySelected: false),
             _logger,
             executionGate: DownloadCommandGate,
             executionRejected: ShowDownloadPreparationConflict);
@@ -244,53 +245,25 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
     private async Task AddToDownloadAsync(bool onlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        var items = Medias
-            .Select(media => new SeasonsSeriesDownloadItem(
-                media.Bvid,
-                media.IsSelected,
-                media.Title,
-                Title))
-            .ToArray();
         try
         {
-            var result = await _coordinator
-                .AddToDownloadAsync(
-                    items,
-                    onlySelected,
-                    cancellationToken)
-                .ConfigureAwait(true);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (result == null)
+            ContentDownloadBatchResult? result;
+            if (onlySelected)
             {
-                return;
+                var items = Medias
+                    .Where(static media => media.IsSelected)
+                    .Select(media => new SeasonsSeriesDownloadItem(media.Bvid, true, media.Title, Title))
+                    .ToArray();
+                result = await _coordinator.AddToDownloadAsync(items, onlySelected, cancellationToken)
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                result = await _coordinator
+                    .AddAllToDownloadAsync(_mid, _id, _kind, VideoNumberInPage, Title, cancellationToken)
+                    .ConfigureAwait(true);
             }
 
-            Notifications.Show(ContentDownloadNotificationFormatter.Format(result.Value));
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException
-            or ArgumentException or FormatException or Newtonsoft.Json.JsonException)
-        {
-            _logger.LogErrorMessage("Season or series download preparation failed.", e);
-            Notifications.Show(e.Message);
-        }
-        finally
-        {
-            ReleaseCancellationSource(ref _downloadCancellation, cancellationToken);
-        }
-    }
-
-    private async Task AddAllToDownloadAsync()
-    {
-        var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        try
-        {
-            var result = await _coordinator
-                .AddAllToDownloadAsync(_mid, _id, _kind, VideoNumberInPage, Title, cancellationToken)
-                .ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
             if (result != null)
             {
@@ -314,11 +287,10 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
         }
     }
 
-    private async Task<bool> LoadNextPageAsync(
+    private async Task LoadNextPageAsync(
         bool reset,
         int loadVersion,
-        CancellationToken cancellationToken,
-        bool showLoadingMore = true)
+        CancellationToken cancellationToken)
     {
         var lockTaken = false;
         try
@@ -328,13 +300,13 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             if (loadVersion != Volatile.Read(ref _loadVersion)
                 || (!reset && !_hasMorePages))
             {
-                return false;
+                return;
             }
 
             _isLoadingPage = true;
             _loadMoreCommand?.NotifyCanExecuteChanged();
             LoadingVisibility = reset;
-            LoadingMoreVisibility = !reset && showLoadingMore;
+            LoadingMoreVisibility = !reset;
             if (reset)
             {
                 NoDataVisibility = false;
@@ -353,7 +325,7 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             cancellationToken.ThrowIfCancellationRequested();
             if (loadVersion != Volatile.Read(ref _loadVersion))
             {
-                return false;
+                return;
             }
 
             if (!string.IsNullOrWhiteSpace(page.Title))
@@ -375,12 +347,10 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
             _hasMorePages = newMedia.Length > 0 && Medias.Count < page.TotalCount;
             IsSelectAll = Medias.Count > 0 && Medias.All(media => media.IsSelected);
             NoDataVisibility = Medias.Count == 0;
-
-            return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException
             or ArgumentException or FormatException or Newtonsoft.Json.JsonException)
@@ -395,8 +365,6 @@ internal class SeasonsSeriesDetailViewModel : ViewModelBase
 
                 Notifications.Show(e.Message);
             }
-
-            return false;
         }
         finally
         {

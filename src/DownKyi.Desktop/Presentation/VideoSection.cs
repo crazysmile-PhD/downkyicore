@@ -7,6 +7,8 @@ internal class VideoSection : ObservableObject
 {
     public long Id { get; set; }
 
+    public int? SourcePageCount { get; init; }
+
     private string _title = string.Empty;
 
     public string Title

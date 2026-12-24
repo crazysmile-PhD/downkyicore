@@ -91,6 +91,39 @@ public sealed class UserSpaceLazyLoadingTests
     }
 
     [AvaloniaFact]
+    public async Task UserSpaceListsPublishOneCompletePagePerResponse()
+    {
+        using var fixture = new Fixture();
+        fixture.Navigation.Navigate(new AppNavigationRequest(AppRoute.UserSpace, AppRoute.Index, 42L));
+        fixture.Coordinator.Overview.SetResult(new UserSpaceOverviewSnapshot([], null, null));
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        fixture.Parent.TabLeftBannersCommand.Execute(fixture.Parent.TabLeftBanners.Single(tab => tab.Id == 3));
+        var favorites = Assert.IsType<FavoritesViewModel>(fixture.Navigation.GetActiveView(AppNavigationRegion.UserSpace));
+        var folderSizes = new List<int>();
+        ((System.Collections.Specialized.INotifyCollectionChanged)favorites.Favorites).CollectionChanged +=
+            (_, _) => folderSizes.Add(favorites.Favorites.Count);
+        fixture.Coordinator.FolderRequests[0].Response.SetResult(new UserSpaceFavoriteFolderPage(
+            [Folder(1, "first"), Folder(2, "second")], 1));
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.Equal([2], folderSizes);
+
+        fixture.Parent.TabLeftBannersCommand.Execute(fixture.Parent.TabLeftBanners.Single(tab => tab.Id == 2));
+        var collections = Assert.IsType<UserSpaceSeasonsSeriesViewModel>(fixture.Navigation.GetActiveView(AppNavigationRegion.UserSpace));
+        var collectionSizes = new List<int>();
+        collections.SeasonsSeries.CollectionChanged += (_, _) => collectionSizes.Add(collections.SeasonsSeries.Count);
+        fixture.Coordinator.Collections.SetResult(new UserSpaceSeasonsPage(new SpaceSeasonsSeries
+        {
+            SeasonsList = [new SpaceSeasons { Meta = new SpaceSeasonsMeta { SeasonId = 5, Total = 2 } }, new SpaceSeasons()],
+            SeriesList = [new SpaceSeries { Meta = new SpaceSeriesMeta { SeriesId = 6, Total = 1, Cover = "cover" } }]
+        }, 1));
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.Equal([2], collectionSizes);
+        Assert.Equal([5L, 6L], collections.SeasonsSeries.Select(item => item.Id));
+        Assert.Equal("avares://DownKyi.Desktop/Resources/video-placeholder.png", collections.SeasonsSeries[0].Cover);
+        Assert.Equal("cover", collections.SeasonsSeries[1].Cover);
+    }
+
+    [AvaloniaFact]
     public async Task FailedSectionShowsRetryAndSuccessfulEmptyPageShowsEmptyState()
     {
         using var fixture = new Fixture();
@@ -172,6 +205,7 @@ public sealed class UserSpaceLazyLoadingTests
             Navigation.Dispose();
             _settings.Dispose();
             Coordinator.Overview.TrySetResult(new UserSpaceOverviewSnapshot([], null, null));
+            Coordinator.Collections.TrySetResult(new UserSpaceSeasonsPage(new SpaceSeasonsSeries(), 1));
             foreach (var request in Coordinator.FolderRequests)
                 request.Response.TrySetResult(new UserSpaceFavoriteFolderPage([], 1));
         }
@@ -181,6 +215,7 @@ public sealed class UserSpaceLazyLoadingTests
     {
         public int ProfileRequests { get; private set; }
         public int CollectionRequests { get; private set; }
+        public TaskCompletionSource<UserSpaceSeasonsPage> Collections { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Func<long, CancellationToken, Task<UserSpaceProfileSnapshot>> ProfileHandler { get; set; } =
             (mid, _) => Task.FromResult(new UserSpaceProfileSnapshot(new UserInfoForSpace { Mid = mid, Name = "fixture", Level = 0 }, ""));
         public TaskCompletionSource<UserSpaceOverviewSnapshot> Overview { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -196,7 +231,7 @@ public sealed class UserSpaceLazyLoadingTests
             return request.Response.Task;
         }
         public Task<UserSpaceSeasonsPage> LoadSeasonsSeriesPageAsync(long mid, int page, int pageSize, CancellationToken cancellationToken)
-        { CollectionRequests++; return Task.FromResult(new UserSpaceSeasonsPage(new SpaceSeasonsSeries(), 1)); }
+        { CollectionRequests++; return Collections.Task; }
     }
     private sealed record FolderRequest(long Mid, int Page, int PageSize, TaskCompletionSource<UserSpaceFavoriteFolderPage> Response, CancellationToken Token);
     private sealed class InteractionStub(IAppNavigationService navigation) : IDesktopInteractionContext

@@ -32,6 +32,42 @@ public sealed class DownloadBatchCommandTests
         Assert.False(item.IsFailureDetailsExpanded);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SingleTaskToggleRejectsRepeatedClicksWhileKeepingDeleteAvailable(bool resume)
+    {
+        var coordinator = new BlockingCoordinator();
+        using var viewModel = new DownloadingViewModel(
+            new TestDesktopInteractionContext(),
+            new DownloadListState(),
+            coordinator,
+            NullLogger<DownloadingViewModel>.Instance);
+        var item = new DownloadingItem
+        {
+            Downloading = new Downloading { DownloadStatus = resume ? DownloadStatus.Pause : DownloadStatus.Downloading }
+        };
+
+        var toggle = viewModel.ToggleDownloadingCommand;
+        var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        toggle.CanExecuteChanged += (_, _) =>
+        {
+            if (toggle.CanExecute(item)) available.TrySetResult();
+        };
+        toggle.Execute(null);
+        Assert.True(toggle.CanExecute(item));
+        toggle.Execute(item);
+        Assert.False(toggle.CanExecute(item));
+        Assert.True(viewModel.DeleteCommand.CanExecute(item));
+        toggle.Execute(item);
+
+        Assert.Same(item, Assert.Single(coordinator.Toggled));
+        coordinator.AllowCompletion.TrySetResult();
+        await available.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(toggle.CanExecute(item));
+        Assert.Single(coordinator.Toggled);
+    }
+
     [Fact]
     public void PauseResumePauseClicksAreAllForwardedWhileEarlierBatchesRun()
     {
@@ -53,21 +89,18 @@ public sealed class DownloadBatchCommandTests
     private sealed class BlockingCoordinator : IDownloadManagerCoordinator
     {
         public List<string> Operations { get; } = [];
+        public List<DownloadingItem> Toggled { get; } = [];
 
         public TaskCompletionSource AllowCompletion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task PauseAllAsync(
-            IEnumerable<DownloadingItem> items,
-            CancellationToken cancellationToken = default)
+        public Task PauseAllAsync(CancellationToken cancellationToken = default)
         {
             Operations.Add("pause");
             return AllowCompletion.Task;
         }
 
-        public Task ResumeAllAsync(
-            IEnumerable<DownloadingItem> items,
-            CancellationToken cancellationToken = default)
+        public Task ResumeAllAsync(CancellationToken cancellationToken = default)
         {
             Operations.Add("resume");
             return AllowCompletion.Task;
@@ -75,7 +108,11 @@ public sealed class DownloadBatchCommandTests
 
         public Task ToggleAsync(
             DownloadingItem item,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            Toggled.Add(item);
+            return AllowCompletion.Task;
+        }
 
         public Task DeleteAsync(
             DownloadingItem item,

@@ -89,6 +89,25 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         CancellationToken cancellationToken) =>
         MutateAsync(taskId, static (task, now) => task.Start(now), cancellationToken);
 
+    public Task<OperationResult<DownloadTask>> ResumeAndStartAsync(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken) =>
+        MutateAsync(
+            taskId,
+            static _ => true,
+            static (task, now) => task.ResumeAndStart(now),
+            cancellationToken,
+            retryOnConflict: false);
+
+    public Task<OperationResult<DownloadTask>> QueueResumeAsync(
+        DownloadTaskId taskId,
+        CancellationToken cancellationToken) =>
+        MutateAsync(
+            taskId,
+            static task => task.Phase is DownloadPhase.Paused or DownloadPhase.Pausing or DownloadPhase.Queued,
+            static (task, now) => task.Resume(now),
+            cancellationToken);
+
     public Task<OperationResult<DownloadTask>> PauseAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken) =>
@@ -418,7 +437,8 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         DownloadTaskId taskId,
         Func<DownloadTask, bool> shouldTransition,
         Func<DownloadTask, DateTimeOffset, OperationResult<DownloadTask>> transition,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool retryOnConflict = true)
     {
         ArgumentNullException.ThrowIfNull(taskId);
         ArgumentNullException.ThrowIfNull(shouldTransition);
@@ -462,7 +482,7 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
                             cancellationToken)
                         .ConfigureAwait(false)
                     : await _store
-                        .UpdateAsync(updated, current.Version, cancellationToken)
+                        .UpdateFromAsync(current, updated, cancellationToken)
                         .ConfigureAwait(false);
                 if (storeResult.IsSuccess)
                 {
@@ -474,7 +494,7 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
                     return OperationResult.Success(updated);
                 }
 
-                if (storeResult.Error?.Code != "download.store.conflict")
+                if (!retryOnConflict || storeResult.Error?.Code != "download.store.conflict")
                 {
                     return OperationResult.Failure<DownloadTask>(RequireError(storeResult));
                 }

@@ -50,58 +50,42 @@ internal sealed class DownloadTaskQueueGateway :
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(runtime);
-        DownloadTaskId[] pending;
-        lock (_sync)
+        while (true)
         {
-            if (!ReferenceEquals(_runtime, runtime)
-                || _state != DownloadRuntimeState.Attaching)
+            DownloadTaskId[] pending;
+            lock (_sync)
             {
-                throw new InvalidOperationException("The download runtime is not attached for startup.");
+                if (!ReferenceEquals(_runtime, runtime) || _state != DownloadRuntimeState.Attaching)
+                {
+                    throw new InvalidOperationException("The download runtime is not attached for startup.");
+                }
+
+                if (_pending.Count == 0)
+                {
+                    _state = DownloadRuntimeState.Ready;
+                    _startupOutcome.TrySetResult(DownloadRuntimeStartupOutcome.Ready());
+                    return;
+                }
+
+                pending = [.. _pending];
+                _pending.Clear();
             }
 
-            pending = [.. _pending];
-            _pending.Clear();
-        }
-
-        try
-        {
-            while (true)
+            try
             {
                 foreach (var taskId in pending)
                 {
                     await runtime.EnqueueAsync(taskId, cancellationToken).ConfigureAwait(false);
                 }
-
+            }
+            catch
+            {
                 lock (_sync)
                 {
-                    if (_pending.Count == 0)
-                    {
-                        _state = DownloadRuntimeState.Ready;
-                        _startupOutcome.TrySetResult(DownloadRuntimeStartupOutcome.Ready());
-                        return;
-                    }
-
-                    pending = [.. _pending];
-                    _pending.Clear();
+                    _pending.UnionWith(pending);
                 }
+                throw;
             }
-        }
-        catch
-        {
-            lock (_sync)
-            {
-                if (ReferenceEquals(_runtime, runtime))
-                {
-                    _state = DownloadRuntimeState.Attaching;
-                }
-
-                foreach (var taskId in pending)
-                {
-                    _pending.Add(taskId);
-                }
-            }
-
-            throw;
         }
     }
 
@@ -113,10 +97,7 @@ internal sealed class DownloadTaskQueueGateway :
             if (ReferenceEquals(_runtime, runtime))
             {
                 _runtime = null;
-                if (_state != DownloadRuntimeState.Faulted)
-                {
-                    _state = DownloadRuntimeState.Initializing;
-                }
+                _state = DownloadRuntimeState.Initializing;
             }
         }
     }
@@ -192,10 +173,23 @@ internal sealed class DownloadTaskQueueGateway :
                     _startupOutcome.TrySetResult(
                         DownloadRuntimeStartupOutcome.Faulted(_terminalFailure));
                 }
+                throw CreateUnavailableException();
             }
-
-            throw CreateUnavailableException();
         }
+    }
+
+    public Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(taskId);
+        cancellationToken.ThrowIfCancellationRequested();
+        IDownloadRuntime? runtime;
+        lock (_sync)
+        {
+            if (_state == DownloadRuntimeState.Faulted) throw CreateUnavailableException();
+            runtime = _state == DownloadRuntimeState.Ready ? _runtime : null;
+        }
+
+        return runtime?.TryResumeAsync(taskId, cancellationToken) ?? Task.FromResult(false);
     }
 
     public Task<bool> CancelAsync(DownloadTaskId taskId)

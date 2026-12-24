@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -12,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Infrastructure.Downloads;
+using DownKyi.Platform;
 using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
@@ -24,6 +26,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     internal static readonly TimeSpan DefaultReadStallTimeout = TimeSpan.FromSeconds(60);
 
     private const int BufferSize = 256 * 1024;
+    private readonly BuiltinRangeOpening? _opening;
     private readonly Uri _address;
     private readonly HttpMessageInvoker _http;
     private readonly DownloadRequestHeaders _headers;
@@ -54,9 +57,11 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         Action<int>? planCreated = null,
         Action<bool>? networkReadStateChanged = null,
         Action<int>? networkBytesReceived = null,
-        BuiltinRangeSchedulingPolicy? schedulingPolicy = null)
+        BuiltinRangeSchedulingPolicy? schedulingPolicy = null,
+        BuiltinRangeOpening? opening = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
+        _opening = opening;
         _address = address ?? throw new ArgumentNullException(nameof(address));
         _headers = headers ?? throw new ArgumentNullException(nameof(headers));
         ArgumentOutOfRangeException.ThrowIfLessThan(parallelCount, 1);
@@ -82,15 +87,15 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         string targetFile,
         long expectedBytes,
         CancellationToken cancellationToken,
-        string? diagnosticContext = null)
+        string? diagnosticContext = null,
+        DownloadRangeProbe? addressProbe = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetFile);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedBytes);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var recovered = TryRecoverCompletedTarget(targetFile, expectedBytes);
-        if (recovered != null)
+        if (_opening == null && TryRecoverCompletedTarget(targetFile, expectedBytes) is { } recovered)
         {
             return recovered;
         }
@@ -98,7 +103,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         var sequentialExpectedBytes = expectedBytes;
         try
         {
-            var probe = await ProbeAsync(expectedBytes, cancellationToken).ConfigureAwait(false);
+            var probe = await GetProbeAsync(addressProbe, expectedBytes, cancellationToken).ConfigureAwait(false);
             sequentialExpectedBytes = probe.TotalBytes;
             return await DownloadCoreAsync(
                 targetFile,
@@ -110,11 +115,61 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             _logger.LogWarningMessage(
                 $"Built-in range transfer was rejected by the media server; " +
                 $"fallback=sequential; {(diagnosticContext == null ? string.Empty : diagnosticContext + "; ")}{exception.FormatDiagnostic()}");
+            if (_opening != null) await _opening.DisposeAsync().ConfigureAwait(false);
             return await DownloadSequentialAsync(
                 targetFile,
                 sequentialExpectedBytes,
                 cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async ValueTask<BuiltinRangeProbe> GetProbeAsync(
+        DownloadRangeProbe? addressProbe, long expectedBytes, CancellationToken token)
+    {
+        if (addressProbe != null && (expectedBytes == 0 || addressProbe.TotalBytes == expectedBytes))
+        {
+            return new BuiltinRangeProbe(addressProbe.TotalBytes, true, BuiltinRangeResourceIdentity.Create(
+                _address, addressProbe.ETag, addressProbe.LastModified, addressProbe.Date));
+        }
+
+        if (_opening?.Range is { } range && (expectedBytes == 0 || range.TotalBytes == expectedBytes) &&
+            (range.Validator == null || _opening.Checkpoint?.Identity?.AddressHash == BuiltinRangeResourceIdentity.HashAddress(_address)))
+        {
+            if (!range.Attempted)
+            {
+                using var request = range.CreateRequest(_address, _headers);
+                var response = await SendWithStallTimeoutAsync(request, token).ConfigureAwait(false);
+                if (!range.TryAccept(response)) response.Dispose();
+            }
+
+            if (range.Response is { } first)
+            {
+                return new BuiltinRangeProbe(range.TotalBytes, true, BuiltinRangeResourceIdentity.Create(_address, first));
+            }
+        }
+
+        return await ProbeAsync(expectedBytes, token).ConfigureAwait(false);
+    }
+
+    internal static FileStream OpenStorage(string partialFile, bool resume)
+    {
+        if (resume && (File.GetAttributes(partialFile) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("The built-in partial file cannot be a redirected file.");
+        }
+
+        if (!resume && Path.GetDirectoryName(partialFile) is { Length: > 0 } directory)
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        return new FileStream(
+            partialFile,
+            resume ? FileMode.Open : FileMode.CreateNew,
+            FileAccess.ReadWrite,
+            FileShare.Read,
+            BufferSize,
+            FileOptions.Asynchronous | FileOptions.RandomAccess);
     }
 
     private async Task<BuiltinRangeDownloadResult> DownloadCoreAsync(
@@ -128,30 +183,27 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             return recovered;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var partialFile = $"{targetFile}.download";
-        var state = await LoadOrCreateStateAsync(
-            partialFile,
-            probe.TotalBytes,
-            probe.SupportsRanges,
-            probe.ResourceIdentity,
-            cancellationToken).ConfigureAwait(false);
+        var resume = _opening?.Storage != null || File.Exists(partialFile);
+        var storage = _opening?.Storage ?? OpenStorage(partialFile, resume);
+        await using var storageLifetime = storage.ConfigureAwait(false);
+        var sparse = resume
+            ? (File.GetAttributes(storage.SafeFileHandle) & FileAttributes.SparseFile) != 0
+            : WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: true);
+        var state = resume
+            ? await LoadResumeStateAsync(storage, probe.TotalBytes, probe.SupportsRanges, probe.ResourceIdentity, cancellationToken)
+                .ConfigureAwait(false)
+            : CreateFreshState(storage, probe);
         _planCreated?.Invoke(state.Chunks.Length);
+        var receivedBytes = state.Chunks.Sum(static chunk => chunk.Position);
         _logger.LogInformationMessage(
             $"Built-in range plan; ranges={probe.SupportsRanges}; " +
             $"validator={probe.ResourceIdentity.HasContinuityValidator}; " +
             $"workers={Math.Min(_parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
-            $"retainedBytes={state.Chunks.Sum(static chunk => chunk.Position)}.");
-        var receivedBytes = state.Chunks.Sum(static chunk => chunk.Position);
+            $"retainedBytes={receivedBytes}.");
         _progress(receivedBytes, probe.TotalBytes);
 
-        var storage = new FileStream(
-            partialFile,
-            FileMode.Open,
-            FileAccess.ReadWrite,
-            FileShare.Read,
-            BufferSize,
-            FileOptions.Asynchronous | FileOptions.RandomAccess);
-        await using var storageLifetime = storage.ConfigureAwait(false);
         try
         {
             receivedBytes = await DownloadPendingChunksAsync(
@@ -160,6 +212,16 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 probe.SupportsRanges,
                 receivedBytes,
                 cancellationToken).ConfigureAwait(false);
+
+            if (state.Chunks.Any(static chunk => !chunk.IsComplete))
+            {
+                throw new HttpIOException(
+                    HttpRequestError.ResponseEnded,
+                    "The range queue ended before every segment completed.");
+            }
+
+            await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
+            storage.SetLength(probe.TotalBytes);
         }
         catch
         {
@@ -179,15 +241,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             throw;
         }
 
-        if (state.Chunks.Any(static chunk => !chunk.IsComplete))
-        {
-            throw new HttpIOException(
-                HttpRequestError.ResponseEnded,
-                "The range queue ended before every segment completed.");
-        }
-
-        storage.SetLength(probe.TotalBytes);
-        await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
+        if (sparse) WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: false);
         await storage.DisposeAsync().ConfigureAwait(false);
         File.Move(partialFile, targetFile, overwrite: false);
         _progress(probe.TotalBytes, probe.TotalBytes);
@@ -333,12 +387,14 @@ internal sealed class BuiltinRangeDownloader : IDisposable
 
     internal static IReadOnlyList<BuiltinRangeChunk> CreateChunks(
         long totalBytes,
-        long segmentSize = DefaultSegmentSize)
+        long segmentSize = DefaultSegmentSize,
+        long? openingEnd = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(totalBytes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(segmentSize, 1);
         var chunks = new List<BuiltinRangeChunk>();
-        for (var start = 0L; start < totalBytes; start = checked(start + segmentSize))
+        if (openingEnd.HasValue) chunks.Add(new BuiltinRangeChunk(0, openingEnd.Value, 0));
+        for (var start = (openingEnd ?? -1) + 1; start < totalBytes; start = checked(start + segmentSize))
         {
             var end = Math.Min(totalBytes - 1, checked(start + segmentSize - 1));
             chunks.Add(new BuiltinRangeChunk(start, end, position: 0));
@@ -360,9 +416,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         bool supportsRanges;
         if (response.StatusCode == HttpStatusCode.PartialContent)
         {
-            var contentRange = response.Content.Headers.ContentRange;
-            if (contentRange is not { From: 0, To: 0, Length: > 0 }
-                || !string.Equals(contentRange.Unit, "bytes", StringComparison.OrdinalIgnoreCase))
+            if (DownloadRangeProbe.ReadLength(response.Content.Headers.ContentRange) is not { } length)
             {
                 throw new BuiltinRangeProtocolException(
                     "The range probe returned an invalid Content-Range header.",
@@ -371,7 +425,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                         expectedBytes));
             }
 
-            totalBytes = contentRange.Length.Value;
+            totalBytes = length;
             supportsRanges = true;
         }
         else if (response.StatusCode == HttpStatusCode.OK)
@@ -407,38 +461,16 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             BuiltinRangeResourceIdentity.Create(_address, response));
     }
 
-    private async Task<BuiltinRangeResumeState> LoadOrCreateStateAsync(
-        string partialFile,
+    private async Task<BuiltinRangeResumeState> LoadResumeStateAsync(
+        FileStream stream,
         long totalBytes,
         bool supportsRanges,
         BuiltinRangeResourceIdentity resourceIdentity,
         CancellationToken cancellationToken)
     {
-        if (!File.Exists(partialFile))
-        {
-            return await CreateFreshStateAsync(
-                partialFile,
-                totalBytes,
-                supportsRanges,
-                resourceIdentity,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        if ((File.GetAttributes(partialFile) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new IOException("The built-in partial file cannot be a redirected file.");
-        }
-
-        var stream = new FileStream(
-            partialFile,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite,
-            BufferSize,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-        await using var streamLifetime = stream.ConfigureAwait(false);
-        var (chunks, persistedIdentity) = await BuiltinRangeCheckpoint.ReadAsync(
-            stream, totalBytes, cancellationToken).ConfigureAwait(false);
+        var (chunks, persistedIdentity) = _opening?.Checkpoint is { } saved && saved.Chunks[^1].End == totalBytes - 1
+            ? saved
+            : await BuiltinRangeCheckpoint.ReadAsync(stream, totalBytes, cancellationToken).ConfigureAwait(false);
 
         var hasResumedBytes = chunks.Any(static chunk => chunk.Position > 0);
         if (!supportsRanges && (hasResumedBytes || chunks.Length != 1))
@@ -488,46 +520,18 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             resourceIdentity);
     }
 
-    private async Task<BuiltinRangeResumeState> CreateFreshStateAsync(
-        string partialFile,
-        long totalBytes,
-        bool supportsRanges,
-        BuiltinRangeResourceIdentity resourceIdentity,
-        CancellationToken cancellationToken)
+    private BuiltinRangeResumeState CreateFreshState(FileStream storage, BuiltinRangeProbe probe)
     {
-        var directory = Path.GetDirectoryName(partialFile);
-        if (!string.IsNullOrWhiteSpace(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        var adaptiveSegmentSize = CalculateAdaptiveSegmentSize(
-            totalBytes,
-            _parallelCount,
-            _segmentSize);
-        var chunks = supportsRanges && resourceIdentity.HasContinuityValidator
-            ? CreateChunks(totalBytes, adaptiveSegmentSize).ToArray()
+        var totalBytes = probe.TotalBytes;
+        var chunks = probe.SupportsRanges && probe.ResourceIdentity.HasContinuityValidator
+            ? CreateChunks(totalBytes, CalculateAdaptiveSegmentSize(totalBytes, _parallelCount, _segmentSize),
+                _opening?.Range is { Start: 0, Response: not null } first ? first.End : null).ToArray()
             : [new BuiltinRangeChunk(0, totalBytes - 1, position: 0)];
-        var stream = new FileStream(
-            partialFile,
-            FileMode.CreateNew,
-            FileAccess.ReadWrite,
-            FileShare.Read,
-            BufferSize,
-            FileOptions.Asynchronous | FileOptions.RandomAccess);
-        await using (var streamLifetime = stream.ConfigureAwait(false))
-        {
-            stream.SetLength(totalBytes);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return new BuiltinRangeResumeState(
-            totalBytes,
-            chunks,
-            resourceIdentity);
+        storage.SetLength(totalBytes);
+        return new BuiltinRangeResumeState(totalBytes, chunks, probe.ResourceIdentity);
     }
 
-    private static long CalculateAdaptiveSegmentSize(
+    internal static long CalculateAdaptiveSegmentSize(
         long totalBytes,
         int parallelCount,
         long segmentSize) =>
@@ -749,6 +753,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     private async Task ObserveTransferAsync(
         FileStream storage, BuiltinRangeResumeState state, Task workers, CancellationTokenSource lifetime)
     {
+        if (workers.IsCompleted) return;
+
         var cancellationToken = lifetime.Token;
         using var timer = new PeriodicTimer(_schedulingPolicy.PollInterval, Clock);
         var lastCheckpoint = Clock.GetTimestamp();
@@ -812,32 +818,32 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         var won = false;
         try
         {
-            if (await Task.WhenAny(primary, activity.HedgeRequested.Task).ConfigureAwait(false) != primary)
+            if (await Task.WhenAny(primary, activity.HedgeRequested.Task).ConfigureAwait(false) == primary)
+            {
+                await primary.ConfigureAwait(false);
+                return;
+            }
+
+            try
             {
                 var hedge = await activity.HedgeRequested.Task.ConfigureAwait(false);
                 won = await RaceChunkAsync(storage, state, chunk, primary, lifetime,
                     reportBytes, hedge, cancellationToken).ConfigureAwait(false);
-                return;
             }
-
-            await primary.ConfigureAwait(false);
-        }
-        finally
-        {
-            try
+            finally
             {
                 await lifetime.CancelAsync().ConfigureAwait(false);
                 await ObserveRevokedWorkerAsync(primary, lifetime.Token).ConfigureAwait(false);
             }
-            finally
+        }
+        finally
+        {
+            var hedge = activity.Finish();
+            if (hedge != null)
             {
-                var hedge = activity.Finish();
-                if (hedge != null)
-                {
-                    _schedulingPolicy.Complete(hedge, won);
-                    _logger.LogInformationMessage($"Speculative range settled; won={won}; " +
-                        $"bodyBytes={hedge.BytesReceived}; reservedBytes={hedge.ReservedBytes}.");
-                }
+                _schedulingPolicy.Complete(hedge, won);
+                _logger.LogInformationMessage($"Speculative range settled; won={won}; " +
+                    $"bodyBytes={hedge.BytesReceived}; reservedBytes={hedge.ReservedBytes}.");
             }
         }
     }
@@ -918,9 +924,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     {
         using var request = CreateRequest(start, end, state.ResourceIdentity.IfRangeValue);
         using var response = await SendWithStallTimeoutAsync(request, cancellationToken).ConfigureAwait(false);
-        ValidateChunkResponse(response, start, end, state.TotalBytes, true, state.ResourceIdentity);
-        if (state.ResourceIdentity.CompareContinuity(BuiltinRangeResourceIdentity.Create(_address, response))
-            != BuiltinRangeContinuity.Match)
+        var continuity = ValidateChunkResponse(response, start, end, state.TotalBytes, true, state.ResourceIdentity);
+        if (continuity != BuiltinRangeContinuity.Match)
         {
             throw new BuiltinResumeRejectedException(
                 "A speculative range must confirm the same resource version.",
@@ -959,15 +964,22 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         {
             _logger.LogDebugMessage("Revoked range worker acknowledged cancellation.");
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or TimeoutException)
+        catch (Exception exception) when (exception is not BuiltinResumeRejectedException &&
+            exception is HttpRequestException or IOException or TimeoutException)
         {
-            if (exception is BuiltinResumeRejectedException)
-            {
-                throw;
-            }
-
             _logger.LogDebugMessage($"Revoked range joined; failure={exception.GetType().Name}.", exception);
         }
+    }
+
+    private async Task<HttpResponseMessage> OpenChunkAsync(
+        long start, long end, bool supportsRanges, string? validator,
+        BuiltinRangeActivity? activity, CancellationToken cancellationToken)
+    {
+        if (supportsRanges && _opening?.Range?.TakeResponse(start, end) is { } first) return first;
+        using var request = supportsRanges
+            ? CreateRequest(start, end, validator)
+            : CreateRequest(rangeStart: null, rangeEnd: null);
+        return await SendWithStallTimeoutAsync(request, cancellationToken, activity).ConfigureAwait(false);
     }
 
     private async Task DownloadChunkBodyAsync(
@@ -980,13 +992,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         BuiltinRangeActivity? activity = null)
     {
         var requestStart = checked(chunk.Start + chunk.Position);
-        using var request = supportsRanges
-            ? CreateRequest(
-                requestStart,
-                chunk.End,
-                state.ResourceIdentity.IfRangeValue)
-            : CreateRequest(rangeStart: null, rangeEnd: null);
-        using var response = await SendWithStallTimeoutAsync(request, cancellationToken, activity)
+        using var response = await OpenChunkAsync(
+            requestStart, chunk.End, supportsRanges, state.ResourceIdentity.IfRangeValue, activity, cancellationToken)
             .ConfigureAwait(false);
         activity?.HeadersReceived();
         ValidateChunkResponse(
@@ -1184,7 +1191,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         long? rangeStart, long? rangeEnd, string? ifRange = null) =>
         _headers.CreateRequest(_address, rangeStart, rangeEnd, ifRange);
 
-    private void ValidateChunkResponse(
+    private BuiltinRangeContinuity ValidateChunkResponse(
         HttpResponseMessage response,
         long requestStart,
         long requestEnd,
@@ -1255,15 +1262,16 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 Diagnose(BuiltinResumeValidation.ChunkLengthMismatch));
         }
 
-        if (supportsRanges
-            && resourceIdentity.CompareContinuity(
-                BuiltinRangeResourceIdentity.Create(_address, response))
-            == BuiltinRangeContinuity.Mismatch)
+        if (!supportsRanges) return BuiltinRangeContinuity.Unavailable;
+
+        var comparison = resourceIdentity.CompareContinuity(BuiltinRangeResourceIdentity.Create(_address, response));
+        if (comparison == BuiltinRangeContinuity.Mismatch)
         {
             throw new BuiltinResumeRejectedException(
                 "The media response resource identity changed during the transfer.",
                 Diagnose(BuiltinResumeValidation.ChunkIdentityMismatch));
         }
+        return comparison;
     }
 
     private static void ThrowForHttpFailure(HttpResponseMessage response)
@@ -1359,20 +1367,28 @@ internal sealed record BuiltinRangeResourceIdentity(
     {
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(response);
-        var entityTag = response.Headers.ETag is { IsWeak: false } strongEntityTag
+        return Create(address, response.Headers.ETag, response.Content.Headers.LastModified, response.Headers.Date);
+    }
+
+    public static BuiltinRangeResourceIdentity Create(
+        Uri address,
+        EntityTagHeaderValue? etag,
+        DateTimeOffset? modifiedAt,
+        DateTimeOffset? date)
+    {
+        var entityTag = etag is { IsWeak: false } strongEntityTag
             ? strongEntityTag.ToString()
             : null;
-        var lastModified = response.Content.Headers.LastModified is { } modified
-                           && response.Headers.Date is { } responseDate
+        var lastModified = modifiedAt is { } modified
+                           && date is { } responseDate
                            && responseDate - modified >= MinimumStrongLastModifiedAge
             ? (DateTimeOffset?)modified
             : null;
-        return new BuiltinRangeResourceIdentity(
-            Convert.ToHexString(SHA256.HashData(
-                Encoding.UTF8.GetBytes(address.AbsoluteUri))),
-            entityTag,
-            lastModified);
+        return new BuiltinRangeResourceIdentity(HashAddress(address), entityTag, lastModified);
     }
+
+    internal static string HashAddress(Uri address) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address.AbsoluteUri)));
 
     public BuiltinRangeContinuity CompareContinuity(
         BuiltinRangeResourceIdentity current)

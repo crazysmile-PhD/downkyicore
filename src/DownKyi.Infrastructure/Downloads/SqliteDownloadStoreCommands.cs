@@ -8,6 +8,36 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
 {
     private readonly SqliteDownloadStoreDatabase _database = database;
 
+    public Task<OperationResult> UpdateFromAsync(
+        DownloadTask previous,
+        DownloadTask task,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(task.Id, previous.Id);
+        if (task.Phase is not (DownloadPhase.Queued or DownloadPhase.Downloading or DownloadPhase.Pausing or DownloadPhase.Paused) ||
+            task.Version - previous.Version != 1 || task.CreatedAtUtc != previous.CreatedAtUtc ||
+            previous.Failure != null || previous.Completion != null ||
+            !ReferenceEquals(task.Metadata, previous.Metadata) || !ReferenceEquals(task.Plan, previous.Plan) ||
+            !ReferenceEquals(task.Output, previous.Output))
+        {
+            return UpdateAsync(task, previous.Version, cancellationToken);
+        }
+
+        return _database.ExecuteTransactionAsync(
+            async (connection, transaction, token) =>
+            {
+                var changed = await DownloadTaskSqlWriter
+                    .UpdateActivityAsync(connection, transaction, task, previous, token)
+                    .ConfigureAwait(false);
+                return changed
+                    ? OperationResult.Success()
+                    : DownloadStoreOperationResults.Conflict(task.Id, "has changed since it was loaded");
+            },
+            cancellationToken);
+    }
+
     public Task<OperationResult> UpdateAsync(
         DownloadTask task,
         long expectedVersion,
@@ -41,12 +71,12 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
                     await cleanup.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
 
-                var updated = await DownloadTaskSqlWriter.UpdateBaseAsync(
-                    connection,
-                    transaction,
-                    task,
-                    expectedVersion,
-                    token).ConfigureAwait(false);
+                var deleting = task.Phase == DownloadPhase.Deleted;
+                var updated = deleting
+                    ? await DownloadTaskSqlWriter.DeleteBaseAsync(connection, transaction, task.Id, expectedVersion, token)
+                        .ConfigureAwait(false)
+                    : await DownloadTaskSqlWriter.UpdateBaseAsync(connection, transaction, task, expectedVersion, token)
+                        .ConfigureAwait(false);
                 if (updated == 0)
                 {
                     return DownloadStoreOperationResults.Conflict(
@@ -54,16 +84,10 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
                         "has changed since it was loaded");
                 }
 
-                if (task.Phase == DownloadPhase.Deleted)
+                if (!deleting)
                 {
                     await DownloadTaskSqlWriter
-                        .DeleteBaseAsync(connection, transaction, task.Id, token)
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    await DownloadTaskSqlWriter
-                        .WriteStateRowAsync(connection, transaction, task, token)
+                        .UpsertDownloadingAsync(connection, transaction, task, token)
                         .ConfigureAwait(false);
                 }
 
@@ -91,12 +115,8 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
         return _database.ExecuteTransactionAsync(
             async (connection, transaction, token) =>
             {
-                using var delete = connection.CreateCommand();
-                delete.Transaction = transaction;
-                delete.CommandText = "DELETE FROM download_base WHERE id = @id AND version = @expected_version";
-                delete.Parameters.AddWithValue("@id", task.Id.Value);
-                delete.Parameters.AddWithValue("@expected_version", expectedVersion);
-                var deleted = await delete.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                var deleted = await DownloadTaskSqlWriter.DeleteBaseAsync(connection, transaction, task.Id, expectedVersion, token)
+                    .ConfigureAwait(false);
                 if (deleted == 0)
                 {
                     return DownloadStoreOperationResults.Conflict(

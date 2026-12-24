@@ -1,14 +1,12 @@
 using System;
 using System.IO;
 using System.Net.Http;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Logging;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 using DownKyi.CustomControl.AsyncImageLoader.Loaders;
 
 namespace DownKyi.CustomControl.AsyncImageLoader;
@@ -50,16 +48,15 @@ internal static class ImageBrushLoader
                 PixelSize? size = null;
                 if (width > 0 && height > 0)
                 {
-                    var scale = await Dispatcher.UIThread.InvokeAsync(GetDesktopScaling);
+                    var scale = GetDesktopScaling();
                     var actualWidth = Convert.ToInt32(width * scale);
                     var actualHeight = Convert.ToInt32(height * scale);
                     size = new PixelSize(actualWidth, actualHeight);
                 }
 
-                bitmap = await Task.Run(async () =>
-                {
-                    return await AsyncImageLoader.ProvideImageAsync(newValue, size, cancellation.Token).ConfigureAwait(false);
-                }, CancellationToken.None).ConfigureAwait(true);
+                bitmap = await Task.Run(
+                    () => AsyncImageLoader.ProvideImageAsync(newValue, size, cancellation.Token),
+                    cancellation.Token).ConfigureAwait(true);
             }
 
             if (!cancellation.IsCancellationRequested)
@@ -72,19 +69,10 @@ internal static class ImageBrushLoader
         {
             return;
         }
-        catch (HttpRequestException e)
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException)
         {
             Logger?.Log("ImageBrushLoader", "ImageBrushLoader image resolution failed: {0}", e);
         }
-        catch (IOException e)
-        {
-            Logger?.Log("ImageBrushLoader", "ImageBrushLoader image resolution failed: {0}", e);
-        }
-        catch (InvalidOperationException e)
-        {
-            Logger?.Log("ImageBrushLoader", "ImageBrushLoader image resolution failed: {0}", e);
-        }
-
         finally
         {
             bitmap?.Dispose();

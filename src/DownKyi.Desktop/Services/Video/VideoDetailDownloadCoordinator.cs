@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Media;
-using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Presentation;
 using DownKyi.Services.Download;
 using DownKyi.Services.Media;
@@ -49,25 +47,10 @@ internal sealed class VideoDetailDownloadCoordinator : IVideoDetailDownloadCoord
         ArgumentNullException.ThrowIfNull(videoSections);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var streamType = input switch
-        {
-            BilibiliBvidInput or BilibiliAvidInput => PlayStreamType.Video,
-            BilibiliBangumiSeasonInput or BilibiliBangumiEpisodeInput or BilibiliBangumiMediaInput
-                => PlayStreamType.Bangumi,
-            BilibiliCheeseSeasonInput or BilibiliCheeseEpisodeInput => PlayStreamType.Cheese,
-            _ => throw new ArgumentOutOfRangeException(nameof(input))
-        };
-
-        var addService = _serviceFactory.Create(streamType);
-        var selectedPages = videoSections.SelectMany(section => section.VideoPages)
-            .Where(page => isAll || page.IsSelected)
-            .Take(2)
-            .ToArray();
-        var snapshot = VideoDownloadSnapshot.Capture(videoInfoView, videoSections);
+        var addService = _serviceFactory.Create(AddToDownloadServiceFactory.ToPlayStreamType(input));
+        var snapshot = VideoDownloadSnapshot.Capture(videoInfoView, videoSections, isAll, out var subtitlePage);
         var flow = await DownloadAddCoordinator.AddToDownloadIfSelectionAcceptedAsync(
-            () => addService.SelectDownloadAsync(
-                selectedPages.Length == 1 ? selectedPages[0] : null,
-                cancellationToken),
+            () => addService.SelectDownloadAsync(subtitlePage, cancellationToken),
             async selection =>
             {
                 cancellationToken.ThrowIfCancellationRequested();

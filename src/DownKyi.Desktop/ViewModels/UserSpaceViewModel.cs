@@ -194,21 +194,19 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
     private async Task UpdateSpaceInfoAsync()
     {
-        var cancellationToken = ResetLoadCancellation();
+        var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
         var requestedMid = mid;
         try
         {
             var profile = await _loadCoordinator.LoadProfileAsync(requestedMid, cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
             ApplyProfile(profile);
-            if (profile.User == null)
+            if (profile.User != null)
             {
-                _loadedMid = requestedMid;
-                return;
+                var overview = await _loadCoordinator.LoadOverviewAsync(requestedMid, cancellationToken).ConfigureAwait(true);
+                cancellationToken.ThrowIfCancellationRequested();
+                ApplyOverview(overview);
             }
-            var overview = await _loadCoordinator.LoadOverviewAsync(requestedMid, cancellationToken).ConfigureAwait(true);
-            cancellationToken.ThrowIfCancellationRequested();
-            ApplyOverview(overview);
             _loadedMid = requestedMid;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -362,7 +360,7 @@ internal partial class UserSpaceViewModel : ViewModelBase
 
         if (_loadedMid == parameter)
         {
-            var lifetime = ResetLoadCancellation();
+            var lifetime = ReplaceCancellationSource(ref _loadCancellation);
             if (_activeTabId >= 0)
             {
                 if (Navigation.GetActiveView(AppNavigationRegion.UserSpace) is IUserSpacePageLifetime page
@@ -400,19 +398,9 @@ internal partial class UserSpaceViewModel : ViewModelBase
     {
         if (disposing && !IsDisposed)
         {
-            _loadCancellation?.Cancel();
-            _loadCancellation?.Dispose();
-            _loadCancellation = null;
+            CancelAndDispose(ref _loadCancellation);
         }
 
         base.Dispose(disposing);
-    }
-
-    private CancellationToken ResetLoadCancellation()
-    {
-        _loadCancellation?.Cancel();
-        _loadCancellation?.Dispose();
-        _loadCancellation = new CancellationTokenSource();
-        return _loadCancellation.Token;
     }
 }

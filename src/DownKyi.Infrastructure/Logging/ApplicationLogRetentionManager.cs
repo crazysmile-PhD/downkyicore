@@ -65,19 +65,12 @@ internal sealed class ApplicationLogRetentionManager
         {
             var threshold = nowUtc.UtcDateTime - _options.MaxRetainedAge;
             var units = GetRetentionUnits();
-            foreach (var unit in units.Where(unit => unit.LastWriteTimeUtc < threshold).ToArray())
-            {
-                if (IsActive(unit, activePath) || !TryDelete(unit))
-                {
-                    continue;
-                }
-
-                units.Remove(unit);
-                Interlocked.Increment(ref _ageDeletionCount);
-            }
+            var expired = units.RemoveAll(unit =>
+                unit.LastWriteTimeUtc < threshold && !IsActive(unit, activePath) && TryDelete(unit));
+            Interlocked.Add(ref _ageDeletionCount, expired);
 
             var retainedBytes = units.Sum(static unit => unit.Length);
-            foreach (var unit in units.ToArray())
+            foreach (var unit in units)
             {
                 if (retainedBytes <= _options.MaxTotalBytes)
                 {
@@ -90,7 +83,6 @@ internal sealed class ApplicationLogRetentionManager
                 }
 
                 retainedBytes -= unit.Length;
-                units.Remove(unit);
                 Interlocked.Increment(ref _capacityDeletionCount);
             }
 

@@ -10,7 +10,6 @@ using DownKyi.Application.Downloads;
 using DownKyi.Application.Lifetime;
 using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
-using DownKyi.Models;
 using DownKyi.Platform;
 using DownKyi.ViewModels;
 using DownKyi.ViewModels.DownloadManager;
@@ -27,16 +26,8 @@ internal enum DownloadArtifactOpenResult
     OpenFailed
 }
 
-internal interface IDownloadManagerCoordinator
+internal interface IDownloadManagerCoordinator : IDownloadSchedulerControl
 {
-    Task PauseAllAsync(
-        IEnumerable<DownloadingItem> items,
-        CancellationToken cancellationToken = default);
-
-    Task ResumeAllAsync(
-        IEnumerable<DownloadingItem> items,
-        CancellationToken cancellationToken = default);
-
     Task ToggleAsync(DownloadingItem item, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(DownloadingItem item, CancellationToken cancellationToken = default);
@@ -117,22 +108,16 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         _logger = logger ?? NullLogger<DownloadManagerCoordinator>.Instance;
     }
 
-    public Task PauseAllAsync(
-        IEnumerable<DownloadingItem> items,
-        CancellationToken cancellationToken = default)
+    public async Task PauseAllAsync(CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(items);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return _schedulerControl.PauseAllAsync(cancellationToken);
+        await _schedulerControl.PauseAllAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public Task ResumeAllAsync(
-        IEnumerable<DownloadingItem> items,
-        CancellationToken cancellationToken = default)
+    public async Task ResumeAllAsync(CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(items);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return _schedulerControl.ResumeAllAsync(cancellationToken);
+        await _schedulerControl.ResumeAllAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ToggleAsync(
@@ -140,36 +125,35 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
+        var action = item.ToggleAction;
+        if (action == DownloadToggleAction.None) return;
         var taskId = GetTaskId(item);
-        var status = item.Downloading.DownloadStatus;
-        if (status is DownloadStatus.PauseStarted or DownloadStatus.Pause or DownloadStatus.DownloadFailed)
+        if (action == DownloadToggleAction.Pause)
         {
-            _runtimeAvailability.EnsureAcceptingTasks();
-            if (status == DownloadStatus.DownloadFailed)
-            {
-                var previous = _storage.GetRequiredSnapshot(taskId);
-                var restarted = await _fileService.RestartFailedAsync(previous, cancellationToken).ConfigureAwait(true);
-                var cause = previous.Failure?.Code;
-                _logger.LogInformationMessage(
-                    $"event=download.task.restarted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
-                    $"attempt={DownloadDiagnosticLogger.ShortId(restarted.Output.StagingToken)}; " +
-                    $"previousError={(DownloadActivityPresenter.IsSafeDiagnosticCode(cause) ? cause : "unknown")}; mode=fresh");
-            }
-            else
-            {
-                await _stateWriter.ResumeAsync(taskId, cancellationToken).ConfigureAwait(true);
-            }
-
-            await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(true);
+            await _stateWriter.PauseAsync(taskId, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        if (status is DownloadStatus.NotStarted
-            or DownloadStatus.WaitForDownload
-            or DownloadStatus.Downloading)
+        _runtimeAvailability.EnsureAcceptingTasks();
+        if (action == DownloadToggleAction.Restart)
         {
-            await _stateWriter.PauseAsync(taskId, cancellationToken).ConfigureAwait(true);
+            var previous = _storage.GetRequiredSnapshot(taskId);
+            var restarted = await _fileService.RestartFailedAsync(previous, cancellationToken).ConfigureAwait(false);
+            var cause = previous.Failure?.Code;
+            _logger.LogInformationMessage(
+                $"event=download.task.restarted; task={DownloadDiagnosticLogger.ShortId(taskId.Value)}; " +
+                $"attempt={DownloadDiagnosticLogger.ShortId(restarted.Output.StagingToken)}; " +
+                $"previousError={(DownloadActivityPresenter.IsSafeDiagnosticCode(cause) ? cause : "unknown")}; mode=fresh");
         }
+        else
+        {
+            // A worker may have stopped before the pause acknowledgement was persisted.
+            if (_storage.GetRequiredSnapshot(taskId).Phase == DownloadPhase.Paused &&
+                await _taskQueue.TryResumeAsync(taskId, cancellationToken).ConfigureAwait(false)) return;
+            if (!await _stateWriter.TryQueueResumeAsync(taskId, cancellationToken).ConfigureAwait(false)) return;
+        }
+
+        await _committedTaskDispatcher.EnqueueCommittedAsync(taskId).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(
@@ -233,22 +217,17 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             }
         }
 
-        var pending = prepared
-            .Select(deletion => new PendingDeletion(
-                deletion.Item,
-                deletion.TaskId,
-                CancelRuntimeAsync(deletion.TaskId)))
-            .ToList();
-        while (pending.Count > 0)
+        var pending = prepared.Select(async deletion =>
         {
-            var completed = await Task.WhenAny(pending.Select(deletion => deletion.Cancellation))
-                .ConfigureAwait(true);
-            var deletion = pending.First(candidate => ReferenceEquals(candidate.Cancellation, completed));
-            pending.Remove(deletion);
+            await _taskQueue.CancelAsync(deletion.TaskId).ConfigureAwait(false);
+            return deletion;
+        }).ToArray();
+        await foreach (var completed in Task.WhenEach(pending).ConfigureAwait(true))
+        {
             try
             {
-                await deletion.Cancellation.ConfigureAwait(true);
-                await DeleteCanceledAsync(deletion.Item, deletion.TaskId).ConfigureAwait(true);
+                var (item, taskId) = await completed.ConfigureAwait(true);
+                await DeleteCanceledAsync(item, taskId).ConfigureAwait(true);
             }
             catch (Exception exception) when (IsDeleteFailure(exception))
             {
@@ -262,11 +241,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
                 $"{failures.Count} download task(s) could not be deleted.",
                 failures.Count == 1 ? failures[0] : new AggregateException(failures));
         }
-    }
-
-    private async Task CancelRuntimeAsync(DownloadTaskId taskId)
-    {
-        await _taskQueue.CancelAsync(taskId).ConfigureAwait(true);
     }
 
     private void LogCancelRequested(DownloadTaskId taskId) =>
@@ -476,11 +450,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     {
         return new DownloadTaskId(item.DownloadBase.Id);
     }
-
-    private sealed record PendingDeletion(
-        DownloadingItem Item,
-        DownloadTaskId TaskId,
-        Task Cancellation);
 
     private sealed record HistoryRead(Task<DownloadHistoryPage> Task, long Generation, long Version,
         DownloadFinishedSort Sort, bool Reset, IReadOnlySet<string> PrecedingIds);

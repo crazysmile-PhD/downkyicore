@@ -23,18 +23,34 @@ internal sealed partial class BuiltinTransferBackend
             var network = _settingsStore.Current.Network;
             var proxy = ResolveProxyAddress(network);
             using var resolver = _addressResolverFactory(proxy);
+            using var opening = new DownloadOpeningRange(0, 65535, 0, null);
             var resolution = await ResolveAddressAsync(resolver, address, network.UserAgent,
-                "survey", transfer.DiagnosticContext(address), deadline.Token).ConfigureAwait(false);
+                "survey", transfer.DiagnosticContext(address), deadline.Token, opening).ConfigureAwait(false);
             if (resolution is not DownloadAddressAccepted accepted)
             {
                 return new DownloadSourceUnavailable();
             }
 
+            if (opening.Response is { } first)
+                return await ReadSampleAsync(first, accepted.Address).ConfigureAwait(false);
+
             using var handler = CreateHttpHandler(network, proxy);
             using var http = new HttpMessageInvoker(handler, disposeHandler: false);
             using var request = accepted.Headers.CreateRequest(accepted.Address, 0, 65535);
-
             using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+            return await ReadSampleAsync(response, accepted.Address).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Unavailable("timeout", exception);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or System.IO.IOException or TimeoutException)
+        {
+            return Unavailable("request-failed", exception);
+        }
+
+        async Task<DownloadSourceObservation> ReadSampleAsync(HttpResponseMessage response, Uri resolved)
+        {
             var ranges = response.StatusCode == HttpStatusCode.PartialContent;
             if (!ranges && response.StatusCode != HttpStatusCode.OK)
             {
@@ -65,15 +81,7 @@ internal sealed partial class BuiltinTransferBackend
 
             return bytes == 0 ? Unavailable($"empty-body; httpStatus={(int)response.StatusCode}") : new DownloadSourceReady(
                 _clock.GetElapsedTime(started), bytes, ranges,
-                BuiltinRangeResourceIdentity.Create(accepted.Address, response).HasContinuityValidator);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return Unavailable("timeout", exception);
-        }
-        catch (Exception exception) when (exception is HttpRequestException or System.IO.IOException or TimeoutException)
-        {
-            return Unavailable("request-failed", exception);
+                BuiltinRangeResourceIdentity.Create(resolved, response).HasContinuityValidator);
         }
 
         DownloadSourceUnavailable Unavailable(string reason, Exception? exception = null)

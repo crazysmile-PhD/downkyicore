@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
@@ -33,6 +30,7 @@ internal sealed class VideoDetailViewModel : ViewModelBase
     private readonly ILogger<VideoDetailViewModel> _logger;
     private readonly ISettingsStore _settingsStore;
     private readonly IVideoDetailWorkflowCoordinator _workflow;
+    private readonly DownKyiAsyncCommandGate _operationCommandGate;
 
     public VideoDetailViewModel(
         IDesktopInteractionContext desktopInteractions,
@@ -48,17 +46,17 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
         _downloadCoordinator = downloadCoordinator ?? throw new ArgumentNullException(nameof(downloadCoordinator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        var operationCommandGate = new DownKyiAsyncCommandGate();
+        _operationCommandGate = new DownKyiAsyncCommandGate(UiDispatcher);
         UiState.DownloadManage = CreateDownloadManageIcon();
         BackSpaceCommand = new RelayCommand(ExecuteBackSpace);
         DownloadManagerCommand = new RelayCommand(ExecuteDownloadManagerCommand);
-        InputCommand = new DownKyiAsyncDelegateCommand(ExecuteInputCommandAsync, _logger, () => !UiState.IsBusy, executionGate: operationCommandGate);
+        InputCommand = new DownKyiAsyncDelegateCommand(ExecuteInputCommandAsync, _logger, _ => !UiState.IsBusy, executionGate: _operationCommandGate);
         InputSearchCommand = new RelayCommand(() => _workflow.ApplySearch(UiState.InputSearchText));
         CopyCoverUrlCommand = new DownKyiAsyncDelegateCommand(ExecuteCopyCoverUrlCommandAsync, _logger);
         UpperCommand = new RelayCommand(ExecuteUpperCommand);
         SelectAllCommand = new RelayCommand(() => SetAllSelected(UiState.IsSelectAll));
         ClearSelectionCommand = new RelayCommand(() => SetAllSelected(isSelected: false));
-        AddToDownloadCommand = new DownKyiAsyncDelegateCommand(AddToDownloadAsync, _logger, () => !UiState.IsBusy, executionGate: operationCommandGate);
+        AddToDownloadCommand = new DownKyiAsyncDelegateCommand(AddToDownloadAsync, _logger, () => !UiState.IsBusy, executionGate: _operationCommandGate);
         UiState.IsBusyChanged += OnIsBusyChanged;
     }
 
@@ -77,6 +75,11 @@ internal sealed class VideoDetailViewModel : ViewModelBase
 
     private void OnIsBusyChanged()
     {
+        if (_operationCommandGate.IsExecuting)
+        {
+            return;
+        }
+
         InputCommand.NotifyCanExecuteChanged();
         AddToDownloadCommand.NotifyCanExecuteChanged();
     }
@@ -99,39 +102,43 @@ internal sealed class VideoDetailViewModel : ViewModelBase
             ParentRoute));
     }
 
-    private Task ExecuteInputCommandAsync()
+    private Task ExecuteInputCommandAsync(object? parameter)
     {
-        return ExecuteInputCommandAsync(UiState.InputText);
-    }
-
-    private async Task ExecuteInputCommandAsync(string? requestedInput)
-    {
-        var operation = _workflow.StartOperation();
-        ResetView();
-        if (string.IsNullOrWhiteSpace(requestedInput))
+        return RunOperationAsync(async operation =>
         {
-            SetDisplayState(VideoDetailDisplayState.Idle);
-            return;
-        }
-
-        SetOperationStatus(
-            VideoDetailOperationStatus.Running,
-            StatusText("VideoDetailStatusLoading", "正在读取视频信息……"));
-
-        await RunOperationAsync(operation, async () =>
-        {
-            if (BilibiliInputParser.Parse(requestedInput) is not BilibiliMediaInput input)
+            var navigationInput = parameter as BilibiliMediaInput;
+            var requestedInput = UiState.InputText;
+            var emptyInput = navigationInput == null && string.IsNullOrWhiteSpace(requestedInput);
+            _workflow.Reset();
+            UiState.GridResetVersion++;
+            UiState.DisplayState = emptyInput ? VideoDetailDisplayState.Idle : VideoDetailDisplayState.Busy;
+            UiState.VideoInfoView = null;
+            UiState.SelectedVideoPage = null;
+            if (VideoSections.Count > 0)
             {
-                ApplyVideoDetailResult(VideoDetailParseResult.Empty, operation.CancellationToken);
+                VideoSections.Clear();
+            }
+
+            if (emptyInput)
+            {
+                UiState.SetOperationStatus(VideoDetailOperationStatus.None, string.Empty);
                 return;
             }
 
-            _workflow.SetInput(input);
+            UiState.SetOperationStatus(
+                VideoDetailOperationStatus.Running,
+                StatusText("VideoDetailStatusLoading", "正在读取视频信息……"));
+            if ((navigationInput ?? BilibiliInputParser.Parse(requestedInput)) is not BilibiliMediaInput input)
+            {
+                ApplyVideoDetailResult(VideoDetailParseResult.Empty, operation);
+                return;
+            }
+
             UiState.InputText = input.CanonicalUri.AbsoluteUri;
             _logger.LogDebugMessage("Processing captured video input.");
-            var result = await _workflow.LoadDetailAsync(operation).ConfigureAwait(true);
-            await UiDispatcher.InvokeAsync(() => ApplyVideoDetailResult(result, operation.CancellationToken));
-        }, VideoDetailDisplayState.Empty).ConfigureAwait(true);
+            var result = await _workflow.LoadDetailAsync(operation, input).ConfigureAwait(true);
+            ApplyVideoDetailResult(result, operation);
+        }, VideoDetailDisplayState.Empty);
     }
 
     private async Task ExecuteCopyCoverUrlCommandAsync()
@@ -165,22 +172,18 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         UiState.IsSelectAll = isSelected;
     }
 
-    private async Task AddToDownloadAsync()
+    private Task AddToDownloadAsync()
     {
-        SetOperationStatus(
-            VideoDetailOperationStatus.Running,
-            StatusText("VideoDetailStatusAddingDownloads", "正在建立下载任务……"));
-        if (UiState.VideoInfoView == null)
+        return RunOperationAsync(async operation =>
         {
-            PublishAddResult(DownloadAddResult.Stopped(
-                DownloadAddOutcome.Rejected,
-                DownloadAddStopReason.NoPagesSelected));
-            return;
-        }
+            if (UiState.VideoInfoView is not { } videoInfo)
+            {
+                PublishAddResult(DownloadAddResult.Stopped(
+                    DownloadAddOutcome.Rejected,
+                    DownloadAddStopReason.NoPagesSelected));
+                return;
+            }
 
-        var operation = _workflow.StartOperation();
-        await RunOperationAsync(operation, async () =>
-        {
             var input = _workflow.CurrentInput;
             if (input == null)
             {
@@ -190,39 +193,34 @@ internal sealed class VideoDetailViewModel : ViewModelBase
                 return;
             }
 
+            UiState.SetOperationStatus(
+                VideoDetailOperationStatus.Running,
+                StatusText("VideoDetailStatusAddingDownloads", "正在建立下载任务……"));
             var result = await _downloadCoordinator.AddAsync(
                 input,
-                UiState.VideoInfoView,
-                VideoSections.ToList(),
+                videoInfo,
+                VideoSections,
                 isAll: false,
                 operation.CancellationToken).ConfigureAwait(true);
-            if (_workflow.IsCurrent(operation))
+            if (IsCurrent(operation))
             {
                 PublishAddResult(result);
             }
-        }, null).ConfigureAwait(true);
+        }, null);
     }
 
-    private void ResetView()
+    private void ApplyVideoDetailResult(VideoDetailParseResult result, VideoDetailOperation operation)
     {
-        _workflow.Reset();
-        UiState.GridResetVersion++;
-        SetDisplayState(VideoDetailDisplayState.Busy);
-        UiState.VideoInfoView = null;
-        UiState.SelectedVideoPage = null;
-        VideoSections.ReplaceRange(Array.Empty<VideoSection>());
-        SetOperationStatus(VideoDetailOperationStatus.None, string.Empty);
-    }
+        if (!IsCurrent(operation))
+        {
+            return;
+        }
 
-    private void ApplyVideoDetailResult(VideoDetailParseResult result, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
+        operation.CancellationToken.ThrowIfCancellationRequested();
         if (result.Outcome == VideoDetailParseOutcome.NoContent)
         {
-            UiState.VideoInfoView = null;
-            VideoSections.ReplaceRange(Array.Empty<VideoSection>());
-            SetDisplayState(VideoDetailDisplayState.Empty);
-            SetOperationStatus(
+            UiState.DisplayState = VideoDetailDisplayState.Empty;
+            UiState.SetOperationStatus(
                 VideoDetailOperationStatus.Error,
                 StatusText(
                     "VideoDetailStatusNoContent",
@@ -235,8 +233,8 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         UiState.SelectedVideoPage = _workflow.CurrentInput is { } input
             ? VideoSelectionState.SelectInputPage(VideoSections, input)
             : null;
-        SetDisplayState(VideoDetailDisplayState.Content);
-        SetOperationStatus(
+        UiState.DisplayState = VideoDetailDisplayState.Content;
+        UiState.SetOperationStatus(
             VideoDetailOperationStatus.Success,
             StatusText("VideoDetailStatusLoaded", "视频信息已载入，可选择内容并下载。"));
     }
@@ -245,7 +243,7 @@ internal sealed class VideoDetailViewModel : ViewModelBase
     {
         var notification = DownloadAddNotificationFormatter.Create(result);
         Notifications.Show(notification.Message);
-        SetOperationStatus(notification.Kind switch
+        UiState.SetOperationStatus(notification.Kind switch
         {
             DownloadAddNotificationKind.Success => VideoDetailOperationStatus.Success,
             DownloadAddNotificationKind.Warning => VideoDetailOperationStatus.Warning,
@@ -255,89 +253,65 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         }, notification.Message);
     }
 
-    private void HandleOperationError(
-        Exception exception,
-        VideoDetailOperation operation,
+    private async Task RunOperationAsync(
+        Func<VideoDetailOperation, Task> action,
         VideoDetailDisplayState? failureState)
     {
-        if (!_workflow.IsCurrent(operation))
+        if (IsDisposed)
         {
             return;
         }
 
-        _logger.LogErrorMessage("Video detail operation failed.", exception);
-        Notifications.Show(exception.Message);
-        SetOperationStatus(VideoDetailOperationStatus.Error, exception.Message);
-        if (failureState is { } state)
-        {
-            SetDisplayState(state);
-        }
-        else
-        {
-            RestoreDisplayState();
-        }
-    }
-
-    private async Task RunOperationAsync(
-        VideoDetailOperation operation,
-        Func<Task> action,
-        VideoDetailDisplayState? failureState)
-    {
+        var operation = _workflow.StartOperation();
         try
         {
-            await action().ConfigureAwait(true);
+            await action(operation).ConfigureAwait(true);
         }
         catch (DownloadAddCanceledException exception)
         {
-            if (_workflow.IsCurrent(operation))
+            if (IsCurrent(operation))
             {
-                RestoreDisplayState();
+                UiState.DisplayState = RestingDisplayState;
                 PublishAddResult(exception.PartialResult);
             }
         }
         catch (OperationCanceledException) when (operation.CancellationToken.IsCancellationRequested)
         {
-            if (_workflow.IsCurrent(operation))
+            if (IsCurrent(operation))
             {
-                RestoreDisplayState();
-                SetOperationStatus(
+                UiState.DisplayState = RestingDisplayState;
+                UiState.SetOperationStatus(
                     VideoDetailOperationStatus.Canceled,
                     StatusText("VideoDetailStatusCanceled", "操作已取消。"));
             }
         }
         catch (Exception exception) when (IsExpectedOperationException(exception))
         {
-            HandleOperationError(exception, operation, failureState);
+            if (IsCurrent(operation))
+            {
+                _logger.LogErrorMessage("Video detail operation failed.", exception);
+                Notifications.Show(exception.Message);
+                UiState.DisplayState = failureState ?? RestingDisplayState;
+                UiState.SetOperationStatus(VideoDetailOperationStatus.Error, exception.Message);
+            }
         }
         finally
         {
-            SettleIncompleteOperation(operation, failureState);
+            if (UiState.IsOperationRunning && IsCurrent(operation))
+            {
+                UiState.DisplayState = failureState ?? RestingDisplayState;
+                UiState.SetOperationStatus(
+                    VideoDetailOperationStatus.Error,
+                    StatusText("VideoDetailStatusFailed", "操作失败，请查看日志。"));
+            }
         }
     }
 
-    private void SettleIncompleteOperation(
-        VideoDetailOperation operation,
-        VideoDetailDisplayState? failureState)
-    {
-        if (!_workflow.IsCurrent(operation)
-            || UiState.OperationStatus != VideoDetailOperationStatus.Running)
-        {
-            return;
-        }
+    private bool IsCurrent(VideoDetailOperation operation) => !IsDisposed && _workflow.IsCurrent(operation);
 
-        if (failureState is { } state)
-        {
-            SetDisplayState(state);
-        }
-        else
-        {
-            RestoreDisplayState();
-        }
-
-        SetOperationStatus(
-            VideoDetailOperationStatus.Error,
-            StatusText("VideoDetailStatusFailed", "操作失败，请查看日志。"));
-    }
+    private VideoDetailDisplayState RestingDisplayState => UiState.VideoInfoView == null
+        ? VideoDetailDisplayState.Idle
+        : VideoDetailDisplayState.Content;
 
     private static bool IsExpectedOperationException(Exception exception)
     {
@@ -347,71 +321,10 @@ internal sealed class VideoDetailViewModel : ViewModelBase
             or UnauthorizedAccessException;
     }
 
-    private void RestoreDisplayStateIfCurrent(VideoDetailOperation operation)
+    private static string StatusText(string resourceKey, string fallback)
     {
-        if (_workflow.IsCurrent(operation))
-        {
-            RestoreDisplayState();
-        }
-    }
-
-    private void RestoreDisplayState()
-    {
-        SetDisplayState(UiState.VideoInfoView == null
-            ? VideoDetailDisplayState.Idle
-            : VideoDetailDisplayState.Content);
-    }
-
-    private void SetOperationStatus(VideoDetailOperationStatus status, string message)
-    {
-        void Apply()
-        {
-            UiState.OperationStatusIcon = status switch
-            {
-                VideoDetailOperationStatus.Error => SystemIcon.Current.Error,
-                VideoDetailOperationStatus.Warning => SystemIcon.Current.Warning,
-                _ => SystemIcon.Current.Info
-            };
-            UiState.OperationStatusText = message;
-            UiState.OperationStatus = status;
-        }
-
-        if (UiDispatcher.CheckAccess())
-        {
-            Apply();
-        }
-        else
-        {
-            UiDispatcher.Post(Apply);
-        }
-    }
-
-    private static string StatusText(
-        string resourceKey,
-        string fallback,
-        params object[] arguments)
-    {
-        var format = DictionaryResource.GetString(resourceKey);
-        if (string.IsNullOrWhiteSpace(format))
-        {
-            format = fallback;
-        }
-
-        return arguments.Length == 0
-            ? format
-            : string.Format(CultureInfo.CurrentCulture, format, arguments);
-    }
-
-    private void SetDisplayState(VideoDetailDisplayState state)
-    {
-        if (UiDispatcher.CheckAccess())
-        {
-            UiState.DisplayState = state;
-        }
-        else
-        {
-            UiDispatcher.Post(() => UiState.DisplayState = state);
-        }
+        var text = DictionaryResource.GetString(resourceKey);
+        return string.IsNullOrWhiteSpace(text) ? fallback : text;
     }
 
     private static VectorImage CreateDownloadManageIcon()
@@ -426,17 +339,10 @@ internal sealed class VideoDetailViewModel : ViewModelBase
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         UiState.DownloadManage = CreateDownloadManageIcon();
-        if (navigationContext.Parameter is VideoNavigationPayload payload)
+        if (navigationContext.Parameter is VideoNavigationPayload payload
+            && (!payload.SuppressDuplicate || UiState.InputText != payload.Input.CanonicalUri.AbsoluteUri))
         {
-            var input = payload.Input.CanonicalUri.AbsoluteUri;
-            if (UiState.InputText != input || !payload.SuppressDuplicate)
-            {
-                if (InputCommand.CanExecute(null))
-                {
-                    UiState.InputText = input;
-                    InputCommand.Execute(null);
-                }
-            }
+            InputCommand.Execute(payload.Input);
         }
 
         base.OnNavigatedTo(navigationContext);

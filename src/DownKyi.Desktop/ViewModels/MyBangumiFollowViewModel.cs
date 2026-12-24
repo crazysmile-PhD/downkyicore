@@ -152,25 +152,17 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         return IsEnabled;
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-    private void ExecuteSelectAllCommand(object parameter)
+    private void ExecuteSelectAllCommand()
     {
-        if (IsSelectAll)
+        var selected = IsSelectAll;
+        foreach (var item in Medias)
         {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = true;
-            }
-        }
-        else
-        {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = false;
-            }
+            item.IsSelected = selected;
         }
     }
 
@@ -180,18 +172,9 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
 
     private void ExecuteMediasCommand(object parameter)
     {
-        if (!(parameter is IList selectedMedia))
+        if (parameter is IList selectedMedia)
         {
-            return;
-        }
-
-        if (selectedMedia.Count == Medias.Count)
-        {
-            IsSelectAll = true;
-        }
-        else
-        {
-            IsSelectAll = false;
+            IsSelectAll = selectedMedia.Count == Medias.Count;
         }
     }
 
@@ -227,6 +210,7 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
         var items = Medias
+            .Where(media => !isOnlySelected || media.IsSelected)
             .Select(media => media.Input is { } input
                 ? new ContentDownloadItem(input, media.IsSelected, media.Title)
                 : null)
@@ -295,17 +279,8 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
                 VideoNumberInPage,
                 cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
-            LoadingVisibility = false;
             Pager.Count = page.PageCount;
-            if (page.Medias.Count == 0)
-            {
-                NoDataVisibility = true;
-                return;
-            }
-
-            ContentVisibility = true;
             Medias.AddRange(page.Medias);
-            NoDataVisibility = false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -314,13 +289,17 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException or ArgumentException
             or FormatException or Newtonsoft.Json.JsonException)
         {
-            LoadingVisibility = false;
-            NoDataVisibility = true;
             _logger.LogErrorMessage("Bangumi page loading failed.", e);
         }
         finally
         {
-            IsEnabled = true;
+            if (_loadCancellation?.Token == cancellationToken)
+            {
+                NoDataVisibility = Medias.Count == 0;
+                if (!NoDataVisibility) ContentVisibility = true;
+                LoadingVisibility = false;
+                IsEnabled = true;
+            }
         }
     }
 

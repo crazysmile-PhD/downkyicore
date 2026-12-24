@@ -212,8 +212,7 @@ internal class FollowingViewModel : ViewModelBase
         InitView();
         try
         {
-            var userInfo = _settingsStore.Current.User;
-            var isCurrentUser = userInfo != null && userInfo.Mid == _mid;
+            var isCurrentUser = _settingsStore.Current.User?.Mid == _mid;
             var overview = await _friendRelationCoordinator
                 .LoadFollowingOverviewAsync(_mid, isCurrentUser, cancellationToken)
                 .ConfigureAwait(true);
@@ -304,27 +303,16 @@ internal class FollowingViewModel : ViewModelBase
                 return;
             }
 
-            if (contents.Count > 0)
+            Contents.AddRange(contents.Select(item => new FriendInfo(
+                Navigation,
+                AppRoute.Friends)
             {
-                Contents.AddRange(contents.Select(item => new FriendInfo(
-                    Navigation,
-                    AppRoute.Friends)
-                {
-                    Mid = item.Mid,
-                    Header = item.Face,
-                    Name = item.Name,
-                    Sign = item.Sign
-                }));
-                InnerContentVisibility = true;
-                ContentLoadingVisibility = false;
-                ContentNoDataVisibility = false;
-            }
-            else
-            {
-                InnerContentVisibility = false;
-                ContentLoadingVisibility = false;
-                ContentNoDataVisibility = true;
-            }
+                Mid = item.Mid,
+                Header = item.Face,
+                Name = item.Name,
+                Sign = item.Sign
+            }));
+            InnerContentVisibility = Contents.Count > 0;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -334,17 +322,13 @@ internal class FollowingViewModel : ViewModelBase
             or ArgumentException or FormatException or Newtonsoft.Json.JsonException)
         {
             _logger.LogErrorMessage("Following page loading failed.", e);
-            if (_loadCancellation?.Token == cancellationToken)
-            {
-                InnerContentVisibility = false;
-                ContentLoadingVisibility = false;
-                ContentNoDataVisibility = true;
-            }
         }
         finally
         {
             if (_loadCancellation?.Token == cancellationToken)
             {
+                ContentLoadingVisibility = false;
+                ContentNoDataVisibility = !InnerContentVisibility;
                 IsEnabled = true;
             }
         }

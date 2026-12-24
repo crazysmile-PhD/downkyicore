@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Specialized;
 using System.Net;
 using System.Security.Cryptography;
 using Bilibili.Community.Service.Dm.V1;
@@ -738,9 +739,7 @@ public sealed class DownloadManagerCoordinatorTests
         context.State.AddDownloading(queued);
         await context.Storage.AddDownloadingAsync(queued, TestContext.Current.CancellationToken);
 
-        await context.Coordinator.PauseAllAsync(
-            context.State.Downloading,
-            TestContext.Current.CancellationToken);
+        await context.Coordinator.PauseAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, context.Scheduler.PauseCount);
         Assert.Equal(0, context.Scheduler.ResumeCount);
@@ -756,13 +755,124 @@ public sealed class DownloadManagerCoordinatorTests
         context.State.AddDownloading(queued);
         await context.Storage.AddDownloadingAsync(queued, TestContext.Current.CancellationToken);
 
-        await context.Coordinator.ResumeAllAsync(
-            context.State.Downloading,
-            TestContext.Current.CancellationToken);
+        await context.Coordinator.ResumeAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, context.Scheduler.PauseCount);
         Assert.Equal(1, context.Scheduler.ResumeCount);
         Assert.Equal(DownloadPhase.Queued, (await context.GetTaskAsync(queued)).Phase);
+        Assert.Empty(context.Queue.Enqueued);
+    }
+
+    [Fact]
+    public async Task SchedulerStartupRejectionsAreObservableThroughTheReturnedTasks()
+    {
+        using var context = new CoordinatorContext(schedulerControl: new DownloadTaskQueueGateway());
+        var pause = context.Coordinator.PauseAllAsync(TestContext.Current.CancellationToken);
+        var resume = context.Coordinator.ResumeAllAsync(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<DownloadRuntimeUnavailableException>(() => pause);
+        await Assert.ThrowsAsync<DownloadRuntimeUnavailableException>(() => resume);
+    }
+
+    [Fact]
+    public async Task TogglePausesThenResumesTheSameAttemptAndDispatchesOnlyAfterResume()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("toggle-queued", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        var original = await context.GetTaskAsync(item);
+
+        await context.Coordinator.ToggleAsync(item, token);
+        Assert.Equal(DownloadPhase.Paused, (await context.GetTaskAsync(item)).Phase);
+        Assert.Empty(context.Queue.Enqueued);
+
+        await context.Coordinator.ToggleAsync(item, token);
+        var resumed = await context.GetTaskAsync(item);
+        Assert.Equal(DownloadPhase.Queued, resumed.Phase);
+        Assert.Equal(original.Output.StagingToken, resumed.Output.StagingToken);
+        Assert.Equal(original.Id, Assert.Single(context.Queue.Enqueued));
+        Assert.Equal(1, context.Queue.DirectResumeAttempts);
+    }
+
+    [Fact]
+    public async Task ResumeBeforePauseAcknowledgementQueuesWithoutClaimingAWorker()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("unconfirmed-pause", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        var original = await context.GetTaskAsync(item);
+        await context.StateWriter.StartAsync(original.Id, token);
+        await context.Coordinator.ToggleAsync(item, token);
+        Assert.Equal(DownloadPhase.Pausing, (await context.GetTaskAsync(item)).Phase);
+
+        await context.Coordinator.ToggleAsync(item, token);
+
+        var resumed = await context.GetTaskAsync(item);
+        Assert.Equal(DownloadPhase.Queued, resumed.Phase);
+        Assert.Equal(original.Output.StagingToken, resumed.Output.StagingToken);
+        Assert.Equal(0, context.Queue.DirectResumeAttempts);
+        Assert.Equal(original.Id, Assert.Single(context.Queue.Enqueued));
+    }
+
+    [Fact]
+    public async Task ResumeDispatchesCommittedTaskWithoutReturningToTheCallerContext()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("resume-without-ui", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        await context.Coordinator.ToggleAsync(item, token);
+
+        var observer = new PostingObserver();
+        var previous = SynchronizationContext.Current;
+        Task resume;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(observer);
+            resume = context.Coordinator.ToggleAsync(item, token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await resume.WaitAsync(token);
+        Assert.Equal(0, observer.PostCount);
+        var queued = Assert.Single(context.Queue.Enqueued);
+        Assert.Equal(item.DownloadBase.Id, queued.Value);
+        Assert.Equal(DownloadPhase.Queued, (await context.GetTaskAsync(item)).Phase);
+    }
+
+    private sealed class PostingObserver : SynchronizationContext
+    {
+        private int _posts;
+        public int PostCount => Volatile.Read(ref _posts);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _posts);
+            base.Post(d, state);
+        }
+    }
+
+    [Fact]
+    public async Task HiddenFailureActionCannotStartANewAttempt()
+    {
+        using var context = new CoordinatorContext();
+        var token = TestContext.Current.CancellationToken;
+        var item = context.CreateDownloadingItem("toggle-permanent", DownloadStatus.WaitForDownload);
+        await context.Storage.AddDownloadingAsync(item, token);
+        var id = new DownloadTaskId(item.DownloadBase.Id);
+        await context.StateWriter.StartAsync(id, token);
+        var failed = await context.StateWriter.FailAsync(
+            id, new DownloadFailure("download.synthetic", "Permanent failure.", false), token);
+        Assert.False(item.IsToggleVisible);
+
+        await context.Coordinator.ToggleAsync(item, token);
+
+        Assert.Equal(failed.Version, (await context.GetTaskAsync(item)).Version);
         Assert.Empty(context.Queue.Enqueued);
     }
 
@@ -934,16 +1044,29 @@ public sealed class DownloadManagerCoordinatorTests
         await context.Storage.AddDownloadingAsync(first, TestContext.Current.CancellationToken);
         await context.Storage.AddDownloadingAsync(second, TestContext.Current.CancellationToken);
 
+        var firstRemoved = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((INotifyCollectionChanged)context.State.Downloading).CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Remove) firstRemoved.TrySetResult(args.OldItems![0]);
+        };
         var deletion = context.Coordinator.DeleteAllAsync(
             context.State.Downloading,
             TestContext.Current.CancellationToken);
-        await taskQueue.AllRequested.WaitAsync(TestContext.Current.CancellationToken);
-
-        Assert.False(deletion.IsCompleted);
-        Assert.Equal(2, taskQueue.Requested.Count);
-
-        taskQueue.Release();
-        await deletion.ConfigureAwait(true);
+        try
+        {
+            await taskQueue.AllRequested.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(2, taskQueue.Requested.Count);
+            taskQueue.ReleaseLast();
+            Assert.Same(second, await firstRemoved.Task.WaitAsync(
+                TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.False(deletion.IsCompleted);
+            Assert.Same(first, Assert.Single(context.State.Downloading));
+        }
+        finally
+        {
+            taskQueue.Release();
+            await deletion.ConfigureAwait(true);
+        }
 
         Assert.Empty(context.State.Downloading);
     }
@@ -1573,6 +1696,8 @@ public sealed class DownloadManagerCoordinatorTests
         private readonly int _expectedCount;
         private readonly TaskCompletionSource<bool> _release =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<bool> _releaseLast =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _allRequested =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _requestCount;
@@ -1601,12 +1726,19 @@ public sealed class DownloadManagerCoordinatorTests
             if (Interlocked.Increment(ref _requestCount) == _expectedCount)
             {
                 _allRequested.TrySetResult();
+                return _releaseLast.Task;
             }
 
             return _release.Task;
         }
 
-        public void Release() => _release.TrySetResult(false);
+        public void ReleaseLast() => _releaseLast.TrySetResult(false);
+
+        public void Release()
+        {
+            ReleaseLast();
+            _release.TrySetResult(false);
+        }
     }
 
     private sealed class UnavailableDownloadRuntimeAvailability : IDownloadRuntimeAvailability

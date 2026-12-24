@@ -240,7 +240,7 @@ internal sealed class BilibiliHttpTransport
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
                     attemptToken).ConfigureAwait(false);
-                if (GetRetryDelay(response, attempt) is { } delay && attempt < attempts)
+                if (attempt < attempts && GetRetryDelay(response, attempt) is { } delay)
                 {
                     retryDelay = delay;
                 }
@@ -261,7 +261,7 @@ internal sealed class BilibiliHttpTransport
                         BilibiliHttpFailureKind.Timeout,
                         innerException: exception)
                     : exception;
-                if (!IsRetryableException(lastError) || attempt == attempts)
+                if (attempt == attempts || !IsRetryableException(lastError))
                 {
                     break;
                 }

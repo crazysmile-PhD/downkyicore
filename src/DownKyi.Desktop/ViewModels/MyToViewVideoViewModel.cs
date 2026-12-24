@@ -163,25 +163,17 @@ internal class MyToViewVideoViewModel : ViewModelBase
             AppRoute.MyToViewVideo));
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-    private void ExecuteSelectAllCommand(object parameter)
+    private void ExecuteSelectAllCommand()
     {
-        if (IsSelectAll)
+        var selected = IsSelectAll;
+        foreach (var item in Medias)
         {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = true;
-            }
-        }
-        else
-        {
-            foreach (var item in Medias)
-            {
-                item.IsSelected = false;
-            }
+            item.IsSelected = selected;
         }
     }
 
@@ -231,6 +223,7 @@ internal class MyToViewVideoViewModel : ViewModelBase
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
         var items = Medias
+            .Where(media => !isOnlySelected || media.IsSelected)
             .Select(media => ContentDownloadItem.TryCreate(
                 media.Bvid,
                 media.IsSelected,

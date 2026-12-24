@@ -52,6 +52,41 @@ public sealed class DownloadTaskStateMachineTests
     }
 
     [Fact]
+    public void FailingAgainReplacesOnlyTheFailureAndAdvancesTheVersion()
+    {
+        var failed = CreateTask().Fail(
+            new DownloadFailure("network.timeout", "Timed out.", true), Epoch.AddSeconds(1)).RequireValue();
+        var next = new DownloadFailure("network.offline", "Offline.", false);
+
+        var updated = failed.Fail(next, Epoch.AddSeconds(2)).RequireValue();
+
+        Assert.Equal(DownloadPhase.Failed, updated.Phase);
+        Assert.Same(next, updated.Failure);
+        Assert.Same(failed.Output, updated.Output);
+        Assert.Same(failed.Transfer, updated.Transfer);
+        Assert.Equal(failed.Version + 1, updated.Version);
+        Assert.Equal(Epoch.AddSeconds(2), updated.UpdatedAtUtc);
+    }
+
+    [Fact]
+    public void PendingPublicationCanBeReconciledAfterCancellationButNotDeletion()
+    {
+        var publishing = new DownloadPublishingArtifact("media", "pending.mp4", 4, new string('A', 64));
+        var canceled = CreateTask().Start(Epoch).RequireValue()
+            .BeginPublishingArtifact(publishing, Epoch).RequireValue()
+            .Cancel(Epoch).RequireValue();
+        var deleted = canceled.Delete(Epoch).RequireValue();
+
+        Assert.Equal("download.output.terminal", canceled.UpdateOutput(canceled.Output, Epoch).Error?.Code);
+        var recorded = canceled.RecordPublishedArtifact(publishing, publishing.FileName, Epoch).RequireValue();
+        Assert.Equal(publishing.FileName, recorded.Output.PublishedArtifacts[publishing.Key]);
+        Assert.Null(canceled.ClearPublishingArtifact(Epoch).RequireValue().Output.PublishingArtifact);
+        Assert.Equal("download.transition.invalid", deleted.ClearPublishingArtifact(Epoch).Error?.Code);
+        Assert.Equal("download.transition.invalid",
+            deleted.RecordPublishedArtifact(publishing, publishing.FileName, Epoch).Error?.Code);
+    }
+
+    [Fact]
     public void DiscardingUnpublishedArtifactsFailsWithoutRetainingTransferOwnership()
     {
         var pending = new DownloadPublishingArtifact(
@@ -94,6 +129,48 @@ public sealed class DownloadTaskStateMachineTests
     }
 
     [Fact]
+    public void ResumeAndStartRequiresConfirmedPauseAndPreservesResumeDataInOneVersion()
+    {
+        var queued = CreateTask();
+        var running = queued.Start(Epoch).RequireValue();
+        var pausing = running.Pause(Epoch).RequireValue();
+        var paused = pausing.ConfirmPaused(Epoch.AddSeconds(1)).RequireValue();
+        var now = Epoch.AddSeconds(2);
+
+        var resumed = paused.ResumeAndStart(now).RequireValue();
+
+        Assert.Equal(DownloadPhase.Downloading, resumed.Phase);
+        Assert.Equal(paused.Version + 1, resumed.Version);
+        Assert.Equal(now, resumed.UpdatedAtUtc);
+        Assert.Same(paused.Metadata, resumed.Metadata);
+        Assert.Same(paused.Plan, resumed.Plan);
+        Assert.Same(paused.Output, resumed.Output);
+        Assert.Same(paused.Progress, resumed.Progress);
+        Assert.Same(paused.Transfer, resumed.Transfer);
+        Assert.Throws<ArgumentOutOfRangeException>(() => paused.ResumeAndStart(Epoch));
+        Assert.Equal("download.transition.invalid", paused.Start(now).Error?.Code);
+        Assert.Equal(DownloadPhase.Queued, paused.Resume(now).RequireValue().Phase);
+    }
+
+    [Fact]
+    public void ResumeAndStartRejectsAllOtherPhases()
+    {
+        var queued = CreateTask();
+        var running = queued.Start(Epoch).RequireValue();
+        var pausing = running.Pause(Epoch).RequireValue();
+        var failed = running.Fail(new DownloadFailure("timeout", "Timed out.", true), Epoch).RequireValue();
+        var canceled = queued.Cancel(Epoch).RequireValue();
+        var deleted = canceled.Delete(Epoch).RequireValue();
+        var completed = running.Complete(
+            new DownloadCompletion(1_789_000_000, "2026-09-08 00:00:00", "25 MB/s"), Epoch).RequireValue();
+
+        foreach (var task in new[] { queued, running, pausing, failed, canceled, deleted, completed })
+        {
+            Assert.Equal("download.transition.invalid", task.ResumeAndStart(Epoch).Error?.Code);
+        }
+    }
+
+    [Fact]
     public void ResumingAnAlreadyQueuedTaskKeepsItsSnapshot()
     {
         var queued = CreateTask();
@@ -119,6 +196,7 @@ public sealed class DownloadTaskStateMachineTests
         {
             queued.Resume(Epoch.AddSeconds(3)),
             paused.Resume(Epoch.AddSeconds(3)),
+            paused.ResumeAndStart(Epoch.AddSeconds(3)),
             failed.Resume(Epoch.AddSeconds(3)),
             failed.Retry(Epoch.AddSeconds(3))
         };

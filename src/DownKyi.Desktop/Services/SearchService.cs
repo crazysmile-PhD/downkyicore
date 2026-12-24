@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
@@ -23,52 +22,49 @@ internal class SearchService
         bool suppressDuplicateVideoNavigation = false)
     {
         ArgumentNullException.ThrowIfNull(input);
-        switch (ParseInput(input))
+        var request = ParseInput(input) switch
         {
-            case BilibiliMediaInput media:
-                NavigateToVideo(parentRoute, media, suppressDuplicateVideoNavigation);
-                break;
-            case BilibiliSeriesInput series:
-                _navigationService.Navigate(new AppNavigationRequest(
-                    AppRoute.SeasonsSeries,
-                    parentRoute,
-                    new SeriesNavigationPayload(series.Mid, series.SeriesId)));
-                break;
-            case BilibiliPublicationInput publication:
-                _navigationService.Navigate(new AppNavigationRequest(
-                    AppRoute.Publication,
-                    parentRoute,
-                    PublicationNavigationPayload.All(publication.Mid)));
-                break;
-            case BilibiliUserSpaceInput user:
-                NavigateToUserSpace(user.Mid);
-                break;
-            case BilibiliFavoritesInput favorites:
-                _navigationService.Navigate(new AppNavigationRequest(
-                    AppRoute.PublicFavorites,
-                    parentRoute,
-                    favorites.MediaId));
-                break;
-            default:
-                return false;
+            BilibiliMediaInput media => new AppNavigationRequest(
+                AppRoute.VideoDetail, parentRoute, new VideoNavigationPayload(media, suppressDuplicateVideoNavigation)),
+            BilibiliSeriesInput series => new AppNavigationRequest(
+                AppRoute.SeasonsSeries, parentRoute, new SeriesNavigationPayload(series.Mid, series.SeriesId)),
+            BilibiliPublicationInput publication => new AppNavigationRequest(
+                AppRoute.Publication, parentRoute, PublicationNavigationPayload.All(publication.Mid)),
+            BilibiliUserSpaceInput user => new AppNavigationRequest(
+                _settingsStore.Current.User.Mid == user.Mid ? AppRoute.MySpace : AppRoute.UserSpace,
+                AppRoute.Index, user.Mid),
+            BilibiliFavoritesInput favorites => new AppNavigationRequest(
+                AppRoute.PublicFavorites, parentRoute, favorites.MediaId),
+            _ => null
+        };
+        if (request == null)
+        {
+            return false;
         }
 
+        _navigationService.Navigate(request);
         return true;
     }
 
     private static BilibiliInput? ParseInput(string input)
     {
         var value = input.Trim();
-        var direct = BilibiliInputParser.Parse(value);
-        if (direct != null && !value.Any(char.IsWhiteSpace) && !value.Contains('】', StringComparison.Ordinal))
+        foreach (var character in value)
         {
-            return direct;
+            if (char.IsWhiteSpace(character) || character == '】')
+            {
+                return ParseSharedLink(value);
+            }
         }
 
+        var direct = BilibiliInputParser.Parse(value);
+        return direct == null && value.AsSpan().ContainsAny('【', '(') ? ParseSharedLink(value) : direct;
+    }
+
+    private static BilibiliInput? ParseSharedLink(string value)
+    {
         string? link = null;
         Range? previous = null;
-        var count = 0;
-        var standalone = false;
         for (var offset = 0; offset < value.Length;)
         {
             var separator = value.IndexOf("://", offset, StringComparison.Ordinal);
@@ -101,11 +97,6 @@ internal class SearchService
                 return null;
             }
 
-            if (count++ == 0)
-            {
-                standalone = start == 0;
-            }
-
             previous = new Range(start, end);
             offset = end;
         }
@@ -115,9 +106,9 @@ internal class SearchService
             return null;
         }
 
-        if (count == 1 && standalone)
+        if (link == null && last.Start.Value == 0)
         {
-            return direct;
+            return BilibiliInputParser.Parse(value);
         }
 
         return KeepSameLink(value, last, value.Length, ref link) ? BilibiliInputParser.Parse(link) : null;
@@ -140,24 +131,5 @@ internal class SearchService
 
         link = candidate.ToString();
         return true;
-    }
-
-    private void NavigateToVideo(
-        AppRoute parentRoute,
-        BilibiliMediaInput input,
-        bool suppressDuplicate)
-    {
-        _navigationService.Navigate(new AppNavigationRequest(
-            AppRoute.VideoDetail,
-            parentRoute,
-            new VideoNavigationPayload(input, suppressDuplicate)));
-    }
-
-    private void NavigateToUserSpace(long mid)
-    {
-        var route = _settingsStore.Current.User.Mid == mid
-            ? AppRoute.MySpace
-            : AppRoute.UserSpace;
-        _navigationService.Navigate(new AppNavigationRequest(route, AppRoute.Index, mid));
     }
 }

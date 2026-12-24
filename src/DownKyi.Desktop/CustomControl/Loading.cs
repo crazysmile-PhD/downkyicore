@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 
 namespace DownKyi.CustomControl;
@@ -89,11 +90,11 @@ internal class Loading : TemplatedControl
 
     private void UpdateVisualStates()
     {
-        PseudoClasses.Remove(ActiveState);
-        PseudoClasses.Remove(InactiveState);
-        PseudoClasses.Remove(SmallState);
-        PseudoClasses.Remove(LargeState);
-        PseudoClasses.Add(IsActive ? ActiveState : InactiveState);
-        PseudoClasses.Add(_maxSideLength < 60 ? SmallState : LargeState);
+        var active = IsActive;
+        var small = _maxSideLength < 60;
+        PseudoClasses.Set(ActiveState, active);
+        PseudoClasses.Set(InactiveState, !active);
+        PseudoClasses.Set(SmallState, small);
+        PseudoClasses.Set(LargeState, !small);
     }
 }

@@ -183,6 +183,37 @@ public sealed class UiSmokeTests
     }
 
     [AvaloniaFact]
+    public async Task LatePublicationFailureCannotUnlockTheNewPage()
+    {
+        DesktopTestResources.EnsureProductThemeResources();
+        using var navigation = new AvaloniaNavigationService(_ => new NavigationProbe(AppRoute.Publication), action => action());
+        var coordinator = new PublicationPageCoordinatorStub(navigation);
+        var previous = new TaskCompletionSource<PublicationPageSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var current = new TaskCompletionSource<PublicationPageSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        coordinator.PendingPages.Enqueue(previous.Task);
+        coordinator.PendingPages.Enqueue(current.Task);
+        using var model = new PublicationViewModel(new DesktopInteractionContextStub(navigation),
+            new ContentDownloadCoordinatorStub(), coordinator, NullLogger<PublicationViewModel>.Instance);
+        var context = new AppNavigationContext(AppNavigationRegion.Main, AppRoute.Publication,
+            AppRoute.Index, PublicationNavigationPayload.All(42), new AppNavigationParameters());
+        model.OnNavigatedTo(context);
+        model.OnNavigatedFrom(context);
+        model.OnNavigatedTo(context);
+
+        previous.SetException(new HttpRequestException("Late failure"));
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.False(model.SearchCommand.CanExecute(null));
+        Assert.True(model.LoadingVisibility);
+        Assert.False(model.NoDataVisibility);
+
+        current.SetResult(new PublicationPageSnapshot([], 0));
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.True(model.SearchCommand.CanExecute(null));
+        Assert.False(model.LoadingVisibility);
+        Assert.True(model.NoDataVisibility);
+    }
+
+    [AvaloniaFact]
     public async Task PublicationPageUsesOpaqueDynamicVideoCursorsWithoutSearch()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
@@ -212,8 +243,11 @@ public sealed class UiSmokeTests
             Assert.Equal("BV1dynamic01", Assert.Single(publication.Medias).Bvid);
             Assert.Equal(2, publication.Pager.Count);
 
+            var pageSizes = new List<int>();
+            publication.Medias.CollectionChanged += (_, _) => pageSizes.Add(publication.Medias.Count);
             publication.Pager.Current = 2;
 
+            Assert.Equal([0, 1], pageSizes);
             Assert.Equal(new string?[] { null, "next.offset" }, coordinator.DynamicOffsets);
             Assert.Equal("BV1dynamic02", Assert.Single(publication.Medias).Bvid);
             Assert.Equal(2, publication.Pager.Count);
@@ -476,6 +510,8 @@ public sealed class UiSmokeTests
                 window.UpdateLayout();
 
                 Assert.Equal([1, 2], coordinator.RequestedPages);
+                Assert.True(coordinator.OnlySelected);
+                Assert.Equal(series.Medias[0].Bvid, Assert.Single(coordinator.SubmittedItems).Bvid);
                 Assert.Equal(string.Empty, series.DownloadPreparationProgressText);
                 Assert.True(series.LoadingMoreVisibility);
                 Assert.True(series.DownloadCommandGate.IsExecuting);
@@ -603,7 +639,10 @@ public sealed class UiSmokeTests
                 navigation.Navigate(new AppNavigationRequest(AppRoute.MyFavorites, AppRoute.Index, 42L));
                 favorites.InputSearchText = "needle";
                 favorites.SearchCommand.Execute(null);
+                var pageSizes = new List<int>();
+                favorites.Medias.CollectionChanged += (_, _) => pageSizes.Add(favorites.Medias.Count);
                 favorites.Pager.Current = 2;
+                Assert.Equal([1], pageSizes);
                 var originalMedia = Assert.Single(favorites.Medias);
 
                 navigation.Navigate(new AppNavigationRequest(
@@ -1806,6 +1845,8 @@ public sealed class UiSmokeTests
 
         public List<string?> DynamicOffsets { get; } = [];
 
+        public Queue<Task<PublicationPageSnapshot>> PendingPages { get; } = new();
+
         public Task<PublicationPageSnapshot> LoadPublicationPageAsync(
             long mid,
             int page,
@@ -1817,6 +1858,7 @@ public sealed class UiSmokeTests
             cancellationToken.ThrowIfCancellationRequested();
             LastKeyword = keyword;
             LastPage = page;
+            if (PendingPages.TryDequeue(out var pending)) return pending;
             var key = (keyword ?? string.Empty, page);
             if (!_medias.TryGetValue(key, out var media))
             {

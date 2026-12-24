@@ -407,7 +407,14 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
             "ViewModels",
             "VideoDetailViewModel.cs"));
         Assert.Contains("LoadDetailAsync", viewModelSource, StringComparison.Ordinal);
-        Assert.Contains("UiDispatcher.InvokeAsync", viewModelSource, StringComparison.Ordinal);
+        Assert.Contains("new DownKyiAsyncCommandGate(UiDispatcher)", viewModelSource, StringComparison.Ordinal);
+        Assert.Contains("executionGate: _operationCommandGate", viewModelSource, StringComparison.Ordinal);
+
+        var commandSource = File.ReadAllText(Path.Combine(
+            RepositoryRoot, "src", "DownKyi.Desktop", "Commands", "DownKyiAsyncDelegateCommand.cs"));
+        Assert.Contains("_executionGate.Dispatcher", commandSource, StringComparison.Ordinal);
+        Assert.Contains("dispatcher.CheckAccess()", commandSource, StringComparison.Ordinal);
+        Assert.Contains("dispatcher.Post(() => ExecuteCore(", commandSource, StringComparison.Ordinal);
     }
 
     [Fact]

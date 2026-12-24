@@ -35,50 +35,20 @@ namespace DownKyi.ViewModels.DownloadManager
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             DownloadingList = (downloadLists ?? throw new ArgumentNullException(nameof(downloadLists))).Downloading;
             _queueView = downloadLists.QueueView;
+            PauseAllDownloadingCommand = new RelayCommand(() => RunFireAndForget(
+                _downloadManagerCoordinator.PauseAllAsync(), nameof(PauseAllDownloadingCommand), _logger));
+            ContinueAllDownloadingCommand = new RelayCommand(() => RunFireAndForget(
+                _downloadManagerCoordinator.ResumeAllAsync(), nameof(ContinueAllDownloadingCommand), _logger));
+            ToggleDownloadingCommand = new DownKyiAsyncDelegateCommand<DownloadingItem>(
+                item => _downloadManagerCoordinator.ToggleAsync(item!), _logger);
             InitializeQueue();
         }
 
         #region 命令申明
 
-        private RelayCommand? _pauseAllDownloadingCommand;
-
-        public RelayCommand PauseAllDownloadingCommand =>
-            _pauseAllDownloadingCommand ??= new RelayCommand(ExecutePauseAllDownloadingCommand);
-
-        private void ExecutePauseAllDownloadingCommand()
-        {
-            RunFireAndForget(
-                _downloadManagerCoordinator.PauseAllAsync(DownloadingList),
-                nameof(ExecutePauseAllDownloadingCommand),
-                _logger);
-        }
-
-        private RelayCommand? _continueAllDownloadingCommand;
-
-        public RelayCommand ContinueAllDownloadingCommand =>
-            _continueAllDownloadingCommand ??= new RelayCommand(ExecuteContinueAllDownloadingCommand);
-
-        private void ExecuteContinueAllDownloadingCommand()
-        {
-            RunFireAndForget(
-                _downloadManagerCoordinator.ResumeAllAsync(DownloadingList),
-                nameof(ExecuteContinueAllDownloadingCommand),
-                _logger);
-        }
-
-        private DownKyiAsyncDelegateCommand<DownloadingItem>? _toggleDownloadingCommand;
-
-        public DownKyiAsyncDelegateCommand<DownloadingItem> ToggleDownloadingCommand =>
-            _toggleDownloadingCommand ??= new DownKyiAsyncDelegateCommand<DownloadingItem>(
-                ExecuteToggleDownloadingCommand,
-                _logger);
-
-        private Task ExecuteToggleDownloadingCommand(DownloadingItem? downloadingItem)
-        {
-            return downloadingItem == null
-                ? Task.CompletedTask
-                : _downloadManagerCoordinator.ToggleAsync(downloadingItem);
-        }
+        public RelayCommand PauseAllDownloadingCommand { get; }
+        public RelayCommand ContinueAllDownloadingCommand { get; }
+        public DownKyiAsyncDelegateCommand<DownloadingItem> ToggleDownloadingCommand { get; }
 
         private RelayCommand<DownloadingItem>? _toggleFailureDetailsCommand;
 

@@ -6,6 +6,26 @@ namespace DownKyi.Tests;
 public sealed class DownloadTaskQueueGatewayTests
 {
     [Fact]
+    public async Task DirectResumeIsOfferedOnlyToAReadyRuntime()
+    {
+        var gateway = new DownloadTaskQueueGateway();
+        using var runtime = new RecordingRuntime();
+        var id = new DownloadTaskId("resume");
+        var token = TestContext.Current.CancellationToken;
+        Assert.False(await gateway.TryResumeAsync(id, token));
+        await gateway.AttachAsync(runtime, token);
+        Assert.False(await gateway.TryResumeAsync(id, token));
+        await gateway.MarkReadyAsync(runtime, token);
+        Assert.True(await gateway.TryResumeAsync(id, token));
+        gateway.Detach(runtime);
+        Assert.False(await gateway.TryResumeAsync(id, token));
+        gateway.MarkFaulted(new InvalidOperationException("Startup failed."));
+        await Assert.ThrowsAsync<DownloadRuntimeUnavailableException>(() => gateway.TryResumeAsync(id, token));
+        Assert.Equal(id, Assert.Single(runtime.Resumed));
+        Assert.Empty(runtime.Enqueued);
+    }
+
+    [Fact]
     public async Task TasksAdmittedBeforeRuntimeStartAreFlushedOnceOnReady()
     {
         var gateway = new DownloadTaskQueueGateway();
@@ -25,6 +45,22 @@ public sealed class DownloadTaskQueueGatewayTests
             TestContext.Current.CancellationToken);
         Assert.Equal(DownloadRuntimeStartupState.Ready, outcome.State);
         Assert.Null(outcome.Failure);
+    }
+
+    [Fact]
+    public async Task FaultDuringPendingDispatchCannotBeOverwrittenByReady()
+    {
+        var gateway = new DownloadTaskQueueGateway();
+        var failure = new InvalidOperationException("Startup failed during dispatch.");
+        using var runtime = new RecordingRuntime { OnEnqueue = () => gateway.MarkFaulted(failure) };
+        var token = TestContext.Current.CancellationToken;
+        await gateway.EnqueueAsync(new DownloadTaskId("pending"), token);
+        await gateway.AttachAsync(runtime, token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => gateway.MarkReadyAsync(runtime, token));
+
+        Assert.Throws<DownloadRuntimeUnavailableException>(() => gateway.EnsureAcceptingTasks());
+        Assert.Same(failure, (await gateway.WaitForStartupOutcomeAsync(token)).Failure);
     }
 
     [Fact]
@@ -80,7 +116,18 @@ public sealed class DownloadTaskQueueGatewayTests
 
     private sealed class RecordingRuntime : IDownloadRuntime
     {
+        public Action? OnEnqueue { get; init; }
+
         public List<DownloadTaskId> Enqueued { get; } = [];
+
+        public List<DownloadTaskId> Resumed { get; } = [];
+
+        public Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Resumed.Add(taskId);
+            return Task.FromResult(true);
+        }
 
         public int PauseCount { get; private set; }
 
@@ -102,6 +149,7 @@ public sealed class DownloadTaskQueueGatewayTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Enqueued.Add(taskId);
+            OnEnqueue?.Invoke();
             return Task.CompletedTask;
         }
 

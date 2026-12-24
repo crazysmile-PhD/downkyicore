@@ -7,6 +7,37 @@ namespace DownKyi.Tests;
 public sealed class AsyncDelegateCommandTests
 {
     [Fact]
+    public void TypedCommandChecksParameterBeforePredicateAndExecutesOnlyAcceptedValues()
+    {
+        var checkedValues = new List<int>();
+        var executed = new List<int>();
+        var command = new DownKyiAsyncDelegateCommand<int>(
+            value =>
+            {
+                executed.Add(value);
+                return Task.CompletedTask;
+            },
+            new RecordingLogger(),
+            value =>
+            {
+                checkedValues.Add(value);
+                return value > 0;
+            });
+
+        Assert.False(command.CanExecute(null));
+        Assert.False(command.CanExecute("3"));
+        command.Execute(null);
+        command.Execute("3");
+        command.Execute(-1);
+        command.Execute(3);
+
+        Assert.Equal([-1, 3], checkedValues);
+        Assert.Equal([3], executed);
+        Assert.True(command.CanExecute(3));
+        Assert.False(command.CanExecute(-1));
+    }
+
+    [Fact]
     public async Task OperationalFailureIsLoggedAndCommandBecomesExecutableAgain()
     {
         var logger = new RecordingLogger();

@@ -45,6 +45,97 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         Assert.Single(queued.Enqueued);
     }
 
+    [Theory]
+    [InlineData("queued")]
+    [InlineData("completed")]
+    [InlineData("deleted")]
+    [InlineData("shutdown")]
+    public async Task CommittedTaskCanRunBeforeListPresentationWithoutRevivingRemovedItems(string outcome)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = CreateStore();
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        var state = new DownloadListState();
+        var queue = new SignalingQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcher = new TestDispatcher(async action =>
+        {
+            await release.Task.ConfigureAwait(false);
+            action();
+        });
+        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        var item = CreateItem("delayed", Path.Combine(_directory, "item"));
+        var admitting = admission.AdmitAsync(item, token);
+        try
+        {
+            var id = await queue.Enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Queued, projections.GetRequiredSnapshot(id).Phase);
+            Assert.Empty(state.Downloading);
+            Assert.False(admitting.IsCompleted);
+
+            var writer = new DownloadTaskStateWriter(tasks);
+            switch (outcome)
+            {
+                case "completed":
+                    await writer.StartAsync(id, token);
+                    await writer.CompleteAsync(id, new DownloadCompletion(1, "completed", null), token);
+                    break;
+                case "deleted":
+                    await writer.CancelAsync(id, token);
+                    await writer.DeleteAsync(id, token);
+                    break;
+                case "shutdown":
+                    await projections.DisposeAsync();
+                    break;
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await admitting.WaitAsync(TimeSpan.FromSeconds(5), token));
+        if (outcome == "queued") Assert.Same(item, Assert.Single(state.Downloading));
+        else Assert.Empty(state.Downloading);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PresentationFailureStillAwaitsCommittedDispatch(bool throwWhilePosting)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = CreateStore();
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        var state = new DownloadListState();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = new SignalingQueue { Response = release.Task };
+        var failure = new InvalidOperationException("Presentation failed.");
+        var dispatcher = new TestDispatcher(_ => throwWhilePosting ? throw failure : Task.FromException(failure));
+        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        var item = CreateItem("failed-ui", Path.Combine(_directory, "item"));
+        var admitting = admission.AdmitAsync(item, token);
+        try
+        {
+            var id = await queue.Enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Queued, projections.GetRequiredSnapshot(id).Phase);
+            Assert.False(admitting.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => admitting));
+        Assert.Empty(state.Downloading);
+    }
+
     [Fact]
     public async Task ConcurrentAdmissionsPersistDistinctOutputPathsBeforeQueueing()
     {
@@ -215,6 +306,40 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         Assert.Single(await tasks.GetUnfinishedAsync(TestContext.Current.CancellationToken));
         Assert.Empty(list.Downloading);
         Assert.Empty(queue.Enqueued);
+    }
+
+    [Fact]
+    public async Task DuplicateReviewOnlyQueriesHistoryForUnresolvedContent()
+    {
+        using var innerStore = CreateStore();
+        var store = new CountingDownloadTaskStore(innerStore);
+        var clock = new SystemClock();
+        var history = DownloadHistoryService.CreateForSharedStore(store);
+        using var tasks = new DownloadTaskApplicationService(store, history, clock);
+        using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
+        using var admission = CreateAdmission(
+            new DownloadListState(), tasks, history, projections, new RecordingDownloadTaskQueue());
+        var token = TestContext.Current.CancellationToken;
+
+        var completed = CreateItem("completed", Path.Combine(_directory, "completed"), 2);
+        await CompleteItemAsync(projections, tasks, completed);
+        var active = CreateItem("active", Path.Combine(_directory, "active"), 1);
+        var audio = CreateItem("audio", Path.Combine(_directory, "audio"), 2);
+        audio.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with { Audio = true };
+        await projections.AddDownloadingAsync(active, token);
+        await projections.AddDownloadingAsync(audio, token);
+
+        var allActive = await admission.ReviewDuplicatesAsync([active, audio], token);
+        Assert.True(allActive.ActiveDuplicateIds.SetEquals(["active", "audio"]));
+        Assert.Empty(allActive.CompletedDuplicateIds);
+        Assert.Empty(store.HistoryQueries);
+
+        var first = CreateItem("first", Path.Combine(_directory, "first"), 2);
+        var repeated = CreateItem("repeated", Path.Combine(_directory, "repeated"), 2);
+        var mixed = await admission.ReviewDuplicatesAsync([active, audio, first, repeated], token);
+        Assert.True(mixed.ActiveDuplicateIds.SetEquals(["active", "audio", "repeated"]));
+        Assert.Equal("first", Assert.Single(mixed.CompletedDuplicateIds));
+        Assert.Equal(2L, Assert.Single(Assert.Single(store.HistoryQueries)));
     }
 
     [Theory]
@@ -782,6 +907,66 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             new DownloadActionClaims(claim));
 
         Assert.Equal(requestedBasePath + "(2)", resolved);
+    }
+
+    [Fact]
+    public async Task NumberedSidecarsAndReservationsUseTheFirstAvailableName()
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var basePath = Path.Combine(_directory, "s01.ep(3)_part");
+        foreach (var suffix in new[]
+        {
+            "_English (US).srt", "(1).Cover.jpg", "(3)_ZH.srt", "(4).other", "(5)_notes.txt",
+            "(5).Cover.txt", "(5)(1).mp4", "(50).mp4", "(5)_subtitle.srt.bak"
+        })
+        {
+            await File.WriteAllTextAsync(basePath + suffix, "existing", token);
+        }
+
+        var resolved = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            basePath,
+            static (_, _) => throw new InvalidOperationException("The original name is already occupied on disk."),
+            _ => Task.FromResult<IReadOnlyList<string>>([basePath + "(2)"]),
+            token,
+            new DownloadActionClaims(DownloadActionClaim.Subtitle | DownloadActionClaim.Cover));
+
+        Assert.Equal(basePath + "(5)", resolved);
+    }
+
+    [Fact]
+    public async Task DiskSidecarsDoNotBlockUnrequestedActions()
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var basePath = Path.Combine(_directory, "episode");
+        await File.WriteAllTextAsync(basePath + "_English.srt", "subtitle", token);
+        await File.WriteAllTextAsync(basePath + ".Cover.jpg", "cover", token);
+
+        var resolved = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            basePath,
+            static (_, _) => Task.FromResult(false),
+            static _ => throw new InvalidOperationException("A free basename requires no reservation snapshot."),
+            token,
+            new DownloadActionClaims(DownloadActionClaim.Media));
+
+        Assert.Equal(basePath, resolved);
+    }
+
+    [Fact]
+    public async Task CanceledReservationSnapshotCannotReleaseTheOriginalName()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+                Path.Combine(_directory, "canceled"),
+                static (_, _) => Task.FromResult(true),
+                async _ =>
+                {
+                    await cancellation.CancelAsync().ConfigureAwait(false);
+                    return [];
+                },
+                cancellation.Token));
     }
 
     [Fact]
@@ -1386,6 +1571,8 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 
         public int CidProbeCount { get; private set; }
 
+        public List<long[]> HistoryQueries { get; } = [];
+
         public int ReservationProbeCount { get; private set; }
 
         public int ReservationSnapshotCount { get; private set; }
@@ -1485,6 +1672,14 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                 cancellationToken);
         }
 
+        public Task<IReadOnlyList<DownloadHistoryRecord>> GetHistoryByCidsAsync(
+            IReadOnlyCollection<long> cids,
+            CancellationToken cancellationToken)
+        {
+            HistoryQueries.Add(cids.ToArray());
+            return _history.GetHistoryByCidsAsync(cids, cancellationToken);
+        }
+
         public Task<DownloadHistoryPage> GetHistoryPageAsync(
             DownloadHistoryCursor? cursor,
             int pageSize,
@@ -1518,6 +1713,26 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             Inputs.Add(logicalBasePath);
             return resolve(logicalBasePath);
         }
+    }
+
+    private sealed class TestDispatcher(Func<Action, Task> invoke) : IUiDispatcher
+    {
+        public Task InvokeAsync(Action action) => invoke(action);
+    }
+
+    private sealed class SignalingQueue : IDownloadTaskQueue
+    {
+        public TaskCompletionSource<DownloadTaskId> Enqueued { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Response { get; init; } = Task.CompletedTask;
+
+        public Task EnqueueAsync(DownloadTaskId taskId, CancellationToken cancellationToken = default)
+        {
+            Enqueued.SetResult(taskId);
+            return Response;
+        }
+
+        public Task<bool> CancelAsync(DownloadTaskId taskId) => Task.FromResult(false);
     }
 
     private sealed class TrackingDispatcher : IUiDispatcher

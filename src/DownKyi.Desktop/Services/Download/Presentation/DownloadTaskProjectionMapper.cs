@@ -83,7 +83,8 @@ internal static class DownloadTaskProjectionMapper
         {
             item.Metadata = ToMovieMetadata(task.Plan.NfoRequest);
         }
-        item.IsToggleVisible = !task.Transfer.HasLegacyProvenance
+        item.IsToggleVisible = task.Phase is not (DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted)
+                               && !task.Transfer.HasLegacyProvenance
                                && (task.Phase != DownloadPhase.Failed
                                    || task.Failure is not { IsTransient: false }
                                    || task.Failure.Code is "download.playback.selection-unavailable"
@@ -113,10 +114,10 @@ internal static class DownloadTaskProjectionMapper
         }
 
         var status = MapPhase(task.Phase);
-        if (preceding == null || downloading.DownloadStatus != status)
+        if (downloading.DownloadStatus != status)
         {
             downloading.DownloadStatus = status;
-            item.Downloading = downloading;
+            item.NotifyStatusChanged();
         }
     }
 

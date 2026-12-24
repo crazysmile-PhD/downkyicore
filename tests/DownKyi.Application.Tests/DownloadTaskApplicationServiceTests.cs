@@ -75,8 +75,10 @@ public sealed class DownloadTaskApplicationServiceTests
         Assert.Equal(0, eventCount);
     }
 
-    [Fact]
-    public async Task ResumeRevalidatesLegacyProvenanceAfterStoreConflict()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResumeRevalidatesLegacyProvenanceAfterStoreConflict(bool queueOnly)
     {
         var store = new RecordingStore();
         using var service = new DownloadTaskApplicationService(store, DownloadHistoryService.CreateForSharedStore(store), new AdvancingClock());
@@ -89,13 +91,89 @@ public sealed class DownloadTaskApplicationServiceTests
         var eventCount = 0;
         service.TaskChanged += (_, _) => eventCount++;
 
-        var result = await service.ResumeAsync(paused.Id, TestContext.Current.CancellationToken);
+        var result = queueOnly
+            ? await service.QueueResumeAsync(paused.Id, TestContext.Current.CancellationToken)
+            : await service.ResumeAsync(paused.Id, TestContext.Current.CancellationToken);
 
         Assert.False(result.IsSuccess);
         Assert.Equal("download.resume.legacy-transfer", result.Error?.Code);
         Assert.Same(concurrent, store.Current);
         Assert.Equal(paused.Version, Assert.Single(store.ExpectedVersions));
         Assert.Equal(0, eventCount);
+    }
+
+    [Fact]
+    public async Task ResumeAndStartDoesNotReplayAgainstANewerPausedVersion()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new RecordingStore();
+        using var service = new DownloadTaskApplicationService(
+            store, DownloadHistoryService.CreateForSharedStore(store), new AdvancingClock());
+        var paused = CreateTask().Pause(Epoch).RequireValue();
+        await service.AddAsync(paused, token);
+        var newerPause = paused.ResumeAndStart(Epoch).RequireValue()
+            .Pause(Epoch).RequireValue().ConfirmPaused(Epoch).RequireValue();
+        store.ConcurrentUpdate = newerPause;
+        var changes = 0;
+        service.TaskChanged += (_, _) => changes++;
+
+        var result = await service.ResumeAndStartAsync(paused.Id, token);
+
+        Assert.Equal("download.store.conflict", result.Error?.Code);
+        Assert.Same(newerPause, store.Current);
+        Assert.Equal(paused.Version, Assert.Single(store.ExpectedVersions));
+        Assert.Equal(0, changes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueueResumeDoesNotInterruptOrRetryACompetingDownload(bool failed)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new RecordingStore();
+        using var service = new DownloadTaskApplicationService(
+            store, DownloadHistoryService.CreateForSharedStore(store), new AdvancingClock());
+        var paused = CreateTask().Pause(Epoch).RequireValue();
+        await service.AddAsync(paused, token);
+        var running = paused.ResumeAndStart(Epoch).RequireValue();
+        var concurrent = failed
+            ? running.Fail(new DownloadFailure("timeout", "Timed out.", true), Epoch).RequireValue()
+            : running;
+        store.ConcurrentUpdate = concurrent;
+        var changes = 0;
+        service.TaskChanged += (_, _) => changes++;
+
+        var result = await service.QueueResumeAsync(paused.Id, token);
+
+        Assert.Same(concurrent, result.RequireValue());
+        Assert.Same(concurrent, store.Current);
+        Assert.Equal(paused.Version, Assert.Single(store.ExpectedVersions));
+        Assert.Equal(0, changes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueueResumeQueuesPausingOrPausedTaskOnlyOnce(bool confirmed)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new RecordingStore();
+        using var service = new DownloadTaskApplicationService(
+            store, DownloadHistoryService.CreateForSharedStore(store), new AdvancingClock());
+        var pausing = CreateTask().Start(Epoch).RequireValue().Pause(Epoch).RequireValue();
+        var task = confirmed ? pausing.ConfirmPaused(Epoch).RequireValue() : pausing;
+        await service.AddAsync(task, token);
+        var changes = 0;
+        service.TaskChanged += (_, _) => changes++;
+
+        var queued = (await service.QueueResumeAsync(task.Id, token)).RequireValue();
+        var repeated = (await service.QueueResumeAsync(task.Id, token)).RequireValue();
+
+        Assert.Equal(DownloadPhase.Queued, queued.Phase);
+        Assert.Same(queued, repeated);
+        Assert.Equal(task.Version, Assert.Single(store.ExpectedVersions));
+        Assert.Equal(1, changes);
     }
 
     [Fact]

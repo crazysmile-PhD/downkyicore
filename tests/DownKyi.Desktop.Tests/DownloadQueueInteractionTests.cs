@@ -319,6 +319,62 @@ public sealed class DownloadQueueInteractionTests
     }
 
     [AvaloniaFact]
+    public void RangeSelectionAndTaskStatusChangesRefreshOnlyTheAffectedQueueInformation()
+    {
+        using var fixture = new Fixture();
+        var first = Item("BV-a", "Part one");
+        var last = Item("BV-b", "Part four");
+        fixture.State.AddDownloadingRange([first, Item("BV-a", "Part two"), Item("BV-b", "Part three"), last]);
+        var vm = fixture.ViewModel;
+        var groups = vm.QueueRows.OfType<DownloadQueueGroup>().ToArray();
+        var summaries = new List<DownloadQueueGroup>();
+        var selectedCounts = new List<int>();
+        foreach (var group in groups)
+        {
+            group.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(DownloadQueueGroup.Summary)) summaries.Add(group);
+            };
+        }
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(DownloadingViewModel.SelectedCount)) selectedCounts.Add(vm.SelectedCount);
+        };
+
+        vm.SelectTask(first, toggle: false, extend: false);
+        Assert.Null(vm.VisibleSelectionState);
+        vm.SelectTask(last, toggle: false, extend: true);
+        Assert.True(vm.VisibleSelectionState);
+        Assert.All(groups, group => Assert.True(group.SelectionState));
+        Assert.Equal([1, 4], selectedCounts);
+        Assert.Empty(summaries);
+
+        var beforeFailure = groups[0].Summary;
+        Assert.False(groups[0].HasFailures);
+        first.Downloading = new Downloading { DownloadStatus = DownloadStatus.DownloadFailed };
+        Assert.True(groups[0].HasFailures);
+        Assert.NotEqual(beforeFailure, groups[0].Summary);
+        Assert.Equal([groups[0]], summaries);
+        Assert.Equal([1, 4], selectedCounts);
+
+        vm.FailedOnly = true;
+        vm.SearchText = "Part one";
+        Assert.Equal(1, vm.SelectedCount);
+        summaries.Clear();
+        vm.ClearFiltersCommand.Execute(null);
+        Assert.Equal(groups, summaries);
+        Assert.Null(vm.VisibleSelectionState);
+        Assert.True(first.IsSelected);
+        Assert.False(last.IsSelected);
+
+        vm.FailedOnly = true;
+        first.Downloading = new Downloading { DownloadStatus = DownloadStatus.Pause };
+        Assert.Equal(0, vm.SelectedCount);
+        Assert.False(first.IsSelected);
+        Assert.False(vm.CanOperateQueue);
+    }
+
+    [AvaloniaFact]
     public void GroupCheckboxAndKeyboardSelectionUseOnlyVisibleTasks()
     {
         using var fixture = new Fixture();
@@ -380,10 +436,13 @@ public sealed class DownloadQueueInteractionTests
         using var fixture = new Fixture();
         var first = Item("BV-source-a", "First");
         var second = Item("BV-source-b", "Second");
-        fixture.State.AddDownloadingRange([first, second]);
+        var finished = Item("BV-source-c", "Finished during confirmation");
+        fixture.State.AddDownloadingRange([first, second, finished]);
         first.IsSelected = true;
+        finished.IsSelected = true;
         fixture.ViewModel.DeleteScopeCommand.Execute(null);
         Assert.NotNull(fixture.Dialogs.Request);
+        fixture.State.RemoveDownloading(finished);
         first.IsSelected = false;
         second.IsSelected = true;
         fixture.Dialogs.Complete();
@@ -528,9 +587,9 @@ public sealed class DownloadQueueInteractionTests
         public List<DownloadingItem> Deleted { get; } = [];
         public List<DownloadingItem> Toggled { get; } = [];
         public int GlobalOperations { get; private set; }
-        public Task PauseAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
+        public Task PauseAllAsync(CancellationToken cancellationToken = default)
         { GlobalOperations++; return Task.CompletedTask; }
-        public Task ResumeAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
+        public Task ResumeAllAsync(CancellationToken cancellationToken = default)
         { GlobalOperations++; return Task.CompletedTask; }
         public Task DeleteAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
         { Deleted.AddRange(items); return Task.CompletedTask; }

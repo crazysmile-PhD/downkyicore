@@ -115,7 +115,10 @@ namespace DownKyi.ViewModels
         public bool IsEnabled
         {
             get => _isEnabled;
-            set => SetProperty(ref _isEnabled, value);
+            set
+            {
+                if (SetProperty(ref _isEnabled, value)) _searchCommand?.NotifyCanExecuteChanged();
+            }
         }
 
         private CustomPagerViewModel _pager;
@@ -237,25 +240,17 @@ namespace DownKyi.ViewModels
             return IsEnabled;
         }
 
-        private RelayCommand<object>? _selectAllCommand;
+        private RelayCommand? _selectAllCommand;
 
-        public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+        public RelayCommand SelectAllCommand =>
+            _selectAllCommand ??= new RelayCommand(ExecuteSelectAllCommand);
 
-        private void ExecuteSelectAllCommand(object parameter)
+        private void ExecuteSelectAllCommand()
         {
-            if (IsSelectAll)
+            var selected = IsSelectAll;
+            foreach (var item in Medias)
             {
-                foreach (var item in Medias)
-                {
-                    item.IsSelected = true;
-                }
-            }
-            else
-            {
-                foreach (var item in Medias)
-                {
-                    item.IsSelected = false;
-                }
+                item.IsSelected = selected;
             }
         }
 
@@ -309,7 +304,7 @@ namespace DownKyi.ViewModels
         private async Task AddToDownloadAsync(bool isOnlySelected)
         {
             var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-            var items = CreateDownloadItems(Medias);
+            var items = CreateDownloadItems(Medias, isOnlySelected);
             try
             {
                 if (items.Length == 0)
@@ -346,11 +341,11 @@ namespace DownKyi.ViewModels
             }
         }
 
-        internal static ContentDownloadItem[] CreateDownloadItems(IEnumerable<PublicationMedia> medias)
+        internal static ContentDownloadItem[] CreateDownloadItems(IEnumerable<PublicationMedia> medias, bool onlySelected)
         {
             ArgumentNullException.ThrowIfNull(medias);
             return medias
-                .Where(static media => media.IsDirectVideo)
+                .Where(media => media.IsDirectVideo && (!onlySelected || media.IsSelected))
                 .Select(media => ContentDownloadItem.TryCreate(
                     media.Bvid,
                     media.IsSelected,
@@ -366,11 +361,6 @@ namespace DownKyi.ViewModels
                 e.Cancel = true;
                 return;
             }
-
-            Medias.Clear();
-            IsSelectAll = false;
-            LoadingVisibility = true;
-            NoDataVisibility = false;
 
             RunFireAndForget(
                 UpdatePublicationAsync(((CustomPagerViewModel)sender!).ProposedCurrent),

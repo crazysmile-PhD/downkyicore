@@ -11,23 +11,42 @@ internal static class FavoritesSelectionPolicy
         IEnumerable<FavoritesMedia> medias,
         bool selected)
     {
-        foreach (var media in medias.Where(media => !media.IsUnavailable))
+        foreach (var media in medias)
         {
-            media.IsSelected = selected;
+            if (!media.IsUnavailable)
+            {
+                media.IsSelected = selected;
+            }
         }
     }
 
     public static bool AreAllAvailableSelected(IEnumerable<FavoritesMedia> medias)
     {
-        var available = medias.Where(media => !media.IsUnavailable).ToArray();
-        return available.Length > 0 && available.All(media => media.IsSelected);
+        var hasAvailable = false;
+        foreach (var media in medias)
+        {
+            if (media.IsUnavailable)
+            {
+                continue;
+            }
+
+            if (!media.IsSelected)
+            {
+                return false;
+            }
+
+            hasAvailable = true;
+        }
+
+        return hasAvailable;
     }
 
     public static IReadOnlyList<ContentDownloadItem> CreateDownloadItems(
-        IEnumerable<FavoritesMedia> medias)
+        IEnumerable<FavoritesMedia> medias,
+        bool onlySelected)
     {
         return medias
-            .Where(media => !media.IsUnavailable)
+            .Where(media => !media.IsUnavailable && (!onlySelected || media.IsSelected))
             .Select(media => ContentDownloadItem.TryCreate(
                 media.Bvid,
                 media.IsSelected,

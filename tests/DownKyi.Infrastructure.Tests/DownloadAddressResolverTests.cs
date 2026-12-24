@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using DownKyi.Infrastructure.Downloads;
 
 namespace DownKyi.Infrastructure.Tests;
@@ -41,6 +42,7 @@ public sealed class DownloadAddressResolverTests
         {
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("bytes=0-0", request.Headers.Range?.ToString());
+            Assert.Equal("identity", Assert.Single(request.Headers.AcceptEncoding).Value);
             Assert.Equal(UserAgent, request.Headers.UserAgent.ToString());
             Assert.Equal("https://www.bilibili.com", Assert.Single(request.Headers.GetValues("Origin")));
             Assert.Equal(new Uri("https://www.bilibili.com"), request.Headers.Referrer);
@@ -61,6 +63,269 @@ public sealed class DownloadAddressResolverTests
         Assert.Equal(carriesCredentials, accepted.Headers.CarriesCredentials);
         Assert.Equal(carriesCredentials, accepted.Headers.Headers.Contains($"Cookie: {Credentials}"));
         Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task OpeningRequestTransfersTheValidatedBodyToExactlyOneMatchingWorker()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var validator = new EntityTagHeaderValue("\"v1\"");
+        using var response = OpeningResponse("bytes 4-7/8", 4, validator);
+        using var handler = new ProbeHandler((request, _) =>
+        {
+            Assert.Equal("bytes=4-7", request.Headers.Range?.ToString());
+            Assert.Equal(validator, request.Headers.IfRange?.EntityTag);
+            Assert.Equal(Credentials, Assert.Single(request.Headers.GetValues("Cookie")));
+            return response;
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+        using (var opening = new DownloadOpeningRange(4, 7, 8, validator))
+        {
+            Assert.False(opening.Attempted);
+            var result = await resolver.ResolveAsync(
+                "https://www.bilibili.com/media", UserAgent, Credentials, opening, token);
+
+            Assert.Null(Assert.IsType<DownloadAddressAccepted>(result).RangeProbe);
+            Assert.True(opening.Attempted);
+            Assert.Equal(1, handler.Calls);
+            Assert.Same(response, opening.Response);
+            Assert.Null(opening.TakeResponse(0, 7));
+            Assert.Null(opening.TakeResponse(4, 6));
+            var claims = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+                Task.Run(() => opening.TakeResponse(4, 7), token)));
+            Assert.Same(response, Assert.Single(claims, claim => claim != null));
+            Assert.Null(opening.Response);
+        }
+
+        Assert.Equal(new byte[4], await response.Content.ReadAsByteArrayAsync(token));
+    }
+
+    [Fact]
+    public async Task OpeningValidatorIsNotForwardedAfterRedirect()
+    {
+        var validator = new EntityTagHeaderValue("\"v1\"");
+        using var opening = new DownloadOpeningRange(4, 7, 8, validator);
+        using var handler = new ProbeHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/media")
+            {
+                Assert.Equal(validator, request.Headers.IfRange?.EntityTag);
+                return Redirect("https://other.example/resolved");
+            }
+
+            Assert.Equal("bytes=0-0", request.Headers.Range?.ToString());
+            Assert.Null(request.Headers.IfRange);
+            return OpeningResponse("bytes 0-0/8", 1, validator);
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, opening, TestContext.Current.CancellationToken);
+
+        var accepted = Assert.IsType<DownloadAddressAccepted>(result);
+        Assert.Equal(new Uri("https://other.example/resolved"), accepted.Address);
+        Assert.Equal(8, accepted.RangeProbe?.TotalBytes);
+        Assert.Null(opening.Response);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [InlineData(HttpStatusCode.RequestedRangeNotSatisfiable)]
+    public async Task RejectedOpeningIsDisposedAndDoesNotBecomeAProbe(HttpStatusCode status)
+    {
+        using var opening = new DownloadOpeningRange(0, 3, 8, null);
+        using var response = OpeningResponse("bytes 0-0/8", 1);
+        response.StatusCode = status;
+        using var handler = new ProbeHandler((_, _) => response);
+        using var resolver = new DownloadAddressResolver(handler);
+
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, opening, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.IsType<DownloadAddressAccepted>(result).RangeProbe);
+        Assert.True(opening.Attempted);
+        Assert.Null(opening.Response);
+        Assert.Throws<ObjectDisposedException>(() => response.Content.ReadAsStream(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(0, 7, null, true)]
+    [InlineData(0, 3, null, false)]
+    [InlineData(0, 3, "W/\"v1\"", false)]
+    [InlineData(0, 3, "*", false)]
+    [InlineData(0, 3, "\"v1\"", true)]
+    [InlineData(4, 7, null, false)]
+    [InlineData(4, 7, "W/\"v1\"", false)]
+    [InlineData(4, 7, "\"V1\"", false)]
+    public void OpeningAcceptsOnlyContinuousDataAndDisposesOnlyOwnedBodies(
+        int start, int end, string? entityTag, bool accepted)
+    {
+        var validator = start == 0 ? null : new EntityTagHeaderValue("\"v1\"");
+        var tag = entityTag switch
+        {
+            null => null,
+            "*" => EntityTagHeaderValue.Any,
+            _ => EntityTagHeaderValue.Parse(entityTag)
+        };
+        using var response = OpeningResponse($"bytes {start}-{end}/8", end - start + 1, tag);
+        response.Content.Headers.ContentEncoding.Add("identity");
+        using (var opening = new DownloadOpeningRange(start, end, 8, validator))
+        {
+            Assert.Equal(accepted, opening.TryAccept(response));
+        }
+
+        if (accepted)
+        {
+            Assert.Throws<ObjectDisposedException>(() => response.Content.ReadAsStream(TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            Assert.True(response.Content.ReadAsStream(TestContext.Current.CancellationToken).CanRead);
+        }
+    }
+
+    [Theory]
+    [InlineData("bytes 1-3/8", 3, null)]
+    [InlineData("bytes 0-2/8", 3, null)]
+    [InlineData("bytes 0-3/9", 4, null)]
+    [InlineData("items 0-3/8", 4, null)]
+    [InlineData("bytes 0-3/8", 5, null)]
+    [InlineData("bytes 0-3/8", 4, "gzip")]
+    public void OpeningRejectsUnexpectedRangeOrRepresentation(string range, int length, string? encoding)
+    {
+        using var opening = new DownloadOpeningRange(0, 3, 8, null);
+        using var response = OpeningResponse(range, length, new EntityTagHeaderValue("\"v1\""));
+        if (encoding != null) response.Content.Headers.ContentEncoding.Add(encoding);
+
+        Assert.False(opening.TryAccept(response));
+        Assert.Null(opening.Response);
+    }
+
+    [Fact]
+    public void UnknownLengthRequiresAFreshUnconditionalOpening()
+    {
+        var validator = new EntityTagHeaderValue("\"v1\"");
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DownloadOpeningRange(0, 7, 0, validator));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DownloadOpeningRange(4, 7, 0, validator));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DownloadOpeningRange(4, 7, 0, null));
+    }
+
+    [Theory]
+    [InlineData(4, 3)]
+    [InlineData(8, 7)]
+    [InlineData(12, 7)]
+    public async Task UnknownLengthAdoptsOnlyTheExactOpeningRange(int total, int end)
+    {
+        using var opening = new DownloadOpeningRange(0, 7, 0, null);
+        var tag = total > 8 ? new EntityTagHeaderValue("\"v1\"") : null;
+        using var response = OpeningResponse($"bytes 0-{end}/{total}", end + 1, tag);
+        using var handler = new ProbeHandler((request, _) =>
+        {
+            Assert.Equal("bytes=0-7", request.Headers.Range?.ToString());
+            Assert.Null(request.Headers.IfRange);
+            return response;
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, opening, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.IsType<DownloadAddressAccepted>(result).RangeProbe);
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(total, opening.TotalBytes);
+        Assert.Equal(end, opening.End);
+        Assert.Same(response, opening.TakeResponse(0, end));
+    }
+
+    [Theory]
+    [InlineData("bytes 0-7/*", 8, true)]
+    [InlineData("bytes 1-7/12", 7, true)]
+    [InlineData("bytes 0-2/4", 3, true)]
+    [InlineData("bytes 0-6/12", 7, true)]
+    [InlineData("bytes 0-8/12", 9, true)]
+    [InlineData("bytes 0-3/4", 3, true)]
+    [InlineData("bytes 0-7/12", 8, false)]
+    public void RejectedOpeningCannotSetUnknownLengthOrChangeRequestedEnd(string range, int length, bool validated)
+    {
+        using var opening = new DownloadOpeningRange(0, 7, 0, null);
+        using var response = OpeningResponse(range, length, validated ? new EntityTagHeaderValue("\"v1\"") : null);
+
+        Assert.False(opening.TryAccept(response));
+        Assert.Equal(0, opening.TotalBytes);
+        Assert.Equal(7, opening.End);
+        Assert.Null(opening.Response);
+    }
+
+    [Fact]
+    public void ExactOpeningMayOmitContentLengthButCannotSupplyAnInvalidLength()
+    {
+        using var opening = new DownloadOpeningRange(0, 7, 8, null);
+        using var invalid = OpeningResponse("bytes 0-7/8", 8);
+        invalid.Content.Headers.ContentLength = null;
+        Assert.True(invalid.Content.Headers.TryAddWithoutValidation("Content-Length", "invalid"));
+        Assert.False(opening.TryAccept(invalid));
+
+        using var omitted = OpeningResponse("bytes 0-7/8", 8);
+        omitted.Content.Headers.ContentLength = null;
+        Assert.True(opening.TryAccept(omitted));
+    }
+
+    [Fact]
+    public void ResumedOpeningRequiresAStrongEntityTag()
+    {
+        Assert.Throws<ArgumentException>(() => new DownloadOpeningRange(4, 7, 8, null));
+        Assert.Throws<ArgumentException>(() => new DownloadOpeningRange(4, 7, 8, EntityTagHeaderValue.Any));
+        Assert.Throws<ArgumentException>(() => new DownloadOpeningRange(4, 7, 8, new EntityTagHeaderValue("\"v1\"", true)));
+    }
+
+    [Fact]
+    public async Task OnlyTheFinalRedirectResponseSuppliesRangeMetadata()
+    {
+        using var handler = new ProbeHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/media") return Redirect("/resolved");
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent([42])
+            };
+            response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(0, 0, 123);
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version\"");
+            return response;
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
+
+        var accepted = Assert.IsType<DownloadAddressAccepted>(result);
+        Assert.Equal(new Uri("https://cdn.example/resolved"), accepted.Address);
+        Assert.NotNull(accepted.RangeProbe);
+        Assert.Equal(123, accepted.RangeProbe.TotalBytes);
+        Assert.Equal("\"version\"", accepted.RangeProbe.ETag?.Tag);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("bytes 1-1/20", 1, null)]
+    [InlineData("bytes 0-0/*", 1, null)]
+    [InlineData("items 0-0/20", 1, null)]
+    [InlineData("bytes 0-0/20", 2, null)]
+    [InlineData("bytes 0-0/20", 1, "gzip")]
+    public async Task AmbiguousProbeDoesNotSupplyReusableRangeMetadata(string range, int length, string? encoding)
+    {
+        using var handler = new ProbeHandler((_, _) =>
+        {
+            var content = new ByteArrayContent(new byte[length]);
+            content.Headers.ContentRange = System.Net.Http.Headers.ContentRangeHeaderValue.Parse(range);
+            if (encoding != null) content.Headers.ContentEncoding.Add(encoding);
+            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content };
+        });
+        using var resolver = new DownloadAddressResolver(handler);
+        var result = await resolver.ResolveAsync(
+            "https://cdn.example/media", UserAgent, null, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.IsType<DownloadAddressAccepted>(result).RangeProbe);
     }
 
     [Fact]
@@ -253,6 +518,17 @@ public sealed class DownloadAddressResolverTests
 
         Assert.True(handler.IsDisposed);
         Assert.Equal(1, handler.Calls);
+    }
+
+    private static HttpResponseMessage OpeningResponse(string range, int length, EntityTagHeaderValue? tag = null)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+        {
+            Content = new ByteArrayContent(new byte[length])
+        };
+        response.Content.Headers.ContentRange = ContentRangeHeaderValue.Parse(range);
+        response.Headers.ETag = tag;
+        return response;
     }
 
     private static HttpResponseMessage Redirect(string location)

@@ -42,6 +42,8 @@ public sealed partial class DownloadTask
 
     public DownloadPhase Phase { get; }
 
+    private bool IsTerminal => Phase is DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted;
+
     public DownloadProgress Progress { get; }
 
     public DownloadTransferState Transfer { get; }
@@ -131,6 +133,18 @@ public sealed partial class DownloadTask
         return TransitionTo(DownloadPhase.Downloading, now);
     }
 
+    public OperationResult<DownloadTask> ResumeAndStart(DateTimeOffset now)
+    {
+        if (Phase != DownloadPhase.Paused)
+        {
+            return InvalidTransition(DownloadPhase.Downloading);
+        }
+
+        return Transfer.HasLegacyProvenance
+            ? LegacyTransferConflict()
+            : ApplyTransition(DownloadPhase.Downloading, now);
+    }
+
     public OperationResult<DownloadTask> Pause(DateTimeOffset now)
     {
         return Phase switch
@@ -204,24 +218,6 @@ public sealed partial class DownloadTask
     public OperationResult<DownloadTask> Fail(DownloadFailure failure, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        if (Phase == DownloadPhase.Failed)
-        {
-            EnsureTimestampDoesNotMoveBackward(now);
-            return OperationResult.Success(new DownloadTask(
-                Id,
-                Metadata,
-                Plan,
-                Output,
-                Phase,
-                Progress,
-                Transfer,
-                failure,
-                Completion,
-                checked(Version + 1),
-                CreatedAtUtc,
-                now));
-        }
-
         return TransitionTo(DownloadPhase.Failed, now, failure: failure);
     }
 
@@ -230,7 +226,7 @@ public sealed partial class DownloadTask
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(failure);
-        if (Phase is DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted)
+        if (IsTerminal)
         {
             return InvalidTransition(DownloadPhase.Failed);
         }
@@ -275,7 +271,7 @@ public sealed partial class DownloadTask
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(transfer);
-        if (Phase is DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted)
+        if (IsTerminal)
         {
             return OperationResult.Failure<DownloadTask>(new OperationError(
                 "download.plan.terminal",
@@ -302,7 +298,7 @@ public sealed partial class DownloadTask
     public OperationResult<DownloadTask> UpdateOutput(DownloadOutput output, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(output);
-        if (Phase is DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted)
+        if (IsTerminal)
         {
             return OperationResult.Failure<DownloadTask>(new OperationError(
                 "download.output.terminal",
@@ -310,20 +306,15 @@ public sealed partial class DownloadTask
                 OperationErrorKind.Conflict));
         }
 
+        return WithOutput(output, now);
+    }
+
+    private OperationResult<DownloadTask> WithOutput(DownloadOutput output, DateTimeOffset now)
+    {
         EnsureTimestampDoesNotMoveBackward(now);
         return OperationResult.Success(new DownloadTask(
-            Id,
-            Metadata,
-            Plan,
-            output,
-            Phase,
-            Progress,
-            Transfer,
-            Failure,
-            Completion,
-            checked(Version + 1),
-            CreatedAtUtc,
-            now));
+            Id, Metadata, Plan, output, Phase, Progress, Transfer, Failure, Completion,
+            checked(Version + 1), CreatedAtUtc, now));
     }
 
     public OperationResult<DownloadTask> UpdateProgressAndTransfer(
@@ -357,7 +348,7 @@ public sealed partial class DownloadTask
     public OperationResult<DownloadTask> UpdateTransferState(DownloadTransferState transfer, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(transfer);
-        if (Phase is DownloadPhase.Completed or DownloadPhase.Canceled or DownloadPhase.Deleted)
+        if (IsTerminal)
         {
             return OperationResult.Failure<DownloadTask>(new OperationError(
                 "download.transfer.terminal",
@@ -396,11 +387,17 @@ public sealed partial class DownloadTask
         DownloadFailure? failure = null,
         DownloadCompletion? completion = null)
     {
-        if (!CanTransition(Phase, target))
-        {
-            return InvalidTransition(target);
-        }
+        return CanTransition(Phase, target)
+            ? ApplyTransition(target, now, failure, completion)
+            : InvalidTransition(target);
+    }
 
+    private OperationResult<DownloadTask> ApplyTransition(
+        DownloadPhase target,
+        DateTimeOffset now,
+        DownloadFailure? failure = null,
+        DownloadCompletion? completion = null)
+    {
         EnsureTimestampDoesNotMoveBackward(now);
         ValidatePhasePayload(target, failure, completion);
         return OperationResult.Success(new DownloadTask(
@@ -436,13 +433,9 @@ public sealed partial class DownloadTask
                 or DownloadPhase.Failed or DownloadPhase.Canceled or DownloadPhase.Deleted,
             DownloadPhase.Pausing => target is DownloadPhase.Paused or DownloadPhase.Queued
                 or DownloadPhase.Failed or DownloadPhase.Canceled or DownloadPhase.Deleted,
-            DownloadPhase.Paused => target is DownloadPhase.Queued or DownloadPhase.Failed
+            DownloadPhase.Paused or DownloadPhase.Failed => target is DownloadPhase.Queued or DownloadPhase.Failed
                 or DownloadPhase.Canceled or DownloadPhase.Deleted,
-            DownloadPhase.Failed => target is DownloadPhase.Queued or DownloadPhase.Canceled
-                or DownloadPhase.Deleted,
-            DownloadPhase.Canceled => target is DownloadPhase.Deleted,
-            DownloadPhase.Completed => target is DownloadPhase.Deleted,
-            DownloadPhase.Deleted => false,
+            DownloadPhase.Canceled or DownloadPhase.Completed => target is DownloadPhase.Deleted,
             _ => false
         };
     }

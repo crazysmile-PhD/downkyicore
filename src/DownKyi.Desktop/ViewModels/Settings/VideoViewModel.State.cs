@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using DownKyi.Core.BiliApi.BiliUtils;
 using DownKyi.Models;
+using DownKyi.Presentation;
 
 namespace DownKyi.ViewModels.Settings;
 
@@ -207,9 +208,7 @@ internal partial class VideoViewModel
         set => SetProperty(ref _generateMovieMetadata, value);
     }
 
-    private ObservableCollection<DisplayFileNamePart> _selectedFileName = new();
-
-    public ObservableCollection<DisplayFileNamePart> SelectedFileName => _selectedFileName;
+    public RangeObservableCollection<DisplayFileNamePart> SelectedFileName { get; } = new();
 
     private ObservableCollection<DisplayFileNamePart> _optionalFields = new();
 

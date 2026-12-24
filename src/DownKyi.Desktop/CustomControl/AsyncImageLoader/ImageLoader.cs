@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Logging;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DownKyi.CustomControl.AsyncImageLoader.Loaders;
@@ -89,45 +90,26 @@ internal static class ImageLoader
             var targetSize = await Dispatcher.UIThread.InvokeAsync(
                 () => GetDecodeSize(sender), DispatcherPriority.Loaded, cts.Token);
 
-            var bitmap = await Task.Run(async () =>
+            Bitmap? bitmap;
+            try
             {
-                try
-                {
-                    return await AsyncImageLoader.ProvideImageAsync(url, targetSize, cts.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cts.IsCancellationRequested)
-                {
-                    return null;
-                }
-                catch (HttpRequestException e)
-                {
-                    Logger?.Log(LogEventLevel.Error, "ImageLoader image resolution failed: {0}", e);
-                    return null;
-                }
-                catch (IOException e)
-                {
-                    Logger?.Log(LogEventLevel.Error, "ImageLoader image resolution failed: {0}", e);
-                    return null;
-                }
-                catch (InvalidOperationException e)
-                {
-                    Logger?.Log(LogEventLevel.Error, "ImageLoader image resolution failed: {0}", e);
-                    return null;
-                }
-            }, CancellationToken.None).ConfigureAwait(true);
-
-            if (bitmap != null)
+                bitmap = await Task.Run(
+                    () => AsyncImageLoader.ProvideImageAsync(url, targetSize, cts.Token),
+                    cts.Token).ConfigureAwait(true);
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException)
             {
-                if (cts.Token.IsCancellationRequested)
-                {
-                    bitmap.Dispose();
-                }
-                else
-                {
-                    sender.Source = bitmap;
-                }
+                Logger?.Log(LogEventLevel.Error, "ImageLoader image resolution failed: {0}", e);
+                bitmap = null;
             }
 
+            if (cts.IsCancellationRequested)
+            {
+                bitmap?.Dispose();
+                return;
+            }
+
+            if (bitmap != null) sender.Source = bitmap;
             if (!cts.IsCancellationRequested) sender.SetValue(NeedsLoadProperty, false);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

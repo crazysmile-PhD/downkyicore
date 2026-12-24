@@ -9,6 +9,9 @@ internal interface IDownloadTaskQueue
 {
     Task EnqueueAsync(DownloadTaskId taskId, CancellationToken cancellationToken = default);
 
+    Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
+
     Task<bool> CancelAsync(DownloadTaskId taskId);
 }
 

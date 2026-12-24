@@ -35,18 +35,22 @@ internal sealed record DownloadContentConflict(
         ArgumentNullException.ThrowIfNull(availableMedia);
         ArgumentNullException.ThrowIfNull(qualitySubstitutions);
 
-        var requestedMediaAvailable = availableMedia.Supports(requestedContent);
-        _ = availableMedia.TryGetCompatibleContent(requestedContent, out var availableContent);
-        var relevantSubstitutions = qualitySubstitutions.For(availableContent);
-        return (requestedMediaAvailable, relevantSubstitutions.HasAny) switch
+        if (availableMedia.Supports(requestedContent))
         {
-            (true, false) => null,
-            _ => new DownloadContentConflict(
-                requestedContent,
-                availableMedia,
-                availableContent,
-                relevantSubstitutions)
-        };
+            if (!qualitySubstitutions.HasAny)
+            {
+                return null;
+            }
+
+            var substitutions = qualitySubstitutions.For(requestedContent);
+            return substitutions.HasAny
+                ? new DownloadContentConflict(requestedContent, availableMedia, requestedContent, substitutions)
+                : null;
+        }
+
+        _ = availableMedia.TryGetCompatibleContent(requestedContent, out var availableContent);
+        return new DownloadContentConflict(
+            requestedContent, availableMedia, availableContent, qualitySubstitutions.For(availableContent));
     }
 }
 
@@ -121,30 +125,13 @@ internal sealed class DownloadContentConflictResolver
 
     public async Task<DownloadPageResolution> ResolveAsync(
         string pageName,
-        DownloadContentSelection requestedContent,
-        PreparedDownloadPage preparedPage,
+        DownloadContentConflict conflict,
         DownloadContentConflictChoices choices,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(requestedContent);
-        ArgumentNullException.ThrowIfNull(preparedPage);
+        ArgumentNullException.ThrowIfNull(conflict);
         ArgumentNullException.ThrowIfNull(choices);
         cancellationToken.ThrowIfCancellationRequested();
-
-        var conflict = DownloadContentConflict.Find(
-            requestedContent,
-            preparedPage.AvailableMedia,
-            preparedPage.QualitySubstitutions);
-        if (conflict == null)
-        {
-            return DownloadPageResolution.Finalized(requestedContent);
-        }
-
-        if (!conflict.HasAvailableContent)
-        {
-            return DownloadPageResolution.NoAvailableContent();
-        }
-
         var action = await ResolveActionAsync(
             pageName,
             conflict,

@@ -53,6 +53,8 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
             "ExecuteAsync(() => _commands.AddHistoryAsync(history, cancellationToken), cancellationToken)",
         ["UpdateAsync"] =
             "ExecuteAsync(() => _commands.UpdateAsync(task, expectedVersion, cancellationToken), cancellationToken)",
+        ["UpdateFromAsync"] =
+            "ExecuteAsync(() => _commands.UpdateFromAsync(previous, task, cancellationToken), cancellationToken)",
         ["CompleteAsync"] =
             "ExecuteAsync(() => _commands.CompleteAsync(task, history, expectedVersion, cancellationToken), cancellationToken)",
         ["GetPendingStagingCleanupAsync"] =

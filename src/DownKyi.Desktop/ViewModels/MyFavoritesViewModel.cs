@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -31,8 +30,6 @@ internal partial class MyFavoritesViewModel : ViewModelBase
     private CancellationTokenSource? _downloadCancellation;
 
     public DownKyiAsyncCommandGate DownloadCommandGate { get; } = new();
-
-    private long _mid = -1;
 
     private const int VideoNumberInPage = 20;
 
@@ -139,7 +136,10 @@ internal partial class MyFavoritesViewModel : ViewModelBase
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => SetProperty(ref _isEnabled, value);
+        set
+        {
+            if (SetProperty(ref _isEnabled, value)) _searchCommand?.NotifyCanExecuteChanged();
+        }
     }
 
     private CustomPagerViewModel _pager = null!;
@@ -266,28 +266,15 @@ internal partial class MyFavoritesViewModel : ViewModelBase
         return IsEnabled;
     }
 
-    private RelayCommand<object>? _selectAllCommand;
+    private RelayCommand? _selectAllCommand;
 
-    public RelayCommand<object> SelectAllCommand => _selectAllCommand ??= RequiredParameterCommand.Create<object>(ExecuteSelectAllCommand);
+    public RelayCommand SelectAllCommand =>
+        _selectAllCommand ??= new RelayCommand(() => FavoritesSelectionPolicy.SetAllAvailableSelected(Medias, IsSelectAll));
 
-    private void ExecuteSelectAllCommand(object parameter)
-    {
-        FavoritesSelectionPolicy.SetAllAvailableSelected(Medias, IsSelectAll);
-    }
+    private RelayCommand? _mediasCommand;
 
-    private RelayCommand<object>? _mediasCommand;
-
-    public RelayCommand<object> MediasCommand => _mediasCommand ??= RequiredParameterCommand.Create<object>(ExecuteMediasCommand);
-
-    private void ExecuteMediasCommand(object parameter)
-    {
-        if (parameter is not IList selectedMedia)
-        {
-            return;
-        }
-
-        IsSelectAll = FavoritesSelectionPolicy.AreAllAvailableSelected(Medias);
-    }
+    public RelayCommand MediasCommand =>
+        _mediasCommand ??= new RelayCommand(() => IsSelectAll = FavoritesSelectionPolicy.AreAllAvailableSelected(Medias));
 
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
 
@@ -320,7 +307,7 @@ internal partial class MyFavoritesViewModel : ViewModelBase
     private async Task AddToDownloadAsync(bool isOnlySelected)
     {
         var cancellationToken = ReplaceCancellationSource(ref _downloadCancellation);
-        var items = FavoritesSelectionPolicy.CreateDownloadItems(Medias);
+        var items = FavoritesSelectionPolicy.CreateDownloadItems(Medias, isOnlySelected);
         try
         {
             var result = await _downloadCoordinator.AddAsync(

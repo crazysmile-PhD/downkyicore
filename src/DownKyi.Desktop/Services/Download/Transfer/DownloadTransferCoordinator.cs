@@ -40,6 +40,13 @@ internal sealed class DownloadTransferCoordinator
         bool canRefreshPlayback = false)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var pause = request.PauseSignal;
+        if (pause is { IsCompleted: true })
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return DownloadTransferResult.Paused();
+        }
+
         var addresses = NormalizeAddresses(request.Urls);
         if (addresses.Length == 0)
         {
@@ -52,16 +59,10 @@ internal sealed class DownloadTransferCoordinator
         if (_backend is IDownloadSourceProbe probe && addresses.Length > 1 &&
             !_isBandwidthLimited() && !File.Exists(target) && !File.Exists($"{target}.download"))
         {
-            var surveyed = await Task.WhenAll(addresses.Take(3).Select(async address =>
-                (Address: address, Observation: await probe.ProbeAsync(request, address, cancellationToken)
-                    .ConfigureAwait(false)))).ConfigureAwait(true);
-            var preferred = surveyed
-                .OrderByDescending(static source => source.Observation is DownloadSourceReady ready
-                    ? ready.Bytes / Math.Max(ready.Elapsed.TotalSeconds, 0.001) : 0)
-                .Select(static source => source.Address);
-            addresses = preferred.Concat(addresses.Skip(surveyed.Length)).ToArray();
-            _logger.LogInformationMessage($"Download source survey completed; candidates={surveyed.Length}; " +
-                $"ready={surveyed.Count(static source => source.Observation is DownloadSourceReady)}.");
+            if (!await RankSourcesAsync(probe, request, addresses, cancellationToken).ConfigureAwait(true))
+            {
+                return DownloadTransferResult.Paused();
+            }
         }
 
         var addressIndex = 0;
@@ -119,10 +120,14 @@ internal sealed class DownloadTransferCoordinator
                 $"; {request.DiagnosticContext(currentAddress)}; reason={lastResult.Detail ?? lastResult.ErrorCode}");
             if (decision.Delay > TimeSpan.Zero)
             {
-                await Task.Delay(
-                    decision.Delay,
-                    _timeProvider,
-                    cancellationToken).ConfigureAwait(true);
+                using var delayLifetime = pause == null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var delay = Task.Delay(decision.Delay, _timeProvider, delayLifetime?.Token ?? cancellationToken);
+                if (delayLifetime != null &&
+                    await StopOnPauseAsync(delay, pause!, delayLifetime, cancellationToken).ConfigureAwait(true))
+                {
+                    return DownloadTransferResult.Paused();
+                }
+                await delay.ConfigureAwait(true);
             }
 
             switch (decision.Action)
@@ -148,6 +153,70 @@ internal sealed class DownloadTransferCoordinator
                     return lastResult with { RefreshPlayback = decision.Action == DownloadRetryAction.RefreshPlayback };
             }
         }
+    }
+
+    private async Task<bool> RankSourcesAsync(
+        IDownloadSourceProbe probe,
+        DownloadTransferRequest request,
+        string[] addresses,
+        CancellationToken cancellationToken)
+    {
+        var pause = request.PauseSignal;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<(string Address, DownloadSourceObservation Observation)> MeasureAsync(string address)
+        {
+            try
+            {
+                var result = await probe.ProbeAsync(request, address, lifetime.Token).ConfigureAwait(false);
+                if (result is DownloadSourceReady { Bytes: > 0 }) available.TrySetResult();
+                return (address, result);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                return (address, new DownloadSourceUnavailable());
+            }
+        }
+
+        var survey = Task.WhenAll(addresses.Take(3)
+            .TakeWhile(_ => pause is not { IsCompleted: true }).Select(MeasureAsync));
+        if (!survey.IsCompleted)
+        {
+            await Task.WhenAny(survey, available.Task, pause ?? survey).ConfigureAwait(false);
+            if (!survey.IsCompleted) await lifetime.CancelAsync().ConfigureAwait(false);
+        }
+
+        var surveyed = await survey.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (pause is { IsCompleted: true }) return false;
+
+        surveyed
+            .OrderByDescending(static source => source.Observation is DownloadSourceReady ready
+                ? ready.Bytes / Math.Max(ready.Elapsed.TotalSeconds, 0.001) : 0)
+            .Select(static source => source.Address)
+            .ToArray().CopyTo(addresses, 0);
+        _logger.LogInformationMessage($"Download source survey completed; candidates={surveyed.Length}; " +
+            $"ready={surveyed.Count(static source => source.Observation is DownloadSourceReady)}.");
+        return true;
+    }
+
+    private static async Task<bool> StopOnPauseAsync(
+        Task operation, Task pause, CancellationTokenSource lifetime, CancellationToken cancellationToken)
+    {
+        if (await Task.WhenAny(operation, pause).ConfigureAwait(false) != pause) return false;
+
+        // A canceled probe can still be disposing its response stream.
+        try
+        {
+            await Task.WhenAll(lifetime.CancelAsync(), operation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return true;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return true;
     }
 
     internal static string FormatFailureDiagnostic(

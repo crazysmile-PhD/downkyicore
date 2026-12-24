@@ -391,14 +391,18 @@ internal sealed class ContentDownloadBatchOwner : ObservableObject, IContentDown
             batch.CancellationToken.ThrowIfCancellationRequested();
             using var scope = _dialogScope.Enter(batch);
             var result = await request.Execute(request.Progress, batch.CancellationToken).ConfigureAwait(false);
-            if (result == null)
+            if (result is not { } completed)
+            {
                 _logger.LogInformationMessage($"event=download.prepare.canceled; batch={batch.DiagnosticId}; reason=decision");
-            else if (result.Value.FailedCount > 0 || result.Value.NeedsAttention)
-                _logger.LogWarningMessage($"event=download.prepare.completed_with_failures; batch={batch.DiagnosticId}; failed={result.Value.FailedCount}");
-            var status = result is { } value
-                ? ContentDownloadNotificationFormatter.Format(value)
-                : DictionaryResource.GetString("TipAddDownloadingCanceled", "Canceled");
-            await batch.FinishAsync(status, result is { } completed && (completed.FailedCount > 0 || completed.NeedsAttention))
+                await batch.FinishAsync(DictionaryResource.GetString("TipAddDownloadingCanceled", "Canceled"))
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            var keepForReview = completed.FailedCount > 0 || completed.NeedsAttention;
+            if (keepForReview)
+                _logger.LogWarningMessage($"event=download.prepare.completed_with_failures; batch={batch.DiagnosticId}; failed={completed.FailedCount}");
+            await batch.FinishAsync(ContentDownloadNotificationFormatter.Format(completed), keepForReview)
                 .ConfigureAwait(false);
         }
         catch (DownloadAddCanceledException exception) when (batch.CancellationToken.IsCancellationRequested)

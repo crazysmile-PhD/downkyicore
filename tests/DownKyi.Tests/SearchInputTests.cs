@@ -122,6 +122,22 @@ public sealed class SearchInputTests
     }
 
     [Fact]
+    public void EmbeddedLinkWithoutWhitespacePreservesParentAndClipboardPolicy()
+    {
+        using var settings = new TestSettingsStore();
+        var navigation = new TestNavigationService();
+        var search = new SearchService(settings.Store, navigation);
+
+        Assert.True(search.BiliInput("分享(" + VideoAddress, AppRoute.MyHistory, suppressDuplicateVideoNavigation: true));
+
+        var request = Assert.Single(navigation.Requests);
+        Assert.Equal(AppRoute.MyHistory, request.Parent);
+        var video = Assert.IsType<VideoNavigationPayload>(request.Parameter);
+        Assert.True(video.SuppressDuplicate);
+        Assert.Equal(new BilibiliBvidInput("BV17x411w7KC"), video.Input);
+    }
+
+    [Fact]
     public void RepeatedIdenticalLinksNavigateOnlyOnce()
     {
         using var settings = new TestSettingsStore();

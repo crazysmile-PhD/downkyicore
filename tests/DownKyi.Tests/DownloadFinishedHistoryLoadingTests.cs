@@ -153,13 +153,9 @@ public sealed class DownloadFinishedHistoryLoadingTests
         public TaskCompletionSource ClearCalled { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task PauseAllAsync(
-            IEnumerable<DownloadingItem> items,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task PauseAllAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task ResumeAllAsync(
-            IEnumerable<DownloadingItem> items,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ResumeAllAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task ToggleAsync(
             DownloadingItem item,

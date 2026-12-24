@@ -118,12 +118,7 @@ internal class IndexViewModel : ViewModelBase, IIndexSurfaceViewModel
     }
 
     private RelayCommand? _inputCommand;
-    public RelayCommand InputCommand => _inputCommand ??= new RelayCommand(ExecuteInput);
-
-    private void ExecuteInput()
-    {
-        EnterBili();
-    }
+    public RelayCommand InputCommand => _inputCommand ??= new RelayCommand(EnterBili);
 
     private RelayCommand? _loginCommand;
     public RelayCommand LoginCommand => _loginCommand ??= new RelayCommand(ExecuteLogin);

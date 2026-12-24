@@ -133,13 +133,18 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             using var resolver = _addressResolverFactory(proxyAddress)
                 ?? throw new InvalidOperationException(
                     "The download address resolver factory returned no resolver.");
+            var opening = await BuiltinRangeOpening.PrepareAsync(
+                targetFile, request.Urls[0], request.ExpectedBytes, network.Split, request.CancellationToken, request.ResumeLengthHint)
+                .ConfigureAwait(false);
+            await using var openingLifetime = opening.ConfigureAwait(false);
             var resolution = await ResolveAddressAsync(
                 resolver,
                 request.Urls[0],
                 network.UserAgent,
                 "transfer",
                 diagnosticContext,
-                request.CancellationToken).ConfigureAwait(true);
+                request.CancellationToken,
+                opening.Range).ConfigureAwait(false);
             if (resolution is DownloadAddressFailure failure)
             {
                 return DownloadTransferResult.Failed(
@@ -168,6 +173,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 schedulingPolicy: request.RangeSchedulingPolicy ?? new BuiltinRangeSchedulingPolicy(_clock),
                 disposeHandler: false,
                 bandwidthLimiter: bandwidthLease,
+                opening: opening,
                 planCreated: chunkCount => _diagnosticLogger.LogBuiltInTaskStart(
                     Name,
                     request.TaskId.Value,
@@ -178,16 +184,12 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var result = await downloader.DownloadAsync(
                 targetFile,
                 request.ExpectedBytes,
-                request.CancellationToken, diagnosticContext).ConfigureAwait(true);
+                request.CancellationToken, diagnosticContext, accepted.RangeProbe).ConfigureAwait(false);
             var integrity = DownloadFileIntegrity.Check(targetFile, request.ExpectedBytes, result.ReceivedBytes, result.TotalBytes);
             return integrity.IsUsable ? DownloadTransferResult.Succeeded() :
                 DownloadTransferResult.Failed(DownloadTransferFailureKind.InvalidMedia, "download.transfer.invalid-media") with { Detail = integrity.Reason };
         }
-        catch (OperationCanceledException) when (request.CancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (request.IsPauseRequested())
+        catch (OperationCanceledException) when (!request.CancellationToken.IsCancellationRequested && request.IsPauseRequested())
         {
             return DownloadTransferResult.Paused();
         }
@@ -210,10 +212,10 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
 
     private async Task<DownloadAddressResolution> ResolveAddressAsync(
         IDownloadAddressResolver resolver, string address, string userAgent, string phase, string diagnosticContext,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DownloadOpeningRange? opening = null)
     {
         var resolution = await resolver.ResolveAsync(address, userAgent, _cookieProvider.GetCookieHeader(),
-            cancellationToken).ConfigureAwait(false);
+            opening, cancellationToken).ConfigureAwait(false);
         if (resolution is DownloadAddressFailure failure)
         {
             _logger.LogWarningMessage(

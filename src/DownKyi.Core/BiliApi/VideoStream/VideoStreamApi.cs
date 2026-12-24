@@ -383,6 +383,7 @@ public static partial class VideoStreamApi
         var referer = BuildBangumiPlayPageUrl(episodeId);
         var apiFallbackReason = "embedded-playback-unavailable";
         PlayUrl? embeddedPlayUrl = null;
+        PlayUrlAvailability? embeddedAvailability = null;
         string? embeddedPlayDetail = null;
         try
         {
@@ -393,20 +394,16 @@ public static partial class VideoStreamApi
                 nameof(GetBangumiPlayUrlAsync),
                 "GetBangumiPlayPage()",
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (!BangumiPlaybackResolver.TryParseEmbeddedPayload(
+            if (BangumiPlaybackResolver.TryParseEmbeddedPayload(
                     webpage,
                     nameof(GetBangumiPlayUrlAsync),
                     out embeddedPlayUrl,
                     out embeddedPlayDetail))
             {
-                apiFallbackReason = "embedded-playback-unavailable";
-            }
-            else
-            {
                 PlaybackSourceProvenance.Mark(
                     embeddedPlayUrl,
                     PlayUrlResolutionSource.WebPage);
-                var embeddedAvailability = PlayUrlAvailability.From(embeddedPlayUrl);
+                embeddedAvailability = PlayUrlAvailability.From(embeddedPlayUrl);
                 quality = GetBangumiProbeQuality(discoveryRequest, selection, embeddedAvailability);
                 var requireVideo = discoveryRequest?.RequireVideo ?? selection!.RequireVideo;
                 var hasUsableEmbeddedPlayback = requireVideo
@@ -463,9 +460,7 @@ public static partial class VideoStreamApi
 
         BangumiPlayUrlV2Origin response;
         PlayUrl playUrl;
-        var orderedProbe = discoveryRequest is not null
-            && discoveryRequest.GetNextOrderedVideoProbe(
-                embeddedPlayUrl is null ? null : PlayUrlAvailability.From(embeddedPlayUrl)) == quality;
+        var orderedProbe = discoveryRequest?.GetNextOrderedVideoProbe(embeddedAvailability) == quality;
         try
         {
             (response, playUrl) = await RequestBangumiPlaybackAsync(
@@ -964,14 +959,10 @@ public static partial class VideoStreamApi
         Exception exception,
         int attempt,
         CancellationToken cancellationToken) =>
-        (attempt, cancellationToken.IsCancellationRequested, exception) switch
-        {
-            (0, false, BilibiliApiResponseException { Code: not (-403 or -404) }) => true,
-            (0, false, BilibiliHttpRequestException) => false,
-            (0, false, HttpRequestException) => true,
-            (0, false, OperationCanceledException) => true,
-            _ => false
-        };
+        attempt == 0 && !cancellationToken.IsCancellationRequested
+            && exception is BilibiliApiResponseException { Code: not (-403 or -404) }
+                or (HttpRequestException and not BilibiliHttpRequestException)
+                or OperationCanceledException;
 
     internal static PlayUrl SelectPlayUrlPayload(
         PlayUrlOrigin response,

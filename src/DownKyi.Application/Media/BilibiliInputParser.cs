@@ -12,29 +12,19 @@ public static class BilibiliInputParser
         }
 
         var value = input.Trim();
-        return ParseBare(value) ?? ParseUri(value);
+        return value.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? ParseUri(value) : ParseBare(value);
     }
 
     private static BilibiliInput? ParseBare(string value)
     {
-        if (BilibiliInputSyntax.IsBvid(value))
+        if (ParseVideoId(value) is { } video)
         {
-            return new BilibiliBvidInput(value);
+            return video;
         }
 
-        if (BilibiliInputSyntax.TryParsePositivePrefixedId(value, "av", out var avid))
+        if (ParseBangumiId(value) is { } bangumi)
         {
-            return new BilibiliAvidInput(avid);
-        }
-
-        if (BilibiliInputSyntax.TryParsePositivePrefixedId(value, "ss", out var seasonId))
-        {
-            return new BilibiliBangumiSeasonInput(seasonId);
-        }
-
-        if (BilibiliInputSyntax.TryParsePositivePrefixedId(value, "ep", out var episodeId))
-        {
-            return new BilibiliBangumiEpisodeInput(episodeId);
+            return bangumi;
         }
 
         if (BilibiliInputSyntax.TryParsePositivePrefixedId(value, "md", out var mediaId))
@@ -42,18 +32,13 @@ public static class BilibiliInputParser
             return new BilibiliBangumiMediaInput(mediaId);
         }
 
-        if (BilibiliInputSyntax.TryParsePositivePrefixedId(value, "ml", out var favoriteId))
+        if (ParseFavoritesId(value) is { } favorites)
         {
-            return new BilibiliFavoritesInput(favoriteId);
+            return favorites;
         }
 
-        if (value.StartsWith("uid:", StringComparison.OrdinalIgnoreCase)
-            && BilibiliInputSyntax.TryParsePositivePrefixedId(value, "uid:", out var colonMid))
-        {
-            return new BilibiliUserSpaceInput(colonMid);
-        }
-
-        return BilibiliInputSyntax.TryParsePositivePrefixedId(value, "uid", out var mid)
+        return BilibiliInputSyntax.TryParsePositivePrefixedId(value, "uid:", out var mid)
+            || BilibiliInputSyntax.TryParsePositivePrefixedId(value, "uid", out mid)
             ? new BilibiliUserSpaceInput(mid)
             : null;
     }
@@ -81,13 +66,7 @@ public static class BilibiliInputParser
             return ParseUserSpacePath(segments);
         }
 
-        if (!IsWebHost(uri.IdnHost))
-        {
-            return null;
-        }
-
-        segments = RemoveSupportedWrapper(segments);
-        return ParseWebPath(uri, segments);
+        return IsWebHost(uri.IdnHost) ? ParseWebPath(uri, segments) : null;
     }
 
     private static BilibiliUserSpaceInput? ParseUserSpacePath(string[] segments)
@@ -103,48 +82,27 @@ public static class BilibiliInputParser
                 : null;
     }
 
-    private static BilibiliInput? ParseWebPath(Uri uri, string[] segments)
+    private static BilibiliInput? ParseWebPath(Uri uri, ReadOnlySpan<string> segments)
     {
-        if (segments is ["video", var videoId])
+        if (segments is ["s", "video", ..] or ["zh-Hans" or "zh-Hant", ..])
         {
-            return ParseVideoId(videoId);
+            segments = segments[1..];
         }
 
-        if (segments is ["bangumi", "play", var bangumiId])
+        return segments switch
         {
-            return ParseBangumiId(bangumiId);
-        }
-
-        if (segments is ["bangumi", "media", var mediaId]
-            && BilibiliInputSyntax.TryParsePositivePrefixedId(mediaId, "md", out var parsedMediaId))
-        {
-            return new BilibiliBangumiMediaInput(parsedMediaId);
-        }
-
-        if (segments is ["cheese", "play", var cheeseId])
-        {
-            return ParseCheeseId(cheeseId);
-        }
-
-        if (segments is ["medialist", "detail", var detailId])
-        {
-            return ParseFavoritesId(detailId);
-        }
-
-        if (segments.Length is 3 or 4
-            && string.Equals(segments[0], "medialist", StringComparison.Ordinal)
-            && string.Equals(segments[1], "play", StringComparison.Ordinal)
-            && (segments.Length == 3 || BilibiliInputSyntax.IsBvid(segments[3])))
-        {
-            return ParseFavoritesId(segments[2]);
-        }
-
-        if (segments is ["list", var listId])
-        {
-            return ParseList(uri, listId);
-        }
-
-        return null;
+            ["video", var videoId] => ParseVideoId(videoId),
+            ["bangumi", "play", var bangumiId] => ParseBangumiId(bangumiId),
+            ["bangumi", "media", var mediaId]
+                when BilibiliInputSyntax.TryParsePositivePrefixedId(mediaId, "md", out var id) =>
+                new BilibiliBangumiMediaInput(id),
+            ["cheese", "play", var cheeseId] => ParseCheeseId(cheeseId),
+            ["medialist", "detail" or "play", var favoriteId] => ParseFavoritesId(favoriteId),
+            ["medialist", "play", var favoriteId, var bvid] when BilibiliInputSyntax.IsBvid(bvid) =>
+                ParseFavoritesId(favoriteId),
+            ["list", var listId] => ParseList(uri, listId),
+            _ => null
+        };
     }
 
     private static BilibiliInput? ParseVideoId(string value)
@@ -197,43 +155,49 @@ public static class BilibiliInputParser
             return favorites;
         }
 
-        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var mid)
-            || mid <= 0
-            || !TryGetSingleQueryValue(uri.Query, "sid", out var hasSeriesId, out var seriesValue))
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var mid) || mid <= 0)
         {
             return null;
         }
 
-        if (!hasSeriesId)
+        long? seriesId = null;
+        var query = uri.Query.AsSpan().TrimStart('?');
+        try
         {
-            return new BilibiliPublicationInput(mid);
+            foreach (var range in query.Split('&'))
+            {
+                var item = query[range];
+                var separator = item.IndexOf('=');
+                var key = separator < 0 ? item : item[..separator];
+                if (!DecodeQueryComponent(key).Equals("sid", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (seriesId.HasValue || separator < 0
+                    || !long.TryParse(DecodeQueryComponent(item[(separator + 1)..]),
+                        NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                    || id <= 0)
+                {
+                    return null;
+                }
+
+                seriesId = id;
+            }
+        }
+        catch (UriFormatException)
+        {
+            return null;
         }
 
-        return long.TryParse(seriesValue, NumberStyles.None, CultureInfo.InvariantCulture, out var seriesId)
-            && seriesId > 0
-                ? new BilibiliSeriesInput(mid, seriesId)
-                : null;
+        return seriesId.HasValue
+            ? new BilibiliSeriesInput(mid, seriesId.Value)
+            : new BilibiliPublicationInput(mid);
     }
 
-    private static string[] RemoveSupportedWrapper(string[] segments)
+    private static ReadOnlySpan<char> DecodeQueryComponent(ReadOnlySpan<char> value)
     {
-        if (segments.Length > 1
-            && string.Equals(segments[0], "s", StringComparison.Ordinal)
-            && string.Equals(segments[1], "video", StringComparison.Ordinal))
-        {
-            return segments[1..];
-        }
-
-        return segments.Length > 1
-            && IsLocaleSegment(segments[0])
-            && IsKnownRouteRoot(segments[1])
-                ? segments[1..]
-                : segments;
-    }
-
-    private static bool IsLocaleSegment(string value)
-    {
-        return value is "zh-Hans" or "zh-Hant";
+        return value.Contains('%') ? Uri.UnescapeDataString(value) : value;
     }
 
     private static bool IsWebHost(string value)
@@ -241,11 +205,6 @@ public static class BilibiliInputParser
         return string.Equals(value, "bilibili.com", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "www.bilibili.com", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "m.bilibili.com", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsKnownRouteRoot(string value)
-    {
-        return value is "video" or "bangumi" or "cheese" or "medialist" or "list";
     }
 
     private static bool TryGetSegments(Uri uri, out string[] segments)
@@ -257,54 +216,18 @@ public static class BilibiliInputParser
             return false;
         }
 
-        var encoded = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var decoded = new string[encoded.Length];
+        segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         try
         {
-            for (var index = 0; index < encoded.Length; index++)
+            for (var index = 0; index < segments.Length; index++)
             {
-                decoded[index] = Uri.UnescapeDataString(encoded[index]);
-                if (decoded[index].Contains('/', StringComparison.Ordinal)
-                    || decoded[index].Contains('\\', StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-        }
-        catch (UriFormatException)
-        {
-            return false;
-        }
-
-        segments = decoded;
-        return true;
-    }
-
-    private static bool TryGetSingleQueryValue(
-        string query,
-        string name,
-        out bool found,
-        out string value)
-    {
-        found = false;
-        value = string.Empty;
-        try
-        {
-            foreach (var item in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var pair = item.Split('=', 2);
-                if (!string.Equals(Uri.UnescapeDataString(pair[0]), name, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (found || pair.Length != 2)
+                var segment = Uri.UnescapeDataString(segments[index]);
+                if (segment.AsSpan().ContainsAny('/', '\\'))
                 {
                     return false;
                 }
 
-                found = true;
-                value = Uri.UnescapeDataString(pair[1]);
+                segments[index] = segment;
             }
         }
         catch (UriFormatException)

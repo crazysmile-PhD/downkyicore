@@ -178,6 +178,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
             return new PublicationPageSnapshot(Array.Empty<PublicationMedia>(), publication.Page.Count);
         }
 
+        string? seasonLabel = null;
         var result = new List<PublicationMedia>(videos.Count);
         foreach (var video in videos)
         {
@@ -203,7 +204,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
                     ? seasonMeta.Title
                     : video.Title,
                 PlayNumber = isSeason
-                    ? DictionaryResource.GetString("SeasonsSeries")
+                    ? seasonLabel ??= DictionaryResource.GetString("SeasonsSeries")
                     : video.Play > 0 ? Format.FormatNumber(video.Play) : "--",
                 CreateTime = DateTimeOffset.FromUnixTimeSeconds(publishTime)
                     .ToLocalTime()
@@ -389,6 +390,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
             return new BangumiFollowPageSnapshot(Array.Empty<BangumiFollowMedia>(), 1);
         }
 
+        string? notWatched = null;
         var medias = new List<BangumiFollowMedia>(response.List.Count);
         foreach (var item in response.List)
         {
@@ -405,7 +407,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
                 Evaluate = item.Evaluate,
                 IndexShow = item.NewEp?.IndexShow ?? string.Empty,
                 Progress = string.IsNullOrEmpty(item.Progress)
-                    ? DictionaryResource.GetString("BangumiNotWatched")
+                    ? notWatched ??= DictionaryResource.GetString("BangumiNotWatched")
                     : item.Progress
             });
         }
