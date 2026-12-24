@@ -38,7 +38,7 @@ public static class SubtitleTrackSelector
         }
 
         var matchingLanguage = tracks
-            .Where(track => MatchesLanguage(track.Language, preference.Language))
+            .Where(track => GetLanguagePreference(track.Language) == preference.Language)
             .ToArray();
         var preferredType = preference.Type == SubtitleTypePreference.Ai ? 1 : 0;
         var fallbackType = preferredType == 0 ? 1 : 0;
@@ -52,26 +52,25 @@ public static class SubtitleTrackSelector
         return fallback.TrackId > 0 ? fallback.TrackId : null;
     }
 
-    private static bool MatchesLanguage(string language, SubtitleLanguagePreference preference)
+    public static SubtitleLanguagePreference GetLanguagePreference(string language)
     {
+        ArgumentNullException.ThrowIfNull(language);
         var normalized = language.Trim().ToUpperInvariant();
         if (normalized.StartsWith("AI-", StringComparison.Ordinal))
         {
             normalized = normalized[3..];
         }
 
-        return preference switch
+        return normalized switch
         {
-            SubtitleLanguagePreference.ChineseSimplified =>
-                normalized is "ZH" or "ZH-CN" or "ZH-HANS" or "ZH-HANS-CN",
-            SubtitleLanguagePreference.ChineseTraditional =>
-                normalized is "ZH-TW" or "ZH-HK" or "ZH-MO" or "ZH-HANT"
-                    or "ZH-HANT-TW" or "ZH-HANT-HK",
-            SubtitleLanguagePreference.English => HasLanguagePrefix(normalized, "EN"),
-            SubtitleLanguagePreference.Japanese =>
-                HasLanguagePrefix(normalized, "JA") || HasLanguagePrefix(normalized, "JP"),
-            SubtitleLanguagePreference.Korean => HasLanguagePrefix(normalized, "KO"),
-            _ => false
+            "ZH" or "ZH-CN" or "ZH-HANS" or "ZH-HANS-CN" => SubtitleLanguagePreference.ChineseSimplified,
+            "ZH-TW" or "ZH-HK" or "ZH-MO" or "ZH-HANT" or "ZH-HANT-TW" or "ZH-HANT-HK" =>
+                SubtitleLanguagePreference.ChineseTraditional,
+            _ when HasLanguagePrefix(normalized, "EN") => SubtitleLanguagePreference.English,
+            _ when HasLanguagePrefix(normalized, "JA") || HasLanguagePrefix(normalized, "JP") =>
+                SubtitleLanguagePreference.Japanese,
+            _ when HasLanguagePrefix(normalized, "KO") => SubtitleLanguagePreference.Korean,
+            _ => SubtitleLanguagePreference.Unspecified
         };
     }
 

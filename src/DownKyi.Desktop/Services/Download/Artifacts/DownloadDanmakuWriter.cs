@@ -6,6 +6,7 @@ using DownKyi.Application.Bilibili;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Settings;
 using DownKyi.Core.BiliApi.DanmakuApi;
+using DownKyi.Core.BiliApi.Video;
 using DownKyi.Core.Danmaku2Ass;
 using DownKyi.Domain.Results;
 using Google.Protobuf;
@@ -41,7 +42,7 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
         var outputFiles = outputs.Select(output => output.File).ToList();
         var outputClaims = outputs
             .Select(output => new KeyValuePair<string, string>(
-                GetDanmakuTransferKey(output.Kind),
+                context.TransferKeyPrefix + GetDanmakuTransferKey(output.Kind),
                 output.File))
             .ToList();
 
@@ -97,7 +98,8 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
                         $"ASS danmaku output validation failed. {assIntegrity.Reason}");
                 }
 
-                await stateWriter.CompleteTransferFileAsync(taskId, DanmakuAssTransferKey, cancellationToken)
+                await stateWriter.CompleteTransferFileAsync(
+                    taskId, context.TransferKeyPrefix + DanmakuAssTransferKey, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -147,6 +149,11 @@ internal sealed class DownloadDanmakuWriter(DownloadTaskStateWriter stateWriter,
                 return ArtifactFailure(
                     "download.artifact.danmaku.invalid",
                     $"XML danmaku output validation failed. {xmlIntegrity.Reason}");
+            }
+
+            if (context.IsInteractive)
+            {
+                context.PlayerDanmaku = InteractiveDanmaku.FromComments(danmakus);
             }
 
             return OperationResult.Success(DownloadArtifactWriteResult.Created(outputFiles));

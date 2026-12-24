@@ -640,7 +640,8 @@ public sealed class DownloadRuntimeArchitectureTests
             "DownloadArtifactsStage",
             "MuxStage",
             "ValidateStage",
-            "FinalizeStage"
+            "FinalizeStage",
+            "InteractiveDownloadStage"
         ];
 
         Assert.Contains("foreach (var stage in stages)", pipelineSource, StringComparison.Ordinal);
@@ -707,7 +708,6 @@ public sealed class DownloadRuntimeArchitectureTests
                 "_stateWriter.InvalidateCompletedFilesAsync",
                 StringComparison.Ordinal));
 
-        var previousIndex = -1;
         foreach (var stageName in stageNames)
         {
             var stagePath = Path.Combine(directory, "Runtime", $"{stageName}.cs");
@@ -719,10 +719,32 @@ public sealed class DownloadRuntimeArchitectureTests
             Assert.DoesNotContain("DownKyi.ViewModels", stageSource, StringComparison.Ordinal);
             Assert.DoesNotContain("Microsoft.Data.Sqlite", stageSource, StringComparison.Ordinal);
 
-            var currentIndex = factorySource.IndexOf(
-                $"new {stageName}",
-                StringComparison.Ordinal);
-            Assert.True(currentIndex > previousIndex, $"{stageName} is out of order.");
+        }
+
+        Assert.Contains("var artifacts = new DownloadArtifactsStage(", factorySource, StringComparison.Ordinal);
+        Assert.Contains("new InteractiveDownloadStage(_client, _wbiKeyProvider, stages, artifacts)", factorySource, StringComparison.Ordinal);
+        Assert.Contains("[.. stages, finalize]", factorySource, StringComparison.Ordinal);
+        Assert.Contains("[interactive, finalize]", factorySource, StringComparison.Ordinal);
+        Assert.Contains("context.IsInteractive ? _interactiveStages : _stages", pipelineSource, StringComparison.Ordinal);
+        var interactiveSource = File.ReadAllText(Path.Combine(directory, "Runtime", "InteractiveDownloadStage.cs"));
+        Assert.Contains("DownloadPipeline.ExecuteStagesAsync(segmentStages", interactiveSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("CompleteAsync(", interactiveSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("PublishAsync(", interactiveSource, StringComparison.Ordinal);
+        var stagesStart = factorySource.IndexOf("IDownloadPipelineStage[] stages =", StringComparison.Ordinal);
+        Assert.True(stagesStart >= 0, "Missing pipeline stage list.");
+        var stagesEnd = factorySource.IndexOf("];", stagesStart, StringComparison.Ordinal);
+        Assert.True(stagesEnd > stagesStart, "Missing pipeline stage list terminator.");
+        var stageList = factorySource[stagesStart..stagesEnd];
+        string[] stageEntries =
+        [
+            "new ResolvePlaybackStage(", "new DownloadMediaStage(", "artifacts,",
+            "new MuxStage(", "new ValidateStage()"
+        ];
+        var previousIndex = -1;
+        foreach (var entry in stageEntries)
+        {
+            var currentIndex = stageList.IndexOf(entry, StringComparison.Ordinal);
+            Assert.True(currentIndex > previousIndex, $"{entry} is missing or out of order.");
             previousIndex = currentIndex;
         }
     }

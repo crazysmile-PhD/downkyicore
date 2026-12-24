@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using DownKyi.Application.Settings;
+using DownKyi.Core.BiliApi.Video;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
@@ -34,6 +35,14 @@ internal sealed class DownloadExecutionContext
 
     public PlayUrl? PlayUrl { get; set; }
 
+    public bool IsInteractive => Input.StreamType == PlayStreamType.InteractiveVideo;
+
+    public string TransferKeyPrefix { get; init; } = string.Empty;
+
+    public IReadOnlyList<InteractiveDanmaku> PlayerDanmaku { get; set; } = [];
+
+    public PlayerV2? Player { get; init; }
+
     public string? DownloadDirectory { get; set; }
 
     public string? StagingDirectory { get; set; }
@@ -53,7 +62,7 @@ internal sealed class DownloadExecutionContext
     public DownloadPublishingArtifact? VerifiedPendingArtifact { get; init; }
 
     public bool HasPublished(string key) =>
-        PublishedArtifacts.TryGetValue(key, out var path) && File.Exists(path);
+        PublishedArtifacts.TryGetValue(key, out var path) && Path.Exists(path);
 
     public OperationResult RestorePublishedArtifact(string key, string path, CancellationToken cancellationToken)
     {
@@ -62,16 +71,17 @@ internal sealed class DownloadExecutionContext
         try
         {
             var attributes = File.GetAttributes(path);
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
-                || DownloadFileStamp.Read(path) is not { } stamp)
+            var isPackage = key == DownloadArtifactIdentity.InteractivePackageKey;
+            if ((attributes & FileAttributes.ReparsePoint) != 0
+                || DownloadFileStamp.Read(path, isPackage) is not { } stamp)
             {
                 return InvalidDestination();
             }
 
-            var integrity = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
-                ? DownloadFileIntegrity.CheckXml(path, "i", published: true, cancellationToken)
-                : DownloadFileIntegrity.Check(path, published: true);
-            if (!integrity.IsUsable || DownloadFileStamp.Read(path) != stamp)
+            var usable = key == DownloadArtifactIdentity.DanmakuXmlTransferKey
+                ? DownloadFileIntegrity.CheckXml(path, "i", published: true, cancellationToken).IsUsable
+                : isPackage || DownloadFileIntegrity.Check(path, published: true).IsUsable;
+            if (!usable || !stamp.Matches(path))
             {
                 return InvalidDestination();
             }
@@ -107,7 +117,7 @@ internal sealed class DownloadExecutionContext
     {
         if (_publishedStamps.TryGetValue(path, out var expected))
         {
-            return DownloadFileStamp.Read(path) == expected
+            return expected.Matches(path)
                 ? DownloadFileIntegrityResult.Valid()
                 : DownloadFileIntegrityResult.Invalid("The published file changed.");
         }

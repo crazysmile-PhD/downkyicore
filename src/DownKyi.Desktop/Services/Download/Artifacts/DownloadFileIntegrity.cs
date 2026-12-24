@@ -1,9 +1,11 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Xml;
 using System.Xml.Linq;
+using DownKyi.Core.BiliApi.Video;
 
 namespace DownKyi.Services.Download;
 
@@ -137,12 +139,71 @@ internal static class DownloadFileIntegrity
 
 internal readonly record struct DownloadFileStamp(long Length, DateTime LastWriteUtc)
 {
-    public static DownloadFileStamp? Read(string path)
+    private Dictionary<string, DownloadFileStamp>? Segments { get; init; }
+
+    public static DownloadFileStamp? Read(string path, bool isPackage = false)
     {
+        if (isPackage)
+        {
+            return ReadPackage(path);
+        }
+
         var file = new FileInfo(path);
         return file.Exists && file.Length > 0 && (file.Attributes & FileAttributes.ReparsePoint) == 0
             ? new DownloadFileStamp(file.Length, file.LastWriteTimeUtc)
             : null;
+    }
+
+    public bool Matches(string path)
+    {
+        if (Segments == null)
+        {
+            return Read(path) == this;
+        }
+
+        var videos = Path.Combine(path, "videos");
+        return IsDirectory(path) && IsDirectory(videos) &&
+            Read(Path.Combine(path, "index.html")) == new DownloadFileStamp(Length, LastWriteUtc) &&
+            Segments.All(pair => Read(Path.Combine(videos, pair.Key)) == pair.Value);
+    }
+
+    private static DownloadFileStamp? ReadPackage(string path)
+    {
+        try
+        {
+            var videos = Path.Combine(path, "videos");
+            var page = Path.Combine(path, "index.html");
+            if (!IsDirectory(path) || !IsDirectory(videos) || Read(page) is not { } index)
+            {
+                return null;
+            }
+
+            using var html = File.OpenText(page);
+            var segments = new Dictionary<string, DownloadFileStamp>(StringComparer.Ordinal);
+            foreach (var name in InteractiveVideoPlayer.ReadSegmentFiles(html))
+            {
+                var file = Path.Combine(videos, name);
+                if (Read(file) is not { } stamp || !DownloadFileIntegrity.Check(file, published: true).IsUsable)
+                {
+                    return null;
+                }
+
+                segments.Add(name, stamp);
+            }
+
+            return index with { Segments = segments };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidDataException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsDirectory(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        return directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) == 0;
     }
 }
 

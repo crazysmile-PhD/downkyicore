@@ -50,7 +50,7 @@ internal sealed class MuxStage : IDownloadPipelineStage
             return DownloadStageResult.Success(Name);
         }
 
-        return context.MediaKind switch
+        var result = context.MediaKind switch
         {
             DownloadMediaKind.Dash => await MuxDashAsync(
                 context,
@@ -62,6 +62,13 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 "download.mux.media-kind",
                 "The resolved media type cannot be finalized.")
         };
+        if (!context.IsInteractive)
+        {
+            await DownloadOutputRecorder.RecordFileSizeAsync(
+                context.TaskId, context.OutputMedia, _stateWriter, cancellationToken).ConfigureAwait(true);
+        }
+
+        return result;
     }
 
     private async Task<OperationResult<DownloadStageResult>> MuxDashAsync(
@@ -80,11 +87,6 @@ internal sealed class MuxStage : IDownloadPipelineStage
             overwriteDestination: false,
             embeddedAudioMode: FfmpegEmbeddedAudioMode.Excluded,
             cover: GetCoverForMux(context),
-            cancellationToken).ConfigureAwait(true);
-        await DownloadOutputRecorder.RecordFileSizeAsync(
-            context.TaskId,
-            result.Succeeded ? finalFile : null,
-            _stateWriter,
             cancellationToken).ConfigureAwait(true);
         context.OutputMedia = result.Succeeded ? finalFile : null;
         context.MediaSucceeded = result.Succeeded;
@@ -119,11 +121,6 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 embeddedAudioMode: GetEmbeddedAudioMode(context),
                 cover: GetCoverForMux(context),
                 cancellationToken).ConfigureAwait(true);
-            await DownloadOutputRecorder.RecordFileSizeAsync(
-                context.TaskId,
-                mergeResult.Succeeded ? finalFile : null,
-                _stateWriter,
-                cancellationToken).ConfigureAwait(true);
             context.OutputMedia = mergeResult.Succeeded ? finalFile : null;
             context.MediaSucceeded = mergeResult.Succeeded;
             return mergeResult.Succeeded
@@ -154,11 +151,6 @@ internal sealed class MuxStage : IDownloadPipelineStage
             embeddedAudioMode: GetEmbeddedAudioMode(context),
             cover: GetCoverForMux(context),
             cancellationToken: cancellationToken).ConfigureAwait(true);
-        await DownloadOutputRecorder.RecordFileSizeAsync(
-            context.TaskId,
-            result.Succeeded ? result.OutputPath : null,
-            _stateWriter,
-            cancellationToken).ConfigureAwait(true);
         context.OutputMedia = result.Succeeded ? result.OutputPath : null;
         context.MediaSucceeded = result.Succeeded;
         return result.Succeeded

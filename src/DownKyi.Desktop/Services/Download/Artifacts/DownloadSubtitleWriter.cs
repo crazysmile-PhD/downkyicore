@@ -57,7 +57,8 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                         cancellationToken,
                         selectedIds,
                         preference,
-                        reusableIds),
+                        reusableIds,
+                        context.Player),
                     TimeProvider.System,
                     cancellationToken).ConfigureAwait(false);
             }
@@ -131,7 +132,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         {
             try
             {
-                var owners = await ClaimTrackFilesAsync(taskId, outputFiles, cancellationToken)
+                var owners = await ClaimTrackFilesAsync(context, outputFiles, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (owners.Count != outputFiles.Count)
@@ -178,12 +179,13 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         var defaultSubtitleFile = reusable.DefaultFile;
         if (defaultSubtitleFile == null && defaultTrackId is { } sourceId)
         {
+            var defaultKey = context.TransferKeyPrefix + DefaultSubtitleTransferKey;
             defaultSubtitleFile = DownloadOutputLayout.GetDefaultSubtitlePath(context.WorkingBasePath);
             try
             {
                 await stateWriter.ClaimTransferFileAsync(
                     taskId,
-                    DefaultSubtitleTransferKey,
+                    defaultKey,
                     defaultSubtitleFile,
                     cancellationToken).ConfigureAwait(false);
                 await DownloadArtifactWriter.WriteStagedFileAsync(defaultSubtitleFile, async (output, token) =>
@@ -202,7 +204,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
                         $"Default subtitle output validation failed. {integrity.Reason}");
                 }
 
-                await stateWriter.CompleteTransferFileAsync(taskId, DefaultSubtitleTransferKey, cancellationToken)
+                await stateWriter.CompleteTransferFileAsync(taskId, defaultKey, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (IOException e)
@@ -227,18 +229,18 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
     }
 
     private async Task<Dictionary<long, string>> ClaimTrackFilesAsync(
-        DownloadTaskId taskId,
+        DownloadExecutionContext context,
         Dictionary<long, string> files,
         CancellationToken cancellationToken)
     {
         var claims = files.Select(file =>
-            new KeyValuePair<string, string>(GetSubtitleTrackTransferKey(file.Key), file.Value)).ToArray();
-        var task = await stateWriter.ClaimTransferFilesAsync(taskId, claims, cancellationToken)
+            new KeyValuePair<string, string>(context.TransferKeyPrefix + GetSubtitleTrackTransferKey(file.Key), file.Value)).ToArray();
+        var task = await stateWriter.ClaimTransferFilesAsync(context.TaskId, claims, cancellationToken)
             .ConfigureAwait(false);
         var owners = new Dictionary<long, string>();
         foreach (var (key, file) in task.Plan.TransferFiles)
         {
-            if (TryGetSubtitleTrackIdFromTransferKey(key, out var id)
+            if (TryGetSubtitleTrackIdFromTransferKey(key, out var id, context.TransferKeyPrefix)
                 && files.TryGetValue(id, out var path) && file == path)
             {
                 owners[id] = key;
@@ -258,7 +260,7 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
         var claims = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, file) in context.Input.TransferFiles)
         {
-            if (TryGetSubtitleTrackIdFromTransferKey(key, out var trackId))
+            if (TryGetSubtitleTrackIdFromTransferKey(key, out var trackId, context.TransferKeyPrefix))
             {
                 claims[file] = trackId;
             }

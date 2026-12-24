@@ -893,6 +893,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
             return new DownloadPipeline(
                 new DownloadExecutionContextFactory(_projectionStore, _settings, Staging),
                 stages,
+                stages,
                 StateWriter,
                 FileService,
                 new DownloadTaskShutdownRecovery(_tasks, StateWriter),

@@ -167,7 +167,7 @@
                         Grid.Row="2"
                         Margin="0,24,0,0"
                         ColumnDefinitions="*"
-                        RowDefinitions="Auto,Auto">
+                        RowDefinitions="Auto,Auto,Auto">
                         <TextBlock
                             Grid.Column="0"
                             HorizontalAlignment="Left"
@@ -192,6 +192,7 @@
                             <CheckBox
                                 Command="{Binding ContentSelectionChangedCommand}"
                                 Content="{DynamicResource DownloadVideo}"
+                                IsEnabled="{Binding !IsInteractive}"
                                 Foreground="{DynamicResource SpaceInk}"
                                 IsChecked="{Binding DownloadVideo, Mode=TwoWay}"
                                 Margin="0,0,20,8" />
@@ -208,6 +209,9 @@
                                 IsChecked="{Binding DownloadCover, Mode=TwoWay}"
                                 Margin="0,0,20,8" />
                         </WrapPanel>
+                        <TextBlock Grid.Row="2" IsVisible="{Binding IsInteractive}"
+                                   Text="{DynamicResource InteractiveDownloadNotice}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SpaceMuted}" FontSize="12" />
                     </Grid>
                     <Grid
                         x:Name="SubtitleSection"

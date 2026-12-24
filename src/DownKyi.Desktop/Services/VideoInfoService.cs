@@ -130,7 +130,10 @@ internal class VideoInfoService : IInfoService
 
         var timeFormat = _settingsStore.Current.Video.FileNamePartTimeFormat;
         var order = 0;
-        foreach (var page in _videoView.Pages)
+        var sourcePages = _videoView.Rights?.IsSteinGate == 1
+            ? _videoView.Pages.Where(page => page.Cid == _videoView.Cid).Take(1)
+            : _videoView.Pages;
+        foreach (var page in sourcePages)
         {
             cancellationToken.ThrowIfCancellationRequested();
             order++;
@@ -156,6 +159,7 @@ internal class VideoInfoService : IInfoService
             {
                 Avid = _videoView.Aid,
                 Bvid = _videoView.Bvid,
+                IsInteractive = _videoView.Rights?.IsSteinGate == 1,
                 Cid = page.Cid,
                 EpisodeId = -1,
                 FirstFrame = page.FirstFrame,
@@ -192,6 +196,7 @@ internal class VideoInfoService : IInfoService
     public IList<VideoSection>? GetVideoSections(bool noUgc = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_videoView?.Rights?.IsSteinGate == 1) return null;
         if (!(_videoView?.UgcSeason?.Sections?.Count > 0)) return null;
         var videoSections = new List<VideoSection>();
 
@@ -377,6 +382,7 @@ internal class VideoInfoService : IInfoService
         var videoInfoView = new VideoInfoView
         {
             Bvid = videoView.Bvid,
+            IsInteractive = videoView.Rights?.IsSteinGate == 1,
             CollectionTitle = videoView.UgcSeason?.Title ?? string.Empty,
             CoverUrl = coverUrl ?? string.Empty,
             Title = videoView.Title,

@@ -204,7 +204,7 @@ public static partial class VideoStreamApi
         long avid,
         string bvid,
         long cid,
-        int page,
+        int? page,
         FinalizedPlaybackSelection selection,
         CancellationToken cancellationToken = default)
     {
@@ -214,12 +214,9 @@ public static partial class VideoStreamApi
             throw SelectionUnavailable(selection);
         }
 
-        var webpage = await TryGetVideoWebPageAsync(
-            client,
-            avid,
-            bvid,
-            page,
-            cancellationToken).ConfigureAwait(false);
+        var webpage = page is { } pageNumber
+            ? await TryGetVideoWebPageAsync(client, avid, bvid, pageNumber, cancellationToken).ConfigureAwait(false)
+            : null;
         if (webpage is not null && FinalizedPlaybackResolver.TrySelect(
                 webpage,
                 supplement: null,

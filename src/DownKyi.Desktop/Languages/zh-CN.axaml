@@ -3,6 +3,7 @@
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
     <system:String x:Key="AppName">哔哩下载姬</system:String>
     <system:String x:Key="Unknown">未知</system:String>
+    <system:String x:Key="InteractiveDownloadNotice">互动影片将保存为包含所有片段和离线播放网页的文件夹。字幕根据语言偏好逐片段选择，部分互动类型暂不支持。</system:String>
     <system:String x:Key="InterfaceLanguage">界面语言</system:String>
     <system:String x:Key="RestartToApplyLanguage">语言设置已保存，请重新启动程序以应用。</system:String>
     <system:String x:Key="LanguageRestartHint">重新启动程序后会应用所选语言。</system:String>

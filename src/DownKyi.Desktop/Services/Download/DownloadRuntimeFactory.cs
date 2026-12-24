@@ -124,6 +124,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 var limits = _settingsStore.Current.Network;
                 return limits.MaxOverallDownloadLimit > 0 || limits.MaxDownloadLimit > 0;
             });
+        var artifacts = new DownloadArtifactsStage(artifactWriter, presenter);
         IDownloadPipelineStage[] stages =
         [
             new ResolvePlaybackStage(
@@ -139,23 +140,25 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
                 playbackResolver,
                 presenter,
                 _loggerFactory.CreateLogger<DownloadMediaStage>()),
-            new DownloadArtifactsStage(artifactWriter, presenter),
+            artifacts,
             new MuxStage(
                 presenter,
                 _ffmpegProcessor,
                 _stateWriter),
-            new ValidateStage(),
-            new FinalizeStage(
-                _projectionStore,
-                _stateWriter,
-                completionProjector,
-                _fileService,
-                TimeProvider.System,
-                _loggerFactory.CreateLogger<FinalizeStage>())
+            new ValidateStage()
         ];
+        var finalize = new FinalizeStage(
+            _projectionStore,
+            _stateWriter,
+            completionProjector,
+            _fileService,
+            TimeProvider.System,
+            _loggerFactory.CreateLogger<FinalizeStage>());
+        var interactive = new InteractiveDownloadStage(_client, _wbiKeyProvider, stages, artifacts);
         return new DownloadPipeline(
             contextFactory,
-            stages,
+            [.. stages, finalize],
+            [interactive, finalize],
             _stateWriter,
             _fileService,
             shutdownRecovery,

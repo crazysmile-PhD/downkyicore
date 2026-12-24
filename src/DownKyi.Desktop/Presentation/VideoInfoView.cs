@@ -9,6 +9,8 @@ internal class VideoInfoView : ObservableObject
     public string Bvid { get; init; } = string.Empty;
     public string CollectionTitle { get; init; } = string.Empty;
 
+    public bool IsInteractive { get; init; }
+
     private string _coverUrl = string.Empty;
 
     public string CoverUrl

@@ -55,7 +55,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
                 input.DanmakuSettings.OutputFormat);
             var missingOutputs = danmakuOutputs
                 .Where(output => !context.HasPublished(DownloadArtifactIdentity.GetDanmakuTransferKey(output.Kind))
-                                 && !IsDanmakuOutputUsable(context, output, cancellationToken))
+                                 && (context.IsInteractive || !IsDanmakuOutputUsable(context, output, cancellationToken)))
                 .ToArray();
             if (missingOutputs.Length > 0)
             {
@@ -270,7 +270,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         {
             if (DownloadArtifactIdentity.TryGetSubtitleTrackIdFromTransferKey(
                     transferFile.Key,
-                    out var trackId)
+                    out var trackId, context.TransferKeyPrefix)
                 && CanReuseStagedText(context, transferFile.Key,
                     DownloadArtifactIdentity.GetSubtitleArtifactKey(trackId), transferFile.Value))
             {
@@ -292,6 +292,7 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         var defaultFile = DownloadFileIntegrity.Check(context.DefaultSubtitleFile).IsUsable
             ? context.DefaultSubtitleFile
             : null;
+        var defaultKey = context.TransferKeyPrefix + DownloadArtifactIdentity.DefaultSubtitleTransferKey;
         if (context.PublishedArtifacts.TryGetValue(
                 DownloadArtifactIdentity.DefaultSubtitleArtifactKey,
                 out var publishedDefault)
@@ -300,9 +301,8 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
             defaultFile = publishedDefault;
         }
         else if (context.Input.TransferFiles.TryGetValue(
-                     DownloadArtifactIdentity.DefaultSubtitleTransferKey,
-                     out var stagedDefault)
-                 && CanReuseStagedText(context, DownloadArtifactIdentity.DefaultSubtitleTransferKey,
+                     defaultKey, out var stagedDefault)
+                 && CanReuseStagedText(context, defaultKey,
                      DownloadArtifactIdentity.DefaultSubtitleArtifactKey, stagedDefault))
         {
             defaultFile = stagedDefault;

@@ -63,7 +63,7 @@ internal sealed class DownloadPlaybackResolver
                 : input.StreamType;
             playUrl = await (playbackStreamType switch
             {
-                PlayStreamType.Video => WbiRequestExecutor.ExecuteAsync(
+                PlayStreamType.Video or PlayStreamType.InteractiveVideo => WbiRequestExecutor.ExecuteAsync(
                     _wbiKeyProvider,
                     (keys, unixTimeSeconds) => _client.GetVideoFinalizedPlaybackAsync(
                         keys,
@@ -71,7 +71,7 @@ internal sealed class DownloadPlaybackResolver
                         media.Avid,
                         media.Bvid,
                         media.Cid,
-                        media.Page,
+                        context.IsInteractive ? null : media.Page,
                         selection,
                         cancellationToken: cancellationToken),
                     _timeProvider,

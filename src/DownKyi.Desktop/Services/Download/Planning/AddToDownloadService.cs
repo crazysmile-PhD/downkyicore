@@ -91,12 +91,12 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         var content = videoSettings.Content;
         string directory;
         DownloadContentSelection requestedContent;
-        if (videoSettings.ShowDownloadSettings ||
+        if (subtitlePage?.IsInteractive == true || videoSettings.ShowDownloadSettings ||
             (content.DownloadSubtitle && content.PreferredSubtitleLanguage == SubtitleLanguagePreference.Unspecified))
         {
             var result = await _dialogService.ShowAsync(
                 DownloadSettingsDialog.CreateRequestForPage(subtitlePage is null ? null :
-                    new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid)),
+                    new DownloadSettingsDialog.SubtitlePage(subtitlePage.Avid, subtitlePage.Bvid, subtitlePage.Cid, subtitlePage.IsInteractive)),
                 cancellationToken).ConfigureAwait(true);
             if (DownloadSettingsDialog.DecodeResult(result) is not { } dialogSelection)
             {

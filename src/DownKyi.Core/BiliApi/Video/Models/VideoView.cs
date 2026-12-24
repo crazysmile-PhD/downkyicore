@@ -40,4 +40,11 @@ public class VideoView : BaseModel
     [JsonProperty("subtitle")] public VideoSubtitle Subtitle { get; set; } = new();
 
     [JsonProperty("ugc_season")] public UgcSeason? UgcSeason { get; set; }
+
+    [JsonProperty("rights")] public VideoRights? Rights { get; set; }
+}
+
+public sealed class VideoRights
+{
+    [JsonProperty("is_stein_gate")] public int IsSteinGate { get; set; }
 }

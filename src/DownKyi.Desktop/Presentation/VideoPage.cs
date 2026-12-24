@@ -20,6 +20,7 @@ internal class VideoPage : ObservableObject
 
     public long Avid { get; set; }
     public string Bvid { get; set; } = string.Empty;
+    public bool IsInteractive { get; set; }
     public long Cid { get; set; }
     public long EpisodeId { get; set; }
     [JsonIgnore]

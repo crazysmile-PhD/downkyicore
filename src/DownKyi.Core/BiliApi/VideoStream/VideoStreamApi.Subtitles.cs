@@ -102,11 +102,12 @@ public static partial class VideoStreamApi
         CancellationToken cancellationToken,
         IReadOnlyCollection<long>? selectedTrackIds = null,
         SubtitleTrackPreference? preference = null,
-        IReadOnlySet<long>? reusableTrackIds = null)
+        IReadOnlySet<long>? reusableTrackIds = null,
+        PlayerV2? player = null)
     {
         ArgumentNullException.ThrowIfNull(keys);
         var subRipTexts = new List<SubRipText>();
-        var player = await client.PlayerV2Async(
+        player ??= await client.PlayerV2Async(
             keys,
             unixTimeSeconds,
             avid,

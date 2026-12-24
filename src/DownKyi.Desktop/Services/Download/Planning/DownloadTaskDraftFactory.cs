@@ -112,7 +112,7 @@ internal static class DownloadTaskDraftFactory
             DownloadBase = downloadBase,
             Downloading = new Downloading
             {
-                PlayStreamType = ResolvePlayStreamType(video.TypeId),
+                PlayStreamType = video.IsInteractive ? PlayStreamType.InteractiveVideo : ResolvePlayStreamType(video.TypeId),
                 DownloadStatus = DownloadStatus.NotStarted
             }
         };

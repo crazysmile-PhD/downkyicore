@@ -291,6 +291,23 @@ public sealed class VideoTagLoadingTests : IDisposable
     }
 
     [Fact]
+    public async Task QuickDownloadOfInteractiveVideoRequestsSupportedContentSelection()
+    {
+        using var context = CreateContext(generateMetadata: false);
+        context.ConfigureQuickDownload(_directory, SubtitleLanguagePreference.English);
+        var page = CreatePage(_ => Task.FromResult<IReadOnlyList<string>>([]));
+        page.IsInteractive = true;
+
+        var result = await context.Service.SelectDownloadAsync(
+            page, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(DownloadSelectionOutcome.Canceled, result.Outcome);
+        var request = Assert.Single(context.Dialogs.Requests);
+        Assert.Equal(new DownloadSettingsDialog.SubtitlePage(page.Avid, page.Bvid, page.Cid, true),
+            DownloadSettingsDialog.ReadSubtitlePage(request));
+    }
+
+    [Fact]
     public async Task SubtitleDiscoveryFailureIsTypedForDialogRetry()
     {
         var client = new TestBilibiliApiClient

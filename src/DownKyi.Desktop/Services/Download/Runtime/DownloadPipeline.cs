@@ -17,10 +17,12 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
     private readonly DownloadTaskFileService _fileService;
     private readonly DownloadTaskShutdownRecovery _shutdownRecovery;
     private readonly ILogger _logger;
+    private readonly IReadOnlyList<IDownloadPipelineStage> _interactiveStages;
 
     public DownloadPipeline(
         DownloadExecutionContextFactory contextFactory,
         IReadOnlyList<IDownloadPipelineStage> stages,
+        IReadOnlyList<IDownloadPipelineStage> interactiveStages,
         DownloadTaskStateWriter stateWriter,
         DownloadTaskFileService fileService,
         DownloadTaskShutdownRecovery shutdownRecovery,
@@ -33,6 +35,7 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
         _shutdownRecovery = shutdownRecovery
             ?? throw new ArgumentNullException(nameof(shutdownRecovery));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _interactiveStages = interactiveStages ?? throw new ArgumentNullException(nameof(interactiveStages));
     }
 
     public async Task ExecuteAsync(
@@ -55,10 +58,9 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
 
             using var attempt = _logger.BeginOperationScope(DownloadDiagnosticLogger.ShortId(context.Input.StagingToken),
                 DownloadDiagnosticLogger.ShortId(taskId.Value));
-            var (stageResult, failedStage) = await ExecuteStagesAsync(
-                _stages,
-                context,
-                cancellationToken).ConfigureAwait(true);
+            var stages = context.IsInteractive ? _interactiveStages : _stages;
+            var (stageResult, failedStage) = await ExecuteStagesAsync(stages, context, cancellationToken)
+                .ConfigureAwait(true);
             if (stageResult.IsSuccess)
             {
                 return;
@@ -66,7 +68,7 @@ internal sealed class DownloadPipeline : IDownloadTaskExecutor
 
             LogTaskFailure(taskId, failedStage, stageResult.Error);
             var failure = DownloadActivityPresenter.CreateFailure(stageResult.Error);
-            if (stageResult.Error?.Kind == OperationErrorKind.Validation)
+            if (context.IsInteractive || stageResult.Error?.Kind == OperationErrorKind.Validation)
             {
                 var cleanup = await _fileService.DeleteUnpublishedArtifactsAsync(
                     context,
