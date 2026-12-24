@@ -331,6 +331,40 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
     }
 
     [Fact]
+    public async Task RepeatedCommitsWithAnOpenReaderPreserveTheLatestVersionAfterReopen()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var first = _fixture.CreateQueuedTask("long-reader", Path.Combine(_fixture.TempDirectory, "long-reader"));
+        var task = first;
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(first, token)).IsSuccess);
+            using var reader = await _fixture.OpenConnectionAsync(readOnly: true);
+            using var query = reader.CreateCommand();
+            query.CommandText = "SELECT version FROM download_base";
+            using var snapshot = await query.ExecuteReaderAsync(token);
+            Assert.True(await snapshot.ReadAsync(token));
+            for (var index = 0; index < 260; index++)
+            {
+                var now = task.UpdatedAtUtc.AddSeconds(1);
+                var next = (task.Phase == DownloadPhase.Queued ? task.Pause(now) : task.Resume(now)).RequireValue();
+                Assert.True((await store.UpdateFromAsync(task, next, token)).IsSuccess);
+                task = next;
+            }
+
+            Assert.Equal(first.Version, snapshot.GetInt64(0));
+            var stale = await store.UpdateFromAsync(first, first.Pause(task.UpdatedAtUtc).RequireValue(), token);
+            Assert.Equal("download.store.conflict", stale.Error?.Code);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        var latest = Assert.IsType<DownloadTask>(await reopened.FindAsync(first.Id, token));
+        Assert.Equal(first.Version + 260, latest.Version);
+        Assert.Equal(first.Output.StagingToken, latest.Output.StagingToken);
+        Assert.Equal(DownloadPhase.Queued, latest.Phase);
+    }
+
+    [Fact]
     public async Task CheckpointBeforeResumePreservesProgressWithoutUpdatingMediaOrPathIndexes()
     {
         var token = TestContext.Current.CancellationToken;

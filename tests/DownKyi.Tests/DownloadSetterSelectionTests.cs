@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using DownKyi.Application.Desktop;
+using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
 using DownKyi.Services.Download;
 using DownKyi.ViewModels.Dialogs;
@@ -9,6 +10,57 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadSetterSelectionTests
 {
+    [Fact]
+    public async Task RepeatedDownloadSkipsOnlyUnchangedPreferencesAndStillSubmitsEveryItem()
+    {
+        using var initial = new TestSettingsStore();
+        using var settings = new CountingSettings(initial.Store.Current);
+        var interaction = new TestDesktopInteractionContext();
+        var path = Path.Combine(Path.GetTempPath(), "download-choice");
+        var submitted = 0;
+        foreach (var withCover in new[] { false, false, true, true })
+        {
+            var dialog = new DownloadSetterViewModel(
+                interaction.Notifications, new StubFilePickerService(), settings,
+                new UnusedSubtitleTrackLoader(), NullLogger<DownloadSetterViewModel>.Instance);
+            await using var lifetime = dialog.ConfigureAwait(true);
+            dialog.OnDialogOpened(DownloadSettingsDialog.CreateRequestForPage(null));
+            dialog.Directory = path;
+            dialog.DownloadVideo = true;
+            dialog.DownloadCover = withCover;
+            dialog.CloseRequested += (_, result) =>
+            {
+                Assert.Equal(withCover, DownloadSettingsDialog.DecodeResult(result)!.Value.RequestedContent.Cover);
+                submitted++;
+            };
+            dialog.DownloadCommand.Execute(null);
+            Assert.Equal(path, settings.Current.Video.SaveVideoRootPath);
+            Assert.Equal(withCover, settings.Current.Video.Content.DownloadCover);
+        }
+
+        Assert.Equal(4, submitted);
+        Assert.Equal(2, settings.Updates);
+    }
+
+    private sealed class CountingSettings(ApplicationSettings current) : ISettingsStore
+    {
+        public ApplicationSettings Current { get; private set; } = current;
+        public int Updates { get; private set; }
+
+        public ApplicationSettings Update(Func<ApplicationSettings, ApplicationSettings> update)
+        {
+            Updates++;
+            return Current = update(Current);
+        }
+
+        public Task<SettingsCommitResult> CommitAsync(Func<ApplicationSettings, ApplicationSettings> update,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task FlushAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     [Fact]
     public async Task InteractiveDownloadAllowsSidecarsWithoutChangingOrdinaryPreferences()
     {

@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Infrastructure.Downloads;
+using DownKyi.Platform;
 using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
@@ -137,7 +138,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var partialFile = $"{targetFile}.download";
         var resume = File.Exists(partialFile);
-        if (resume && (File.GetAttributes(partialFile) & FileAttributes.ReparsePoint) != 0)
+        var attributes = resume ? File.GetAttributes(partialFile) : default;
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
         {
             throw new IOException("The built-in partial file cannot be a redirected file.");
         }
@@ -154,6 +156,10 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             BufferSize,
             FileOptions.Asynchronous | FileOptions.RandomAccess);
         await using var storageLifetime = storage.ConfigureAwait(false);
+        // The checkpoint follows the media. Avoid physically filling the unreceived gap on first pause.
+        var sparse = resume
+            ? (attributes & FileAttributes.SparseFile) != 0
+            : WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: true);
         var state = resume
             ? await LoadResumeStateAsync(storage, probe.TotalBytes, probe.SupportsRanges, probe.ResourceIdentity, cancellationToken)
                 .ConfigureAwait(false)
@@ -203,6 +209,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
 
         storage.SetLength(probe.TotalBytes);
         await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
+        if (sparse) WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: false);
         await storage.DisposeAsync().ConfigureAwait(false);
         File.Move(partialFile, targetFile, overwrite: false);
         _progress(probe.TotalBytes, probe.TotalBytes);

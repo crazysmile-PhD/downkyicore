@@ -703,6 +703,62 @@ public sealed class BuiltinRangeDownloaderTests
     }
 
     [Fact]
+    public async Task TwoPausesPreserveUnalignedOffsetsAndPublishOnlyTheCompletePayload()
+    {
+        var payload = new byte[1024 * 1024 + 37];
+        for (var index = 0; index < payload.Length; index++)
+        {
+            payload[index] = (byte)((index + (index >> 8) + (index >> 16)) % 251);
+        }
+        var directory = CreateTemporaryDirectory("range-pause-twice");
+        var target = Path.Combine(directory, "media.bin");
+        var partial = $"{target}.download";
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var start = 0;
+            foreach (var pauseAt in new[] { 65_537, 196_613 })
+            {
+                using var pause = CancellationTokenSource.CreateLinkedTokenSource(token);
+                // Limit this response to the exact bytes to commit before requesting a pause.
+                using var handler = new RangePayloadHandler(
+                    payload, failOnceAtStart: start, failureBytes: pauseAt - start);
+                using var downloader = CreateDownloader(
+                    handler, parallelCount: 1, segmentSize: payload.Length,
+                    progress: (received, _) =>
+                    {
+                        if (received == pauseAt) pause.Cancel();
+                    });
+
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    downloader.DownloadAsync(target, payload.Length, pause.Token));
+
+                Assert.Equal(((long)start, payload.LongLength - 1), Assert.Single(handler.ChunkRanges));
+                Assert.False(File.Exists(target));
+                await using var file = File.OpenRead(partial);
+                file.Position = payload.Length;
+                using var metadata = await JsonDocument.ParseAsync(file, cancellationToken: token);
+                Assert.Equal(payload.Length, metadata.RootElement.GetProperty("TotalFileSize").GetInt64());
+                var chunk = Assert.Single(metadata.RootElement.GetProperty("Chunks").EnumerateArray());
+                Assert.Equal(pauseAt, chunk.GetProperty("Position").GetInt64());
+                start = pauseAt;
+            }
+
+            using var finalHandler = new RangePayloadHandler(payload);
+            using var finalAttempt = CreateDownloader(finalHandler, parallelCount: 1, segmentSize: payload.Length);
+            await finalAttempt.DownloadAsync(target, payload.Length, token);
+
+            Assert.Equal(((long)start, payload.LongLength - 1), Assert.Single(finalHandler.ChunkRanges));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.False(File.Exists(partial));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ResumeWithMatchingStrongEntityTagRequestsOnlyMissingRangeBytes()
     {
         var payload = CreatePayload(12);
@@ -1374,7 +1430,8 @@ public sealed class BuiltinRangeDownloaderTests
         Uri? address = null,
         DownloadBandwidthLimiter.TransferLease? bandwidthLimiter = null,
         Action<int>? planCreated = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        Action<long, long>? progress = null)
     {
         return new BuiltinRangeDownloader(
             handler,
@@ -1384,7 +1441,7 @@ public sealed class BuiltinRangeDownloaderTests
                 "DownKyi-Test",
                 CarriesCredentials: false),
             parallelCount,
-            static (_, _) => { },
+            progress ?? (static (_, _) => { }),
             logger ?? NullLogger.Instance,
             segmentSize,
             readStallTimeout,

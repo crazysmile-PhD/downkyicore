@@ -98,7 +98,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         {
             var queue = _admissionQueue
                 ?? throw new InvalidOperationException("The download runtime has not started.");
-            if (!_scheduledTasks.Add(taskId) || queue.Writer.TryWrite(taskId))
+            if (!_scheduledTasks.Add(taskId) || TryDispatch(taskId, queue.Writer))
             {
                 return Task.CompletedTask;
             }
@@ -107,6 +107,12 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
             throw new ChannelClosedException();
         }
     }
+
+    // Called under _schedulerSync after reserving the ID. Do not pass earlier
+    // admissions, including one that is still being forwarded to the bounded queue.
+    private bool TryDispatch(DownloadTaskId taskId, ChannelWriter<DownloadTaskId> admissions) =>
+        (_scheduledTasks.Count == _activeExecutions.Count + 1 &&
+         _downloadQueue?.Writer.TryWrite(taskId) == true) || admissions.TryWrite(taskId);
 
     public Task<bool> TryResumeAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
     {
@@ -137,7 +143,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
             }
 
             var request = new ResumeRequest(taskId, cancellationToken);
-            if (!_admissionQueue.Writer.TryWrite(taskId))
+            if (!TryDispatch(taskId, _admissionQueue.Writer))
             {
                 _scheduledTasks.Remove(taskId);
                 throw new DownloadRuntimeUnavailableException();
@@ -422,6 +428,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
 
         lock (_schedulerSync)
         {
+            _downloadQueue = null;
             _admissionQueue?.Writer.TryComplete();
             _pendingResume?.Completion.TrySetCanceled(CancellationToken.None);
             _pendingResume = null;
@@ -442,7 +449,6 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
             _tokenSource.Dispose();
             _tokenSource = null;
             _admissionQueue = null;
-            _downloadQueue = null;
             _admissionWorker = Task.CompletedTask;
             _downloadWorkers = [];
             ResetSchedulerState();

@@ -65,31 +65,13 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         try
         {
             var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
-            if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(true))
-            {
-                return false;
-            }
-
-            _runtimeAvailability.EnsureAcceptingTasks();
-
-            var physicalBasePath = _physicalOutputPathResolver.ResolvePhysicalBasePath(
-                item.DownloadBase.FilePath);
             var requestedClaims = DownloadActionClaims.From(
                 item.DownloadBase.NeedDownloadContent,
                 includesNfo: item.Metadata != null);
-            var admittedBasePath = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
-                physicalBasePath,
-                (path, token) => _outputReservations.HasOutputClaimConflictAsync(
-                    path,
-                    key.Cid,
-                    requestedClaims,
-                    DownloadOutputPathKey.UsesCaseInsensitiveComparison,
-                    token),
-                token => _outputReservations.GetActiveOutputReservationKeysAsync(
-                    DownloadOutputPathKey.UsesCaseInsensitiveComparison,
-                    token),
-                cancellationToken,
-                requestedClaims).ConfigureAwait(true);
+            var admittedBasePath = await ResolveNewTaskAsync(
+                key, item.DownloadBase.FilePath, requestedClaims, redownloadCompleted, cancellationToken)
+                .ConfigureAwait(true);
+            if (admittedBasePath == null) return false;
             item.DownloadBase.FilePath = admittedBasePath;
 
             await _projections.AddDownloadingAsync(item, cancellationToken).ConfigureAwait(true);
@@ -109,6 +91,27 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         {
             _admissionGate.Release();
         }
+    }
+
+    private async Task<string?> ResolveNewTaskAsync(
+        DuplicateKey key, string path, DownloadActionClaims claims, bool redownloadCompleted,
+        CancellationToken cancellationToken)
+    {
+        if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        _runtimeAvailability.EnsureAcceptingTasks();
+        var physicalPath = _physicalOutputPathResolver.ResolvePhysicalBasePath(path);
+        return await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            physicalPath,
+            (candidate, token) => _outputReservations.HasOutputClaimConflictAsync(
+                candidate, key.Cid, claims, DownloadOutputPathKey.UsesCaseInsensitiveComparison, token),
+            token => _outputReservations.GetActiveOutputReservationKeysAsync(
+                DownloadOutputPathKey.UsesCaseInsensitiveComparison, token),
+            cancellationToken,
+            claims).ConfigureAwait(false);
     }
 
     private async Task<bool> IsDuplicateAsync(

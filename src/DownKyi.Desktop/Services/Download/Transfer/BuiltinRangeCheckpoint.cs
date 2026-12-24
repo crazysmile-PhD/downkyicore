@@ -79,7 +79,6 @@ internal static class BuiltinRangeCheckpoint
         storage.SetLength(state.TotalBytes);
         await RandomAccess.WriteAsync(
             storage.SafeFileHandle, metadata, state.TotalBytes, cancellationToken).ConfigureAwait(false);
-        storage.SetLength(checked(state.TotalBytes + metadata.Length));
         await storage.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 

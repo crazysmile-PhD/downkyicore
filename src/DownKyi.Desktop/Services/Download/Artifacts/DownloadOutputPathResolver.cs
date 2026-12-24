@@ -24,9 +24,11 @@ internal static class DownloadOutputPathResolver
         cancellationToken.ThrowIfCancellationRequested();
         comparer ??= PlatformComparer;
         var baseKey = CreateComparisonKey(basePath);
-        var occupiedPaths = await Task.Run(
-            () => GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken),
-            cancellationToken).ConfigureAwait(false);
+        var occupiedPaths = Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current == null
+            ? GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken)
+            : await Task.Run(
+                () => GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!occupiedPaths.Contains(baseKey)
             && !await hasOutputClaimConflictAsync(basePath, cancellationToken).ConfigureAwait(false))
