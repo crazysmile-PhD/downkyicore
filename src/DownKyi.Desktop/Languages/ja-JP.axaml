@@ -203,6 +203,7 @@
     <system:String x:Key="DownloadingCover">サムネイル</system:String>
     <system:String x:Key="Parsing">解析中...</system:String>
     <system:String x:Key="WhileDownloading">ダウンロード中...</system:String>
+    <system:String x:Key="DownloadPreparingResume">再開の準備中…</system:String>
     <system:String x:Key="MixedFlow">音声と動画を結合中…</system:String>
     <system:String x:Key="ConcatVideos">動画を結合中…</system:String>
     <system:String x:Key="Pausing">一時停止中...</system:String>
@@ -442,6 +443,8 @@
     <system:String x:Key="ExtractMedia">音声と動画を分離</system:String>
     <system:String x:Key="ExtractAudio">音声を抽出する</system:String>
     <system:String x:Key="ExtractVideo">動画を抽出</system:String>
+    <system:String x:Key="ExtractMediaSaved">{0} を保存しました</system:String>
+    <system:String x:Key="ExtractMediaFailed">{0} から抽出できませんでした</system:String>
 
     <system:String x:Key="Info">情報</system:String>
     <system:String x:Key="Warning">警告</system:String>

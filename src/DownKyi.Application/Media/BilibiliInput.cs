@@ -10,7 +10,18 @@ public abstract record BilibiliInput
 
 public abstract record BilibiliMediaInput : BilibiliInput;
 
-public sealed record BilibiliBvidInput : BilibiliMediaInput
+public abstract record BilibiliVideoInput : BilibiliMediaInput
+{
+    public int? Page { get; internal init; }
+
+    protected abstract string VideoId { get; }
+
+    public sealed override Uri CanonicalUri => new(Page is { } page
+        ? $"https://www.bilibili.com/video/{VideoId}?p={page.ToString(CultureInfo.InvariantCulture)}"
+        : $"https://www.bilibili.com/video/{VideoId}");
+}
+
+public sealed record BilibiliBvidInput : BilibiliVideoInput
 {
     public BilibiliBvidInput(string bvid)
     {
@@ -24,10 +35,10 @@ public sealed record BilibiliBvidInput : BilibiliMediaInput
 
     public string Bvid { get; }
 
-    public override Uri CanonicalUri => new($"https://www.bilibili.com/video/{Bvid}");
+    protected override string VideoId => Bvid;
 }
 
-public sealed record BilibiliAvidInput : BilibiliMediaInput
+public sealed record BilibiliAvidInput : BilibiliVideoInput
 {
     public BilibiliAvidInput(long avid)
     {
@@ -37,8 +48,7 @@ public sealed record BilibiliAvidInput : BilibiliMediaInput
 
     public long Avid { get; }
 
-    public override Uri CanonicalUri => new(
-        $"https://www.bilibili.com/video/av{Avid.ToString(CultureInfo.InvariantCulture)}");
+    protected override string VideoId => $"av{Avid.ToString(CultureInfo.InvariantCulture)}";
 }
 
 public sealed record BilibiliBangumiSeasonInput : BilibiliMediaInput

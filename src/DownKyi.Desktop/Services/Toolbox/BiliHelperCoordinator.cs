@@ -23,7 +23,7 @@ internal sealed class BiliHelperCoordinator : IBiliHelperCoordinator
             return null;
         }
 
-        return BvId.Av2Bv(avid.Avid);
+        return BvId.TryAv2Bv(avid.Avid, out var bvid) ? bvid : null;
     }
 
     public string? ConvertBvidToAvid(string? input)
@@ -33,7 +33,7 @@ internal sealed class BiliHelperCoordinator : IBiliHelperCoordinator
             return null;
         }
 
-        return $"av{BvId.Bv2Av(bvid.Bvid)}";
+        return BvId.TryBv2Av(bvid.Bvid, out var avid) ? $"av{avid}" : null;
     }
 
     public Task<string?> FindDanmakuSenderAsync(string? userId, CancellationToken cancellationToken)

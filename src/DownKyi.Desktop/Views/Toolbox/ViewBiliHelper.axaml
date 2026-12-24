@@ -38,13 +38,7 @@
                                 Height="36"
                                 Margin="0,8,0,0"
                                 VerticalContentAlignment="Center"
-                                Text="{Binding Avid, Mode=TwoWay}">
-                                <Interaction.Behaviors>
-                                    <EventTriggerBehavior EventName="TextChanged">
-                                        <InvokeCommandAction Command="{Binding AvidCommand}" CommandParameter="{Binding ElementName=NameAvid, Path=Text}" />
-                                    </EventTriggerBehavior>
-                                </Interaction.Behaviors>
-                            </TextBox>
+                                Text="{Binding Avid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
                         <TextBlock
                             Name="NameConversionDirection"
@@ -61,13 +55,7 @@
                                 Height="36"
                                 Margin="0,8,0,0"
                                 VerticalContentAlignment="Center"
-                                Text="{Binding Bvid, Mode=TwoWay}">
-                                <Interaction.Behaviors>
-                                    <EventTriggerBehavior EventName="TextChanged">
-                                        <InvokeCommandAction Command="{Binding BvidCommand}" CommandParameter="{Binding ElementName=NameBvid, Path=Text}" />
-                                    </EventTriggerBehavior>
-                                </Interaction.Behaviors>
-                            </TextBox>
+                                Text="{Binding Bvid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
                         <Button
                             Name="NameGotoWebButton"

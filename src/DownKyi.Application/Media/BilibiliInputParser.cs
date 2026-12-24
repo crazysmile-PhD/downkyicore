@@ -54,19 +54,30 @@ public static class BilibiliInputParser
             return null;
         }
 
+        BilibiliInput? input;
         if (string.Equals(uri.IdnHost, "b23.tv", StringComparison.OrdinalIgnoreCase))
         {
-            return segments.Length == 1 && ParseBare(segments[0]) is BilibiliMediaInput media
+            input = segments.Length == 1 && ParseBare(segments[0]) is BilibiliMediaInput media
                 ? media
                 : null;
         }
-
-        if (string.Equals(uri.IdnHost, "space.bilibili.com", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(uri.IdnHost, "space.bilibili.com", StringComparison.OrdinalIgnoreCase))
         {
             return ParseUserSpacePath(segments);
         }
+        else
+        {
+            input = IsWebHost(uri.IdnHost) ? ParseWebPath(uri, segments) : null;
+        }
 
-        return IsWebHost(uri.IdnHost) ? ParseWebPath(uri, segments) : null;
+        if (input is not BilibiliVideoInput video || uri.Query.Length == 0)
+        {
+            return input;
+        }
+
+        return TryGetPositiveQueryId(uri, "p", out var page) && page is not > int.MaxValue
+            ? video with { Page = (int?)page }
+            : null;
     }
 
     private static BilibiliUserSpaceInput? ParseUserSpacePath(string[] segments)
@@ -160,7 +171,19 @@ public static class BilibiliInputParser
             return null;
         }
 
-        long? seriesId = null;
+        if (!TryGetPositiveQueryId(uri, "sid", out var seriesId))
+        {
+            return null;
+        }
+
+        return seriesId.HasValue
+            ? new BilibiliSeriesInput(mid, seriesId.Value)
+            : new BilibiliPublicationInput(mid);
+    }
+
+    private static bool TryGetPositiveQueryId(Uri uri, string name, out long? value)
+    {
+        value = null;
         var query = uri.Query.AsSpan().TrimStart('?');
         try
         {
@@ -169,30 +192,28 @@ public static class BilibiliInputParser
                 var item = query[range];
                 var separator = item.IndexOf('=');
                 var key = separator < 0 ? item : item[..separator];
-                if (!DecodeQueryComponent(key).Equals("sid", StringComparison.OrdinalIgnoreCase))
+                if (!DecodeQueryComponent(key).Equals(name, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                if (seriesId.HasValue || separator < 0
+                if (value.HasValue || separator < 0
                     || !long.TryParse(DecodeQueryComponent(item[(separator + 1)..]),
                         NumberStyles.None, CultureInfo.InvariantCulture, out var id)
                     || id <= 0)
                 {
-                    return null;
+                    return false;
                 }
 
-                seriesId = id;
+                value = id;
             }
         }
         catch (UriFormatException)
         {
-            return null;
+            return false;
         }
 
-        return seriesId.HasValue
-            ? new BilibiliSeriesInput(mid, seriesId.Value)
-            : new BilibiliPublicationInput(mid);
+        return true;
     }
 
     private static ReadOnlySpan<char> DecodeQueryComponent(ReadOnlySpan<char> value)

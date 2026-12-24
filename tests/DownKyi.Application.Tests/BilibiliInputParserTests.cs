@@ -55,7 +55,21 @@ public sealed class BilibiliInputParserTests
     }
 
     [Theory]
+    [InlineData("https://m.bilibili.com/video/av170001?p=2#reply", "av170001")]
+    [InlineData("https://b23.tv/BV17x411w7KC?share_source=copy_web&%70=%32", "BV17x411w7KC")]
+    public void VideoPageIsPartOfTheCanonicalInput(string address, string id)
+    {
+        var video = Assert.IsAssignableFrom<BilibiliVideoInput>(BilibiliInputParser.Parse(address));
+        Assert.Equal(2, video.Page);
+        Assert.Equal($"https://www.bilibili.com/video/{id}?p=2", video.CanonicalUri.AbsoluteUri);
+        Assert.Equal(video, BilibiliInputParser.Parse(video.CanonicalUri.AbsoluteUri));
+    }
+
+    [Theory]
     [InlineData(null)]
+    [InlineData("https://www.bilibili.com/video/BV17x411w7KC?p=0")]
+    [InlineData("https://www.bilibili.com/video/BV17x411w7KC?p=2&p=3")]
+    [InlineData("https://www.bilibili.com/video/av170001?p=2147483648")]
     [InlineData("")]
     [InlineData("not-a-video")]
     [InlineData("BV17x411w7K-")]

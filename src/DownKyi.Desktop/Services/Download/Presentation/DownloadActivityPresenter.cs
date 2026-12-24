@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Media;
@@ -45,16 +46,6 @@ internal sealed class DownloadActivityPresenter
             titleResourceKey: "Parsing",
             resetProgress: true,
             cancellationToken);
-    }
-
-    public void ShowDownloadingAudio(DownloadExecutionContext context)
-    {
-        ShowTransferActivity(context, "DownloadingAudio");
-    }
-
-    public void ShowDownloadingVideo(DownloadExecutionContext context)
-    {
-        ShowTransferActivity(context, "DownloadingVideo");
     }
 
     public Task ShowMuxingAsync(
@@ -353,18 +344,26 @@ internal sealed class DownloadActivityPresenter
             : "DirectoryError");
     }
 
-    private void ShowTransferActivity(
+    public void ShowTransferActivity(
         DownloadExecutionContext context,
-        string contentResourceKey)
+        string transferKey,
+        bool isAudio)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var resuming = context.Input.TransferFiles.ContainsKey(transferKey) &&
+            !context.Input.CompletedTransferKeys.Contains(transferKey, StringComparer.Ordinal);
         _projectionStore.UpdatePresentation(context.TaskId, downloading =>
         {
             downloading.DownloadStatusTitle = DictionaryResource.GetString("WhileDownloading");
-            downloading.DownloadContent = DictionaryResource.GetString(contentResourceKey);
-            downloading.DownloadingFileSize = string.Empty;
-            downloading.Progress = 0;
-            downloading.SpeedDisplay = string.Empty;
+            downloading.DownloadContent = DictionaryResource.GetString(isAudio ? "DownloadingAudio" : "DownloadingVideo");
+            if (!resuming)
+            {
+                downloading.DownloadingFileSize = string.Empty;
+                downloading.Progress = 0;
+            }
+            downloading.SpeedDisplay = resuming
+                ? DictionaryResource.GetString("DownloadPreparingResume", "Preparing to resume…")
+                : string.Empty;
         });
     }
 
@@ -387,8 +386,12 @@ internal sealed class DownloadActivityPresenter
             cancellationToken).ConfigureAwait(true);
         _projectionStore.UpdatePresentation(context.TaskId, downloading =>
         {
-            downloading.DownloadingFileSize = string.Empty;
             downloading.SpeedDisplay = string.Empty;
+            if (resetProgress && context.Input.TransferFiles.Count > context.Input.CompletedTransferKeys.Count)
+            {
+                return;
+            }
+            downloading.DownloadingFileSize = string.Empty;
             if (resetProgress)
             {
                 downloading.Progress = 0;

@@ -19,6 +19,7 @@ using DownKyi.Services.Media;
 using DownKyi.Services.Migration;
 using DownKyi.Services.Startup;
 using DownKyi.ViewModels.Dialogs;
+using DownKyi.ViewModels.Toolbox;
 using Microsoft.Extensions.Logging;
 
 namespace DownKyi.ViewModels;
@@ -268,6 +269,12 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (MainContent is ToolboxViewModel &&
+                _navigationService.GetActiveView(AppNavigationRegion.Toolbox) is BiliHelperViewModel)
+            {
+                return;
+            }
+
             if (!cancellationToken.IsCancellationRequested)
             {
                 _searchService.BiliInput(

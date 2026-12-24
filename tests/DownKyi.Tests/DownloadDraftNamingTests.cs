@@ -134,6 +134,17 @@ public sealed class DownloadDraftNamingTests
     }
 
     [Fact]
+    public void EmptySanitizedLeafUsesCidInsideTheTemplateDirectory()
+    {
+        using var fixture = new Fixture();
+        fixture.Page.Name = " ./\0. ";
+
+        var path = fixture.Create([FileNamePart.MainTitle, FileNamePart.Slash, FileNamePart.PageTitle, FileNamePart.Slash]);
+
+        Assert.Equal(Path.Combine(fixture.Directory, "main/123456789"), path);
+    }
+
+    [Fact]
     public void SelectedNamesKeepExistingCharacterCleanupAndMultiplicity()
     {
         using var fixture = new Fixture();

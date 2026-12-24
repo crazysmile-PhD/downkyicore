@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -91,47 +92,15 @@ internal class ExtractMediaViewModel : ViewModelBase
 
     private DownKyiAsyncDelegateCommand? _extractAudioCommand;
 
-    public DownKyiAsyncDelegateCommand ExtractAudioCommand => _extractAudioCommand ??= new DownKyiAsyncDelegateCommand(ExecuteExtractAudioCommand, _logger);
-
-    private async Task ExecuteExtractAudioCommand()
-    {
-        if (_isExtracting)
-        {
-            Notifications.Show(DictionaryResource.GetString("TipWaitTaskFinished"));
-            return;
-        }
-
-        if (VideoPaths.Count <= 0)
-        {
-            Notifications.Show(DictionaryResource.GetString("TipNoSelectedVideo"));
-            return;
-        }
-
-        var appendOutput = _output.BeginOperation();
-
-        _isExtracting = true;
-        try
-        {
-            foreach (var item in VideoPaths)
-            {
-                var audioFileName = item.Remove(item.Length - 4, 4) + ".aac";
-                await _ffmpegProcessor.ExtractAudioAsync(
-                    item,
-                    audioFileName,
-                    appendOutput).ConfigureAwait(true);
-            }
-        }
-        finally
-        {
-            _isExtracting = false;
-        }
-    }
+    public DownKyiAsyncDelegateCommand ExtractAudioCommand => _extractAudioCommand ??=
+        new DownKyiAsyncDelegateCommand(() => ExtractAsync(audio: true), _logger);
 
     private DownKyiAsyncDelegateCommand? _extractVideoCommand;
 
-    public DownKyiAsyncDelegateCommand ExtractVideoCommand => _extractVideoCommand ??= new DownKyiAsyncDelegateCommand(ExecuteExtractVideoCommand, _logger);
+    public DownKyiAsyncDelegateCommand ExtractVideoCommand => _extractVideoCommand ??=
+        new DownKyiAsyncDelegateCommand(() => ExtractAsync(audio: false), _logger);
 
-    private async Task ExecuteExtractVideoCommand()
+    private async Task ExtractAsync(bool audio)
     {
         if (_isExtracting)
         {
@@ -152,11 +121,16 @@ internal class ExtractMediaViewModel : ViewModelBase
         {
             foreach (var item in VideoPaths)
             {
-                var videoFileName = item.Remove(item.Length - 4, 4) + "_onlyVideo.mp4";
-                await _ffmpegProcessor.ExtractVideoAsync(
-                    item,
-                    videoFileName,
-                    appendOutput).ConfigureAwait(true);
+                var extension = audio
+                    ? await _ffmpegProcessor.GetAudioExtractionExtensionAsync(item).ConfigureAwait(true)
+                    : ".mp4";
+                var destination = ToolboxOutputPath.GetAvailable(item, audio ? string.Empty : "_onlyVideo", extension);
+                var succeeded = audio
+                    ? await _ffmpegProcessor.ExtractAudioAsync(item, destination, appendOutput).ConfigureAwait(true)
+                    : await _ffmpegProcessor.ExtractVideoAsync(item, destination, appendOutput).ConfigureAwait(true);
+                appendOutput(succeeded
+                    ? DictionaryResource.Format("ExtractMediaSaved", "Saved {0}", Path.GetFileName(destination))
+                    : DictionaryResource.Format("ExtractMediaFailed", "Could not extract from {0}", Path.GetFileName(item)));
             }
         }
         finally

@@ -10,6 +10,7 @@ public sealed class BiliHelperCoordinatorTests
     [InlineData(1)]
     [InlineData(170001)]
     [InlineData(455017605)]
+    [InlineData(2251799813685247L)]
     public void VideoIdentifierConversionRoundTrips(long avid)
     {
         var bvid = _coordinator.ConvertAvidToBvid($"av{avid}");
@@ -22,6 +23,11 @@ public sealed class BiliHelperCoordinatorTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not-a-video-id")]
+    [InlineData("BV17x411w7K0")]
+    [InlineData("https://www.bilibili.com/video/BV17x411w7KI")]
+    [InlineData("BV27x411w7KC")]
+    [InlineData("BV1FFFFFFFFF")]
+    [InlineData("av2251799813855249")]
     public void InvalidVideoIdentifierReturnsNull(string? input)
     {
         Assert.Null(_coordinator.ConvertAvidToBvid(input));

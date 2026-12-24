@@ -203,6 +203,7 @@
     <system:String x:Key="DownloadingCover">封面</system:String>
     <system:String x:Key="Parsing">正在解析……</system:String>
     <system:String x:Key="WhileDownloading">下载中……</system:String>
+    <system:String x:Key="DownloadPreparingResume">正在准备续传……</system:String>
     <system:String x:Key="MixedFlow">混流中……</system:String>
     <system:String x:Key="ConcatVideos">视频合并中……</system:String>
     <system:String x:Key="Pausing">暂停中……</system:String>
@@ -442,6 +443,8 @@
     <system:String x:Key="ExtractMedia">音视频分离</system:String>
     <system:String x:Key="ExtractAudio">提取音频</system:String>
     <system:String x:Key="ExtractVideo">提取视频</system:String>
+    <system:String x:Key="ExtractMediaSaved">已保存 {0}</system:String>
+    <system:String x:Key="ExtractMediaFailed">无法从 {0} 提取媒体</system:String>
     
     <system:String x:Key="Info">信息</system:String>
     <system:String x:Key="Warning">警告</system:String>

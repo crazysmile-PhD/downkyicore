@@ -1,3 +1,5 @@
+using DownKyi.Application.Media;
+using DownKyi.Application.Settings;
 using DownKyi.Infrastructure.FFmpeg;
 using DownKyi.Infrastructure.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -39,6 +41,29 @@ public sealed class FfmpegCommitBoundaryTests : IDisposable
         Assert.True(File.Exists(output));
         Assert.True(File.Exists(audio));
         Assert.True(File.Exists(video));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LongDestinationNamesFitForBothMergeAndConcat(bool concat)
+    {
+        var input = CreateInput("input.mp4");
+        var output = Path.Combine(_directory, new string('x', 240) + ".mp4");
+        var processor = new FfmpegProcessor(_settings, NullLoggerFactory.Instance, new SuccessfulOutputRunner());
+        var token = TestContext.Current.CancellationToken;
+
+        var result = concat
+            ? await processor.ConcatDurlVideosAsync(
+                _settings.Current.Video with { FfmpegHardwareAcceleration = FfmpegHardwareAcceleration.Disabled },
+                [new FfmpegConcatSegment(1, input)], output, overwriteDestination: false, cancellationToken: token)
+                .ConfigureAwait(true)
+            : await processor.MergeMediaAsync(null, input, output, overwriteDestination: false, cancellationToken: token)
+                .ConfigureAwait(true);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.True(File.Exists(output));
+        Assert.Empty(Directory.GetFiles(_directory, "*.partial.mp4"));
     }
 
     [Fact]

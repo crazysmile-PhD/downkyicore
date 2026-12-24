@@ -643,7 +643,7 @@ internal class DelogoViewModel : ViewModelBase
     {
         if (!ValidateDelogoRequest() || VideoPath is not { Length: > 0 } video) return;
 
-        var newFileName = GetAvailableOutputPath(video);
+        var newFileName = ToolboxOutputPath.GetAvailable(video, "_delogo", Path.GetExtension(video));
         var appendOutput = _output.BeginOperation();
         ProgressText = DictionaryResource.GetString("DelogoStarting", "Preparing to process.");
         appendOutput(ProgressText);
@@ -799,20 +799,6 @@ internal class DelogoViewModel : ViewModelBase
         var value = output.AsSpan(index + key.Length).TrimStart();
         var end = value.IndexOf(' ');
         return (end < 0 ? value : value[..end]).ToString();
-    }
-
-    private static string GetAvailableOutputPath(string videoPath)
-    {
-        var directory = Path.GetDirectoryName(videoPath) ?? string.Empty;
-        var name = Path.GetFileNameWithoutExtension(videoPath) + "_delogo";
-        var extension = Path.GetExtension(videoPath);
-        var candidate = Path.Combine(directory, name + extension);
-        for (var index = 2; File.Exists(candidate); index++)
-        {
-            candidate = Path.Combine(directory, $"{name}_{index}{extension}");
-        }
-
-        return candidate;
     }
 
     private void ApplyGeometryInput(

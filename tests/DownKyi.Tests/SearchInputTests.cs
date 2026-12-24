@@ -15,6 +15,7 @@ public sealed class SearchInputTests
     [Theory]
     [InlineData("BV17x411w7KC")]
     [InlineData("av170001")]
+    [InlineData(VideoAddress + "?p=2")]
     [InlineData("ep1002")]
     [InlineData("ss2001")]
     [InlineData("md1001")]
@@ -99,6 +100,8 @@ public sealed class SearchInputTests
     [InlineData(VideoAddress + "?fixture=one https://www.bilibili.com/bangumi/play/ep1002")]
     [InlineData(VideoAddress + " https://evil.invalid/other")]
     [InlineData(VideoAddress + "?fixture=one " + VideoAddress + "?fixture=two")]
+    [InlineData(VideoAddress + "?fixture=a b " + VideoAddress + "?fixture=a c")]
+    [InlineData("分享 https://www.bilibili.com/list/42?sid=99 b&sid=100 合集")]
     [InlineData(VideoAddress + " https://www.bilibili.com/bangumi/play/ss2001")]
     [InlineData("ftp://other.invalid/fixture " + VideoAddress)]
     public void FailedOrAmbiguousInputPreservesHomeTextAndDoesNotNavigate(string text)
@@ -166,6 +169,22 @@ public sealed class SearchInputTests
         index.InputCommand.Execute(null);
 
         Assert.Equal(string.Empty, index.InputText);
+        var request = Assert.Single(navigation.Requests);
+        Assert.Equal(AppRoute.SeasonsSeries, request.Route);
+        Assert.Equal(new SeriesNavigationPayload(42, 99), request.Parameter);
+    }
+
+    [Theory]
+    [InlineData("分享 https://www.bilibili.com/list/42?sid=99 合集")]
+    [InlineData("【https://www.bilibili.com/list/42?sid=99】")]
+    [InlineData("分享 https://www.bilibili.com/list/42?fixture=a b&sid=99 合集")]
+    public void SharedSeriesIgnoresTrailingProseAfterTheLastQueryValue(string text)
+    {
+        using var settings = new TestSettingsStore();
+        var navigation = new TestNavigationService();
+        var search = new SearchService(settings.Store, navigation);
+
+        Assert.True(search.BiliInput(text, AppRoute.Index));
         var request = Assert.Single(navigation.Requests);
         Assert.Equal(AppRoute.SeasonsSeries, request.Route);
         Assert.Equal(new SeriesNavigationPayload(42, 99), request.Parameter);

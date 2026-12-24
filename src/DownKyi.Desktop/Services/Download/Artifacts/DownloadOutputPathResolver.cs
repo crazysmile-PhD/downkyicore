@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
 using DownKyi.Domain.Downloads;
+using DownKyi.Utils;
 
 namespace DownKyi.Services.Download;
 
@@ -16,19 +17,21 @@ internal static class DownloadOutputPathResolver
         Func<CancellationToken, Task<IReadOnlyList<string>>> getReservationKeysAsync,
         CancellationToken cancellationToken,
         DownloadActionClaims requestedClaims = default,
-        StringComparer? comparer = null)
+        StringComparer? comparer = null,
+        string mediaExtension = ".mp4")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(basePath);
         ArgumentNullException.ThrowIfNull(hasOutputClaimConflictAsync);
         ArgumentNullException.ThrowIfNull(getReservationKeysAsync);
         cancellationToken.ThrowIfCancellationRequested();
         comparer ??= PlatformComparer;
+        // Subtitle language labels and optional track IDs arrive after admission.
+        var suffixLength = requestedClaims.Contains(DownloadActionClaim.Subtitle) ? 64
+            : requestedClaims.Contains(DownloadActionClaim.Cover) ? ".Cover.webp".Length
+            : mediaExtension.Length;
+        basePath = OutputFileName.LimitStem(basePath, suffixLength);
         var baseKey = CreateComparisonKey(basePath);
-        var occupiedPaths = Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current == null
-            ? GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken)
-            : await Task.Run(
-                () => GetOccupiedPaths(basePath, baseKey, requestedClaims, comparer, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
+        var occupiedPaths = await ScanAsync(basePath, baseKey).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!occupiedPaths.Contains(baseKey)
             && !await hasOutputClaimConflictAsync(basePath, cancellationToken).ConfigureAwait(false))
@@ -37,16 +40,31 @@ internal static class DownloadOutputPathResolver
             return basePath;
         }
 
-        occupiedPaths.UnionWith(await getReservationKeysAsync(cancellationToken).ConfigureAwait(false));
+        var reservations = await getReservationKeysAsync(cancellationToken).ConfigureAwait(false);
+        occupiedPaths.UnionWith(reservations);
         cancellationToken.ThrowIfCancellationRequested();
         if (!occupiedPaths.Contains(baseKey)) return basePath;
 
         for (var suffix = 1; ; suffix++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidate = $"{basePath}({suffix})";
+            var number = $"({suffix})";
+            var shortened = OutputFileName.LimitStem(basePath, suffixLength + number.Length);
+            if (shortened != basePath)
+            {
+                basePath = shortened;
+                occupiedPaths = await ScanAsync(basePath, CreateComparisonKey(basePath)).ConfigureAwait(false);
+                occupiedPaths.UnionWith(reservations);
+            }
+
+            var candidate = basePath + number;
             if (!occupiedPaths.Contains(CreateComparisonKey(candidate))) return candidate;
         }
+
+        Task<HashSet<string>> ScanAsync(string path, string key) =>
+            Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current == null
+                ? Task.FromResult(GetOccupiedPaths(path, key, requestedClaims, comparer, cancellationToken))
+                : Task.Run(() => GetOccupiedPaths(path, key, requestedClaims, comparer, cancellationToken), cancellationToken);
     }
 
     internal static StringComparer PlatformComparer =>
@@ -69,12 +87,13 @@ internal static class DownloadOutputPathResolver
         var comparison = DownloadOutputPathKey.UsesCaseInsensitiveComparison
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
-        foreach (var file in Directory.EnumerateFiles(directory))
+        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var file = entry.FullName;
             var stem = CreateComparisonKey(Path.ChangeExtension(file, null));
             var matchesPrefix = stem.StartsWith(baseKey, comparison);
-            if (matchesPrefix || customComparer) occupied.Add(stem);
+            if ((matchesPrefix || customComparer) && entry is FileInfo) occupied.Add(stem);
             if (!matchesPrefix || !requestedClaims.HasAny) continue;
 
             var candidate = baseKey;

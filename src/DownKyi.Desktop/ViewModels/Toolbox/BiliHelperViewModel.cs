@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Application.Media;
 using DownKyi.Commands;
 using DownKyi.Services.Toolbox;
 using DownKyi.Utils;
@@ -27,7 +28,14 @@ internal class BiliHelperViewModel : ViewModelBase
     public string Avid
     {
         get => _avid;
-        set => SetProperty(ref _avid, value);
+        set
+        {
+            if (SetProperty(ref _avid, value ?? string.Empty))
+            {
+                SetProperty(ref _bvid, _coordinator.ConvertAvidToBvid(_avid) ?? string.Empty, nameof(Bvid));
+                GotoWebCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     private string _bvid = string.Empty;
@@ -35,7 +43,14 @@ internal class BiliHelperViewModel : ViewModelBase
     public string Bvid
     {
         get => _bvid;
-        set => SetProperty(ref _bvid, value);
+        set
+        {
+            if (SetProperty(ref _bvid, value ?? string.Empty))
+            {
+                SetProperty(ref _avid, _coordinator.ConvertBvidToAvid(_bvid) ?? string.Empty, nameof(Avid));
+                GotoWebCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     private string _danmakuUserId = string.Empty;
@@ -65,51 +80,18 @@ internal class BiliHelperViewModel : ViewModelBase
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _platformLauncher = platformLauncher ?? throw new ArgumentNullException(nameof(platformLauncher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        #region 属性初始化
-
-        #endregion
+        GotoWebCommand = new DownKyiAsyncDelegateCommand(ExecuteGotoWebCommand, _logger,
+            () => _coordinator.ConvertBvidToAvid(Bvid) != null);
     }
 
     #region 命令申明
 
-    private DownKyiAsyncDelegateCommand<string>? _avidCommand;
-
-    public DownKyiAsyncDelegateCommand<string> AvidCommand => _avidCommand ??= new DownKyiAsyncDelegateCommand<string>(ExecuteAvidCommand, _logger);
-
-    private Task ExecuteAvidCommand(string? parameter)
-    {
-        var bvid = _coordinator.ConvertAvidToBvid(parameter);
-        if (bvid != null)
-        {
-            Bvid = bvid;
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private DownKyiAsyncDelegateCommand<string>? _bvidCommand;
-
-    public DownKyiAsyncDelegateCommand<string> BvidCommand => _bvidCommand ??= new DownKyiAsyncDelegateCommand<string>(ExecuteBvidCommand, _logger);
-
-    private Task ExecuteBvidCommand(string? parameter)
-    {
-        var avid = _coordinator.ConvertBvidToAvid(parameter);
-        if (avid != null)
-        {
-            Avid = avid;
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private DownKyiAsyncDelegateCommand? _gotoWebCommand;
-
-    public DownKyiAsyncDelegateCommand GotoWebCommand => _gotoWebCommand ??= new DownKyiAsyncDelegateCommand(ExecuteGotoWebCommand, _logger);
+    public DownKyiAsyncDelegateCommand GotoWebCommand { get; }
 
     private async Task ExecuteGotoWebCommand()
     {
-        var uri = new Uri($"https://www.bilibili.com/video/{Bvid}");
-        if (!await _platformLauncher.OpenUriAsync(uri).ConfigureAwait(true))
+        if (BilibiliInputParser.Parse(Bvid) is BilibiliBvidInput input
+            && !await _platformLauncher.OpenUriAsync(input.CanonicalUri).ConfigureAwait(true))
         {
             Notifications.Show(DictionaryResource.GetString("OpenVideoPageFailed"));
         }

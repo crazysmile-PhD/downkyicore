@@ -25,6 +25,9 @@ internal sealed class VideoSearchState
         _sources.Clear();
     }
 
+    public VideoSelectionSnapshot CaptureSelection() =>
+        VideoSelectionState.Capture(_sources.Select(source => (source.Section, source.Pages)));
+
     public void Apply(string? searchText)
     {
         foreach (var source in _sources)

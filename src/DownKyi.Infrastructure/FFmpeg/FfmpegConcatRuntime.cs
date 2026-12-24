@@ -78,9 +78,7 @@ internal sealed class FfmpegConcatRuntime
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var temporaryOutput = Path.Combine(
-                    outputDirectory,
-                    $".{Path.GetFileNameWithoutExtension(outputFile)}-{Guid.NewGuid():N}.partial.mp4");
+                var temporaryOutput = FfmpegCommandFactory.CreateTemporaryOutputPath(outputDirectory, ".mp4");
                 try
                 {
                     progress?.Invoke($"FFmpeg {strategy}");

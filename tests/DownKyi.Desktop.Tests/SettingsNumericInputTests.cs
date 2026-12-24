@@ -21,6 +21,52 @@ public sealed class SettingsNumericInputTests
     private static readonly string OversizedNumber = new('9', 100);
 
     [AvaloniaFact]
+    public void DownloadLimitsCommitOnFocusChangeAndInvalidEditsKeepThePreviousLimit()
+    {
+        DesktopTestResources.EnsureProductThemeResources();
+        var coordinator = new NetworkCoordinatorStub();
+        using var viewModel = new NetworkViewModel(
+            new InteractionStub(), coordinator, NullLogger<NetworkViewModel>.Instance);
+        viewModel.OnNavigatedTo(Context(AppRoute.SettingsNetwork));
+        var view = new BuiltinDownloaderSettingsView { DataContext = viewModel };
+        var window = new Window { Content = view, Width = 760, Height = 620 };
+        try
+        {
+            window.Show();
+            Settle(window);
+            var overall = view.FindControl<TextBox>("NameMaxOverallDownloadLimit")!;
+            var task = view.FindControl<TextBox>("NameMaxDownloadLimit")!;
+            Assert.True(overall.Focus());
+            overall.Text = "256";
+            Assert.True(task.Focus());
+            task.Text = "128";
+            Assert.True(overall.Focus());
+            Settle(window);
+            Assert.Equal(256, coordinator.Current.MaxOverallDownloadLimit);
+            Assert.Equal(128, coordinator.Current.MaxDownloadLimit);
+
+            overall.Text = "oops";
+            Assert.True(task.Focus());
+            task.Text = OversizedNumber + "x";
+            Assert.True(overall.Focus());
+            Settle(window);
+            Assert.Equal("128", task.Text);
+            Assert.Equal(128, coordinator.Current.MaxDownloadLimit);
+            Assert.True(task.Focus());
+            task.Text = "0";
+            Assert.True(overall.Focus());
+            Settle(window);
+            Assert.Equal("256", overall.Text);
+            Assert.Equal(256, coordinator.Current.MaxOverallDownloadLimit);
+            Assert.Equal(0, coordinator.Current.MaxDownloadLimit);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void NetworkNumericInputsNormalizeWithoutExposingBindingExceptions()
     {
         DesktopTestResources.EnsureProductThemeResources();
