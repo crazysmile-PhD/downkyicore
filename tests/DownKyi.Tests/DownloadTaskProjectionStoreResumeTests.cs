@@ -52,6 +52,24 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task ImmediateResumeStopsTheOldExecutionWithoutFailingTheQueuedTask()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        using var settings = new TestSettingsStore();
+        await fixture.InitializeAsync();
+        var token = TestContext.Current.CancellationToken;
+        var execution = new DownloadExecutionContextFactory(fixture.Projections, settings.Store).Create(fixture.Id);
+        execution.EnsureActive(token);
+
+        await fixture.Writer.PauseAsync(fixture.Id, token);
+        Assert.Throws<DownloadPausedException>(() => execution.EnsureActive(token));
+        await fixture.Writer.ResumeAsync(fixture.Id, token);
+        Assert.Throws<DownloadPausedException>(() => execution.EnsureActive(token));
+        await fixture.Writer.ConfirmPausedIfPausingAsync(fixture.Id, token);
+        Assert.Equal(DownloadPhase.Queued, fixture.Projections.GetRequiredSnapshot(fixture.Id).Phase);
+    }
+
+    [Fact]
     public async Task BufferedLiveProgressCannotOverwriteCommittedPause()
     {
         using var fixture = new LiveProjectionFixture(_directory);

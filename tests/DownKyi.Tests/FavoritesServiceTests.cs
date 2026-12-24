@@ -50,12 +50,17 @@ public sealed class FavoritesServiceTests
             new TestNavigationService(),
             new TestBilibiliApiClient());
 
-        var mapped = Assert.Single(service.MapFavoritesMedia(
-            [new ApiFavoritesMedia { Attr = 1 }],
+        var mapped = service.MapFavoritesMedia(
+            [
+                new ApiFavoritesMedia { Attr = 1 },
+                new ApiFavoritesMedia { Attr = 1, Title = "original" },
+                new ApiFavoritesMedia { Attr = 1, Title = " " }
+            ],
             AppRoute.MyFavorites,
-            CancellationToken.None));
+            CancellationToken.None);
 
-        Assert.Equal(FavoritesService.UnavailableMediaTitle, mapped.Title);
+        Assert.Equal([FavoritesService.UnavailableMediaTitle, "original", FavoritesService.UnavailableMediaTitle],
+            mapped.Select(item => item.Title));
     }
 
     [Fact]

@@ -1,12 +1,15 @@
 using System;
 using System.ComponentModel;
 using System.Threading;
+using Avalonia.Threading;
 
 namespace DownKyi.Commands;
 
-internal sealed class DownKyiAsyncCommandGate : INotifyPropertyChanged
+internal sealed class DownKyiAsyncCommandGate(Dispatcher? dispatcher = null) : INotifyPropertyChanged
 {
     private int _isExecuting;
+
+    internal Dispatcher? Dispatcher { get; } = dispatcher;
 
     public event EventHandler? IsExecutingChanged;
 

@@ -9,6 +9,14 @@ using DownloadStatus = DownKyi.Models.DownloadStatus;
 
 namespace DownKyi.ViewModels.DownloadManager
 {
+    internal enum DownloadToggleAction
+    {
+        None,
+        Pause,
+        Resume,
+        Restart
+    }
+
     internal class DownloadingItem : DownloadBaseItem
     {
         private bool _isSelected;
@@ -49,11 +57,10 @@ namespace DownKyi.ViewModels.DownloadManager
 
         public DownloadingItem()
         {
-            StartOrPause = ButtonIcon.Pause;
+            RefreshControlPresentation();
         }
 
         private Downloading _downloading = null!;
-
 
         public MovieMetadata? Metadata { get; set; }
 
@@ -64,18 +71,26 @@ namespace DownKyi.ViewModels.DownloadManager
             {
                 ArgumentNullException.ThrowIfNull(value);
                 _downloading = value;
-                OnPropertyChanged();
+                NotifyStatusChanged();
                 OnPropertyChanged(nameof(DownloadContent));
                 OnPropertyChanged(nameof(DownloadStatusTitle));
                 OnPropertyChanged(nameof(Progress));
                 OnPropertyChanged(nameof(DownloadingFileSize));
                 OnPropertyChanged(nameof(SpeedDisplay));
-                OnPropertyChanged(nameof(HasFailureDetails));
-                if (value.DownloadStatus != DownloadStatus.DownloadFailed)
+            }
+        }
+
+        internal void NotifyStatusChanged()
+        {
+            RefreshControlPresentation();
+            OnPropertyChanged(nameof(Downloading));
+            if (Failure != null)
+            {
+                if (!HasFailureDetails)
                 {
                     IsFailureDetailsExpanded = false;
                 }
-                RefreshControlPresentation(value.DownloadStatus);
+                OnPropertyChanged(nameof(HasFailureDetails));
             }
         }
 
@@ -177,31 +192,31 @@ namespace DownKyi.ViewModels.DownloadManager
         }
 
         private string _operationTip = string.Empty;
-
-        public string OperationTip
-        {
-            get => _operationTip;
-            set => SetProperty(ref _operationTip, value);
-        }
-
-        #region 控制按钮
-
         private VectorImage _startOrPause = null!;
 
-        public VectorImage StartOrPause
-        {
-            get => _startOrPause;
-            set
-            {
-                ArgumentNullException.ThrowIfNull(value);
-                if (!SetProperty(ref _startOrPause, value))
-                {
-                    return;
-                }
+        public string OperationTip => _operationTip;
+        public VectorImage StartOrPause => _startOrPause;
 
-                OperationTip = value.Equals(ButtonIcon.Start) ? DictionaryResource.GetString("StartDownload")
-                    : value.Equals(ButtonIcon.Pause) ? DictionaryResource.GetString("PauseDownload")
-                    : value.Equals(ButtonIcon.Retry) ? DictionaryResource.GetString("RetryDownload") : string.Empty;
+        internal DownloadToggleAction ToggleAction => IsToggleVisible ? Control.Action : DownloadToggleAction.None;
+
+        private (DownloadToggleAction Action, VectorImage Icon, string TipKey) Control =>
+            _downloading?.DownloadStatus switch
+            {
+                DownloadStatus.PauseStarted or DownloadStatus.Pause =>
+                    (DownloadToggleAction.Resume, ButtonIcon.Start, "StartDownload"),
+                DownloadStatus.DownloadFailed =>
+                    (DownloadToggleAction.Restart, ButtonIcon.Retry, "RetryDownload"),
+                DownloadStatus.NotStarted or DownloadStatus.WaitForDownload or DownloadStatus.Downloading =>
+                    (DownloadToggleAction.Pause, ButtonIcon.Pause, "PauseDownload"),
+                _ => (DownloadToggleAction.None, ButtonIcon.Pause, "PauseDownload")
+            };
+
+        private void RefreshControlPresentation()
+        {
+            var (_, icon, tipKey) = Control;
+            if (SetProperty(ref _startOrPause, icon, nameof(StartOrPause)))
+            {
+                SetProperty(ref _operationTip, DictionaryResource.GetString(tipKey), nameof(OperationTip));
             }
         }
 
@@ -213,18 +228,6 @@ namespace DownKyi.ViewModels.DownloadManager
         {
             get => _isToggleVisible;
             set => SetProperty(ref _isToggleVisible, value);
-        }
-
-        #endregion
-
-        private void RefreshControlPresentation(DownloadStatus status)
-        {
-            StartOrPause = status switch
-            {
-                DownloadStatus.PauseStarted or DownloadStatus.Pause => ButtonIcon.Start,
-                DownloadStatus.DownloadFailed => ButtonIcon.Retry,
-                _ => ButtonIcon.Pause
-            };
         }
     }
 }

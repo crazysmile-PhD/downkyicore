@@ -36,18 +36,16 @@ internal sealed partial class VideoDetailUiState : ObservableObject
     [ObservableProperty]
     private VectorImage _downloadManage = ButtonIcon.DownloadManage;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOperationStatusVisible))]
-    private string _operationStatusText = string.Empty;
+    public string OperationStatusText { get; private set; } = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOperationStatusVisible))]
-    [NotifyPropertyChangedFor(nameof(IsOperationRunning))]
-    [NotifyPropertyChangedFor(nameof(IsOperationSettled))]
-    private VideoDetailOperationStatus _operationStatus;
+    public VideoDetailOperationStatus OperationStatus { get; private set; }
 
-    [ObservableProperty]
-    private VectorImage _operationStatusIcon = SystemIcon.Current.Info;
+    public VectorImage OperationStatusIcon => OperationStatus switch
+    {
+        VideoDetailOperationStatus.Error => SystemIcon.Current.Error,
+        VideoDetailOperationStatus.Warning => SystemIcon.Current.Warning,
+        _ => SystemIcon.Current.Info
+    };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsContentVisible))]
@@ -77,6 +75,26 @@ internal sealed partial class VideoDetailUiState : ObservableObject
 
     public bool IsOperationSettled => OperationStatus is not VideoDetailOperationStatus.None
         and not VideoDetailOperationStatus.Running;
+
+    public void SetOperationStatus(VideoDetailOperationStatus status, string message)
+    {
+        var previousStatus = OperationStatus;
+        var previousText = OperationStatusText;
+        var previousIcon = OperationStatusIcon;
+        var wasVisible = IsOperationStatusVisible;
+        var wasRunning = IsOperationRunning;
+        var wasSettled = IsOperationSettled;
+
+        OperationStatus = status;
+        OperationStatusText = message;
+
+        if (previousStatus != status) OnPropertyChanged(nameof(OperationStatus));
+        if (previousText != message) OnPropertyChanged(nameof(OperationStatusText));
+        if (previousIcon != OperationStatusIcon) OnPropertyChanged(nameof(OperationStatusIcon));
+        if (wasVisible != IsOperationStatusVisible) OnPropertyChanged(nameof(IsOperationStatusVisible));
+        if (wasRunning != IsOperationRunning) OnPropertyChanged(nameof(IsOperationRunning));
+        if (wasSettled != IsOperationSettled) OnPropertyChanged(nameof(IsOperationSettled));
+    }
 
     public bool IsContentVisible => DisplayState == VideoDetailDisplayState.Content
                                     || (DisplayState == VideoDetailDisplayState.Busy && VideoInfoView != null);

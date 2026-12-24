@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
@@ -144,14 +143,6 @@ internal partial class VideoViewModel
         }
 
         SelectedFileName.Add((DisplayFileNamePart)parameter);
-
-        var fileName = SelectedFileName.Select(item => item.Id).ToImmutableArray();
-        var isSucceed = UpdateVideo(settings => settings with
-        {
-            FileNameParts = fileName
-        }).FileNameParts.SequenceEqual(fileName);
-        PublishTip(isSucceed);
-
         SelectedOptionalField = -1;
     }
 
@@ -167,14 +158,7 @@ internal partial class VideoViewModel
         var isSucceed = updated.FileNameParts.SequenceEqual(ApplicationSettingsDefaults.FileNameParts);
         PublishTip(isSucceed);
 
-        var fileNameParts = updated.FileNameParts;
-        SelectedFileName.Clear();
-        foreach (var item in fileNameParts)
-        {
-            var display = DisplayFileNamePart(item);
-            SelectedFileName.Add(new DisplayFileNamePart { Id = item, Title = display });
-        }
-
+        LoadFileNameParts(updated.FileNameParts);
         SelectedOptionalField = -1;
     }
 

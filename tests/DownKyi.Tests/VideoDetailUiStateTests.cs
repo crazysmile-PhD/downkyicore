@@ -4,6 +4,37 @@ namespace DownKyi.Tests;
 
 public sealed class VideoDetailUiStateTests
 {
+    [Fact]
+    public void OperationStatusPublishesMatchingTextWithoutTogglingAnAlreadyVisibleBar()
+    {
+        var uiState = new VideoDetailUiState();
+        var visibility = new List<bool>();
+        var messages = new List<(VideoDetailOperationStatus Status, string Text)>();
+        uiState.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(VideoDetailUiState.IsOperationStatusVisible))
+            {
+                visibility.Add(uiState.IsOperationStatusVisible);
+            }
+            if (args.PropertyName == nameof(VideoDetailUiState.OperationStatusText))
+            {
+                messages.Add((uiState.OperationStatus, uiState.OperationStatusText));
+            }
+        };
+
+        uiState.SetOperationStatus(VideoDetailOperationStatus.Running, "loading");
+        uiState.SetOperationStatus(VideoDetailOperationStatus.Success, "ready");
+        uiState.SetOperationStatus(VideoDetailOperationStatus.Success, "ready");
+        uiState.SetOperationStatus(VideoDetailOperationStatus.None, string.Empty);
+
+        Assert.Equal([true, false], visibility);
+        Assert.Equal([
+            (VideoDetailOperationStatus.Running, "loading"),
+            (VideoDetailOperationStatus.Success, "ready"),
+            (VideoDetailOperationStatus.None, string.Empty)
+        ], messages);
+    }
+
     [Theory]
     [InlineData((int)VideoDetailDisplayState.Idle, false, false, false)]
     [InlineData((int)VideoDetailDisplayState.Busy, true, false, false)]

@@ -239,6 +239,58 @@ public sealed class VideoDetailCommandStateTests
     }
 
     [AvaloniaFact]
+    public async Task InputChangesCommandAvailabilityOnlyAtOperationBoundariesAndClearsOldSectionsOnce()
+    {
+        EnsureProductLanguageResources();
+        using var settings = new SettingsStore(Path.Combine(
+            Path.GetTempPath(), $"downkyi-input-state-{Guid.NewGuid():N}.json"));
+        using var workflow = new VideoDetailWorkflowCoordinatorStub();
+        using var viewModel = new VideoDetailViewModel(
+            new DesktopInteractionContextStub(), new ClipboardServiceStub(), settings, workflow,
+            new VideoDetailDownloadCoordinatorStub(), NullLogger<VideoDetailViewModel>.Instance);
+        var inputAvailability = new List<bool>();
+        var addAvailability = new List<bool>();
+        var resetCount = 0;
+        viewModel.VideoSections.Add(new VideoSection());
+        viewModel.VideoSections.CollectionChanged += (_, _) => resetCount++;
+        viewModel.InputCommand.CanExecuteChanged += (_, _) => inputAvailability.Add(viewModel.InputCommand.CanExecute(null));
+        viewModel.AddToDownloadCommand.CanExecuteChanged += (_, _) => addAvailability.Add(viewModel.AddToDownloadCommand.CanExecute(null));
+
+        var completion = WaitUntilExecutableAfterDisabled(viewModel.InputCommand);
+        viewModel.InputCommand.Execute(new BilibiliBvidInput("BV17x411w7KC"));
+        await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal([false, true], inputAvailability);
+        Assert.Equal([false, true], addAvailability);
+        Assert.Equal(1, resetCount);
+        Assert.Empty(viewModel.VideoSections);
+        Assert.Equal(VideoDetailDisplayState.Empty, viewModel.UiState.DisplayState);
+        Assert.Equal(VideoDetailOperationStatus.Error, viewModel.UiState.OperationStatus);
+
+        var busyChanges = 0;
+        var offThreadChanges = 0;
+        viewModel.UiState.InputText = " ";
+        viewModel.UiState.IsBusyChanged += () => busyChanges++;
+        void CheckThread(object? sender, EventArgs e)
+        {
+            if (!Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref offThreadChanges);
+        }
+
+        viewModel.UiState.PropertyChanged += CheckThread;
+        viewModel.InputCommand.CanExecuteChanged += CheckThread;
+        viewModel.AddToDownloadCommand.CanExecuteChanged += CheckThread;
+        completion = WaitUntilExecutableAfterDisabled(viewModel.InputCommand);
+        await Task.Run(() => viewModel.InputCommand.Execute(null), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(0, offThreadChanges);
+        Assert.Equal(0, busyChanges);
+        Assert.Equal(1, resetCount);
+        Assert.Equal(VideoDetailDisplayState.Idle, viewModel.UiState.DisplayState);
+        Assert.False(viewModel.UiState.IsOperationStatusVisible);
+    }
+
+    [AvaloniaFact]
     public void BusyRecoveryInvalidatesEveryBusyDependentCommand()
     {
         DesktopTestResources.EnsureProductThemeResources();
@@ -354,6 +406,32 @@ public sealed class VideoDetailCommandStateTests
         await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.Equal(VideoDetailOperationStatus.Success, viewModel.UiState.OperationStatus);
         Assert.Equal(1, coordinator.AddRequestCount);
+    }
+
+    [AvaloniaFact]
+    public async Task DisposedVideoPageIgnoresLateDownloadCompletion()
+    {
+        EnsureProductLanguageResources();
+        using var settings = new SettingsStore(Path.Combine(
+            Path.GetTempPath(), $"downkyi-late-completion-{Guid.NewGuid():N}.json"));
+        using var workflow = new VideoDetailWorkflowCoordinatorStub();
+        var coordinator = new VideoDetailDownloadCoordinatorStub { WaitForRelease = true };
+        var interactions = new DesktopInteractionContextStub();
+        using var viewModel = new VideoDetailViewModel(interactions, new ClipboardServiceStub(), settings,
+            workflow, coordinator, NullLogger<VideoDetailViewModel>.Instance);
+        viewModel.UiState.VideoInfoView = new VideoInfoView();
+        var completion = WaitUntilExecutableAfterDisabled(viewModel.AddToDownloadCommand);
+        viewModel.AddToDownloadCommand.Execute(null);
+        await coordinator.AddRequested.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        viewModel.Dispose();
+        var changes = 0;
+        viewModel.UiState.PropertyChanged += (_, _) => changes++;
+        coordinator.ReleaseAdd();
+        await completion.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(0, changes);
+        Assert.Empty(interactions.RecordedNotifications.Messages);
     }
 
     [AvaloniaFact]

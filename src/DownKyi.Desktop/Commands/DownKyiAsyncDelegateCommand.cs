@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using DownKyi.Application.Diagnostics;
@@ -58,6 +59,19 @@ internal class DownKyiAsyncDelegateCommand<T> : ICommand
     }
 
     public void Execute(object? parameter)
+    {
+        if (_executionGate.Dispatcher is { } dispatcher &&
+            (!dispatcher.CheckAccess() || SynchronizationContext.Current == null))
+        {
+            var pending = parameter;
+            dispatcher.Post(() => ExecuteCore(pending));
+            return;
+        }
+
+        ExecuteCore(parameter);
+    }
+
+    private void ExecuteCore(object? parameter)
     {
         if (!TryGetExecutableParameter(parameter, out var value))
         {

@@ -584,9 +584,9 @@ public sealed class DownloadQueueInteractionTests
         public List<DownloadingItem> Deleted { get; } = [];
         public List<DownloadingItem> Toggled { get; } = [];
         public int GlobalOperations { get; private set; }
-        public Task PauseAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
+        public Task PauseAllAsync(CancellationToken cancellationToken = default)
         { GlobalOperations++; return Task.CompletedTask; }
-        public Task ResumeAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
+        public Task ResumeAllAsync(CancellationToken cancellationToken = default)
         { GlobalOperations++; return Task.CompletedTask; }
         public Task DeleteAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default)
         { Deleted.AddRange(items); return Task.CompletedTask; }

@@ -304,6 +304,49 @@ public sealed class DownloadOrchestratorTests
     }
 
     [Fact]
+    public async Task RepeatedPauseWaitsForTheSameWorkerAndOnlyTheLastResumeDispatchesIt()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var taskId = Assert.Single(await context.AddQueuedTasksAsync(1));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executions = 0;
+        var executor = new RecordingExecutor(async (_, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref executions) == 1)
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            resumed.TrySetResult();
+        });
+        using var orchestrator = context.CreateOrchestrator(executor, workerCount: 1);
+        await orchestrator.StartAsync(token);
+        await orchestrator.EnqueueAsync(taskId, token);
+        await started.Task.WaitAsync(token);
+
+        var firstPause = orchestrator.PauseAllAsync(token);
+        await WaitForPhaseAsync(context, taskId, DownloadPhase.Pausing);
+        var secondPause = orchestrator.PauseAllAsync(token);
+        await firstPause.WaitAsync(token);
+        Assert.False(secondPause.IsCompleted);
+        var firstResume = orchestrator.ResumeAllAsync(token);
+        await secondPause.WaitAsync(token);
+        var lastResume = orchestrator.ResumeAllAsync(token);
+        await firstResume.WaitAsync(token);
+        Assert.False(lastResume.IsCompleted);
+        release.TrySetResult();
+        await lastResume.WaitAsync(token);
+        await resumed.Task.WaitAsync(token);
+        await orchestrator.StopAsync(token);
+        Assert.Equal(2, executions);
+    }
+
+    [Fact]
     public async Task LatestResumeIntentWinsAfterRapidPauseThenResume()
     {
         using var context = new OrchestratorContext();

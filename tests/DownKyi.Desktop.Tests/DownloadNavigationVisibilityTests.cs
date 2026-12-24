@@ -172,8 +172,8 @@ public sealed class DownloadNavigationVisibilityTests
             return Task.CompletedTask;
         }
 
-        public Task PauseAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task ResumeAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task PauseAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ResumeAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ToggleAsync(DownloadingItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteAsync(DownloadingItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteAllAsync(IEnumerable<DownloadingItem> items, CancellationToken cancellationToken = default) => throw new NotSupportedException();

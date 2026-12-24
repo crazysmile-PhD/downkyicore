@@ -93,6 +93,7 @@ internal sealed class FavoritesService : IFavoritesService
         ArgumentNullException.ThrowIfNull(medias);
 
         var order = 0;
+        string? unavailableTitle = null;
         var result = new List<FavoritesMedia>(medias.Count);
         foreach (var media in medias)
         {
@@ -106,7 +107,7 @@ internal sealed class FavoritesService : IFavoritesService
                 Order = order,
                 Cover = media.Cover,
                 Title = unavailable && string.IsNullOrWhiteSpace(media.Title)
-                    ? DictionaryResource.GetString("UnavailableMediaTitle", UnavailableMediaTitle)
+                    ? unavailableTitle ??= DictionaryResource.GetString("UnavailableMediaTitle", UnavailableMediaTitle)
                     : media.Title,
                 IsUnavailable = unavailable,
                 PlayNumber = media.CntInfo != null ? Format.FormatNumber(media.CntInfo.Play) : "0",

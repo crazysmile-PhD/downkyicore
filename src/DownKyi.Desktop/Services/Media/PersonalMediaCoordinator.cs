@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
@@ -90,54 +89,68 @@ internal sealed class PersonalMediaCoordinator : IPersonalMediaCoordinator
             viewAt,
             pageSize,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        var medias = response?.List?
-            .Select(item => ConvertHistory(item, _navigationService, _settingsStore))
-            .Where(item => item != null && !string.IsNullOrEmpty(item.Title))
-            .Cast<HistoryMedia>()
-            .ToArray() ?? Array.Empty<HistoryMedia>();
+        var medias = MapHistoryPage(response?.List, DictionaryResource.GetString, cancellationToken);
         return new HistoryPageSnapshot(
             medias,
             response?.Cursor?.Max ?? max,
             response?.Cursor?.ViewAt ?? viewAt,
-            medias.Length > 0);
+            medias.Count > 0);
     }
 
-    internal static HistoryMedia? ConvertHistory(
-        HistoryList history,
-        IAppNavigationService navigationService,
-        ISettingsStore settingsStore)
+    internal IReadOnlyList<HistoryMedia> MapHistoryPage(
+        IReadOnlyList<HistoryList>? items,
+        Func<string, string> getString,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(navigationService);
-        ArgumentNullException.ThrowIfNull(settingsStore);
-        if (history?.History == null || history.History.Business is not ("archive" or "pgc"))
+        ArgumentNullException.ThrowIfNull(getString);
+        if (items == null || items.Count == 0)
         {
-            return null;
+            return [];
         }
 
-        var address = history.History.Business == "archive"
-            ? $"https://www.bilibili.com/video/{history.History.Bvid}"
-            : history.Address;
-        return new HistoryMedia(navigationService, AppRoute.MyHistory, settingsStore)
+        string? finished = null;
+        string? started = null;
+        string? watched = null;
+        var medias = new List<HistoryMedia>(items.Count);
+        foreach (var history in items)
         {
-            Business = history.History.Business,
-            Bvid = history.History.Bvid ?? string.Empty,
-            Url = address,
-            UpMid = history.AuthorMid,
-            Cover = string.IsNullOrEmpty(history.Cover)
-                ? "avares://DownKyi.Desktop/Resources/video-placeholder.png"
-                : NormalizeImageAddress(history.Cover),
-            Title = history.Title ?? string.Empty,
-            SubTitle = history.ShowTitle ?? string.Empty,
-            Duration = history.Duration,
-            TagName = history.TagName ?? string.Empty,
-            Partdesc = history.NewDesc ?? string.Empty,
-            Progress = BuildProgressText(history.Progress),
-            Platform = GetPlatformIcon(history.History.Dt),
-            UpName = history.AuthorFace != null ? history.AuthorName ?? string.Empty : string.Empty,
-            UpHeader = history.AuthorFace ?? string.Empty,
-            PartdescVisibility = !string.IsNullOrEmpty(history.NewDesc),
-            UpAndTagVisibility = history.History.Business == "archive"
-        };
+            cancellationToken.ThrowIfCancellationRequested();
+            if (history?.History == null || history.History.Business is not ("archive" or "pgc")
+                || string.IsNullOrEmpty(history.Title))
+            {
+                continue;
+            }
+
+            var archive = history.History.Business == "archive";
+            medias.Add(new HistoryMedia(_navigationService, AppRoute.MyHistory, _settingsStore)
+            {
+                Business = history.History.Business,
+                Bvid = history.History.Bvid ?? string.Empty,
+                Url = archive ? $"https://www.bilibili.com/video/{history.History.Bvid}" : history.Address,
+                UpMid = history.AuthorMid,
+                Cover = string.IsNullOrEmpty(history.Cover)
+                    ? "avares://DownKyi.Desktop/Resources/video-placeholder.png"
+                    : NormalizeImageAddress(history.Cover),
+                Title = history.Title,
+                SubTitle = history.ShowTitle ?? string.Empty,
+                Duration = history.Duration,
+                TagName = history.TagName ?? string.Empty,
+                Partdesc = history.NewDesc ?? string.Empty,
+                Progress = history.Progress switch
+                {
+                    -1 => finished ??= getString("HistoryFinished"),
+                    0 => started ??= getString("HistoryStarted"),
+                    _ => $"{watched ??= getString("HistoryWatch")} {Format.FormatDuration3(history.Progress)}"
+                },
+                Platform = GetPlatformIcon(history.History.Dt),
+                UpName = history.AuthorFace != null ? history.AuthorName ?? string.Empty : string.Empty,
+                UpHeader = history.AuthorFace ?? string.Empty,
+                PartdescVisibility = !string.IsNullOrEmpty(history.NewDesc),
+                UpAndTagVisibility = archive
+            });
+        }
+
+        return medias;
     }
 
     private static string NormalizeImageAddress(string address)
@@ -156,16 +169,6 @@ internal sealed class PersonalMediaCoordinator : IPersonalMediaCoordinator
             4 or 6 => NormalIcon.Current.PlatformIpad,
             33 => NormalIcon.Current.PlatformTV,
             _ => null
-        };
-    }
-
-    private static string BuildProgressText(long progress)
-    {
-        return progress switch
-        {
-            -1 => DictionaryResource.GetString("HistoryFinished"),
-            0 => DictionaryResource.GetString("HistoryStarted"),
-            _ => $"{DictionaryResource.GetString("HistoryWatch")} {Format.FormatDuration3(progress)}"
         };
     }
 }
