@@ -8,6 +8,31 @@ namespace DownKyi.Application.Tests;
 
 public sealed class DownloadTaskApplicationServiceTests
 {
+    [Fact]
+    public async Task DisposingFromAChangeNotificationPreservesTheCommittedResultAndRejectsTheWaiter()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new RecordingStore();
+        using var service = new DownloadTaskApplicationService(store,
+            DownloadHistoryService.CreateForSharedStore(store), new AdvancingClock());
+        var task = CreateTask();
+        await service.AddAsync(task, token);
+        Task<OperationResult<DownloadTask>>? waiting = null;
+        service.TaskChanged += (_, _) =>
+        {
+            waiting = service.ResumeAsync(task.Id, token);
+            service.Dispose();
+        };
+
+        var result = await service.PauseAsync(task.Id, token);
+
+        Assert.Equal(DownloadPhase.Paused, result.RequireValue().Phase);
+        Assert.Same(store.Current, result.RequireValue());
+        Assert.NotNull(waiting);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5), token));
+        Assert.Single(store.ExpectedVersions);
+    }
+
     private static readonly DateTimeOffset Epoch = new(2026, 7, 22, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
