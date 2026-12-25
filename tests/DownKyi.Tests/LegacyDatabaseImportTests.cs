@@ -46,6 +46,13 @@ public sealed class LegacyDatabaseImportTests : IDisposable
         Assert.False(File.Exists(migrated));
         Assert.True(File.Exists(original));
 
+        var backups = new DatabaseBackupStore(migrated, new SystemClock());
+        var pending = await backups.ListAsync(token);
+        Assert.Single(pending);
+        await backups.AcknowledgeAsync(pending, token);
+        Assert.Equal(1, await backups.ClearAsync(await backups.ListAsync(token), token));
+        Assert.Empty(await backups.ListAsync(token));
+
         DownKyi.Infrastructure.Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
         Assert.False(File.Exists(migrated));
         Assert.False(File.Exists(migrated + "-wal"));

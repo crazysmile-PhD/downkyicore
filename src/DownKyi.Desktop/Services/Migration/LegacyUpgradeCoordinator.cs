@@ -129,8 +129,8 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         string? backupPath = null;
         try
         {
+            var receipt = SqliteDatabase.GetMigrationReceiptPath(databasePath);
             {
-                var destination = SqliteDatabase.GetMigrationBackupPath(databasePath);
                 using var database = OpenLegacyDatabase(databasePath, progress, cancellationToken);
                 if (!HasLegacyDownloads(database))
                 {
@@ -140,10 +140,11 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 var records = ReadLegacyRecords(database, cancellationToken);
                 await PersistRecordsAsync(records, progress, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                backupPath = BackupMigratedDatabase(database, destination);
+                backupPath = BackupMigratedDatabase(database, databasePath);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            SqliteDatabase.RecordMigration(receipt);
             File.Delete(databasePath);
             File.Delete(databasePath + "-wal");
             File.Delete(databasePath + "-shm");
@@ -496,10 +497,11 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         return record.GetString($"<{propertyName}>k__BackingField") ?? string.Empty;
     }
 
-    private string BackupMigratedDatabase(SqliteDatabase database, string backupPath)
+    private string BackupMigratedDatabase(SqliteDatabase database, string databasePath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
-        var staged = backupPath + ".tmp";
+        var backups = new DatabaseBackupStore(databasePath, _clock);
+        var backupPath = backups.GetMigrationBackupPath();
+        var staged = $"{databasePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             database.CreateBackup(staged);

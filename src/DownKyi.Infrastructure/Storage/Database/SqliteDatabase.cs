@@ -43,21 +43,29 @@ public sealed class SqliteDatabase : IDisposable
         readAction(reader);
     }
 
-    public static string GetMigrationBackupPath(string databasePath) =>
-        Path.Combine(BackupDirectory(databasePath), $"{MigrationPrefix(databasePath)}{Guid.NewGuid():N}.db");
-
-    internal static bool HasMigrationBackup(string source, string target)
+    internal static bool HasCompletedMigration(string source, string target)
     {
-        var directory = BackupDirectory(target);
-        return Directory.Exists(directory) &&
-               Directory.EnumerateFiles(directory, $"{MigrationPrefix(source)}*.db").Any();
+        var fingerprint = MigrationFingerprint(source);
+        var receipt = ReceiptPath(target, fingerprint);
+        if (File.Exists(receipt)) return true;
+        if (!DatabaseBackupStore.HasMigrationSnapshot(target, fingerprint)) return false;
+        RecordMigration(receipt);
+        return true;
     }
 
-    private static string BackupDirectory(string path) =>
-        Path.Combine(Path.GetDirectoryName(path) ?? ".", "Backup");
+    public static string GetMigrationReceiptPath(string databasePath) =>
+        ReceiptPath(databasePath, MigrationFingerprint(databasePath));
 
-    internal static bool MatchesMigrationPart(string source, string target) =>
-        File.Exists(source) && new FileInfo(source).Length == new FileInfo(target).Length &&
+    private static string ReceiptPath(string path, string fingerprint) => $"{path}.migrated-{fingerprint}";
+
+    public static void RecordMigration(string receipt)
+    {
+        if (File.Exists(receipt)) return;
+        using var marker = File.Open(receipt, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    internal static bool HasSameContents(string source, string target) =>
+        File.Exists(source) && File.Exists(target) && new FileInfo(source).Length == new FileInfo(target).Length &&
         ComputePartHash(source).AsSpan().SequenceEqual(ComputePartHash(target));
 
     private static byte[] ComputePartHash(string path)
@@ -66,7 +74,7 @@ public sealed class SqliteDatabase : IDisposable
         return SHA256.HashData(stream);
     }
 
-    private static string MigrationPrefix(string path)
+    private static string MigrationFingerprint(string path)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var part in new[] { path, path + "-wal", path + "-journal" })
@@ -80,7 +88,7 @@ public sealed class SqliteDatabase : IDisposable
             fingerprint.AppendData([1]);
             fingerprint.AppendData(ComputePartHash(part));
         }
-        return $"{Path.GetFileNameWithoutExtension(path)}_migrated_{Convert.ToHexString(fingerprint.GetHashAndReset())}_";
+        return Convert.ToHexString(fingerprint.GetHashAndReset());
     }
 
     public void CreateBackup(string backupPath)

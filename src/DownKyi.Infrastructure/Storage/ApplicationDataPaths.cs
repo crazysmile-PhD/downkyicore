@@ -87,6 +87,7 @@ internal static class ApplicationDataPaths
             var targetFile = Path.Combine(target, relativePath);
             if (directory == "Storage")
             {
+                if (DatabaseBackupStore.IsBackupPath(relativePath)) continue;
                 var extension = Path.GetExtension(sourceFile);
                 if (extension.Equals(".db-wal", StringComparison.OrdinalIgnoreCase) ||
                     extension.Equals(".db-shm", StringComparison.OrdinalIgnoreCase) ||
@@ -113,7 +114,7 @@ internal static class ApplicationDataPaths
         if (File.Exists(target) || File.Exists(target + "-shm")) return;
 
         if (Path.GetFileName(source) is "Download.db" or "Download_debug.db" &&
-            SqliteDatabase.HasMigrationBackup(source, target)) return;
+            SqliteDatabase.HasCompletedMigration(source, target)) return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var staged = $"{target}.{Guid.NewGuid():N}.tmp";
@@ -127,7 +128,7 @@ internal static class ApplicationDataPaths
                 var part = target + suffix;
                 if (File.Exists(part))
                 {
-                    if (!SqliteDatabase.MatchesMigrationPart(source + suffix, part)) return;
+                    if (!SqliteDatabase.HasSameContents(source + suffix, part)) return;
                     continue;
                 }
 

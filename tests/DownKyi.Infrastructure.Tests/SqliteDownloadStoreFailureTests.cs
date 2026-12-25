@@ -112,6 +112,23 @@ public sealed class SqliteDownloadStoreFailureTests : IDisposable
         SqliteConnection.ClearPool(pool);
         foreach (var copy in backups) Assert.Equal(1, await CountMarkersAsync(copy));
         Assert.Equal(0, await CountMarkersAsync(file));
+
+        var pending = new Storage.Database.DatabaseBackupStore(file, _fixture.Clock);
+        await pending.RemoveExpiredAsync(token);
+        var unannounced = await pending.ListAsync(token);
+        Assert.Equal(backups.Length, unannounced.Count);
+        await pending.AcknowledgeAsync(unannounced, token);
+        var expiry = _fixture.Clock.UtcNow.AddDays(3);
+        var almost = new Storage.Database.DatabaseBackupStore(file,
+            new SqliteDownloadStoreFixture.TestClock(expiry.AddMilliseconds(-1)));
+        Assert.Equal(TimeSpan.FromMilliseconds(1), await almost.RemoveExpiredAsync(token));
+        foreach (var backup in await almost.ListAsync(token))
+            Assert.Equal(1, await CountMarkersAsync(Path.Combine(backupDir, backup.Name)));
+
+        var due = new Storage.Database.DatabaseBackupStore(file, new SqliteDownloadStoreFixture.TestClock(expiry));
+        await due.RemoveExpiredAsync(token);
+        Assert.Empty(Directory.GetFiles(backupDir, "*.bak"));
+        Assert.Equal(0, await CountMarkersAsync(file));
     }
 
     private readonly SqliteDownloadStoreFixture _fixture = new();
