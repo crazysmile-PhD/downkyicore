@@ -9,6 +9,41 @@ namespace DownKyi.Infrastructure.Tests;
 public sealed class FfmpegPreviewCancellationTests
 {
     [Fact]
+    public async Task PreCanceledRequestCannotTakeAnAvailableSlot()
+    {
+        var gate = new AsyncConcurrencyGate(() => 1);
+        var token = new CancellationToken(canceled: true);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gate.EnterAsync(token).AsTask())
+            .ConfigureAwait(true);
+        Assert.Equal(token, error.CancellationToken);
+        using var next = await gate.EnterAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task ANewSlotGoesToTheFirstUncanceledWaiter()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var limit = 1;
+        var gate = new AsyncConcurrencyGate(() => limit);
+        using var first = await gate.EnterAsync(token).ConfigureAwait(true);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var canceled = gate.EnterAsync(cancellation.Token).AsTask();
+        var older = gate.EnterAsync(token).AsTask();
+        await cancellation.CancelAsync().ConfigureAwait(true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled).ConfigureAwait(true);
+        Assert.False(older.IsCompleted);
+
+        limit = 2;
+        var newcomer = gate.EnterAsync(token).AsTask();
+
+        Assert.True(older.IsCompletedSuccessfully);
+        Assert.False(newcomer.IsCompleted);
+        using var previous = await older.ConfigureAwait(true);
+        first.Dispose();
+        using var last = await newcomer.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+    }
+
+    [Fact]
     public async Task CancelingAFrameReleasesItsSlotWithoutCancelingRunningDelogoOrQueuedExtraction()
     {
         var directory = Directory.CreateTempSubdirectory("downkyi-frame-cancellation-");

@@ -16,7 +16,10 @@ internal sealed class AsyncConcurrencyGate
     {
         lock (_sync)
         {
-            if (_running < GetLimit())
+            cancellationToken.ThrowIfCancellationRequested();
+            var limit = GetLimit();
+            AdmitWaiters(limit);
+            if (_running < limit)
             {
                 _running++;
                 return ValueTask.FromResult(new Lease(this));
@@ -38,16 +41,20 @@ internal sealed class AsyncConcurrencyGate
         lock (_sync)
         {
             _running = Math.Max(0, _running - 1);
-            while (_waiters.Count > 0 && _running < GetLimit())
+            if (_waiters.Count > 0)
             {
-                var waiter = _waiters.Dequeue();
-                _running++;
-                if (waiter.TrySetResult(new Lease(this)))
-                {
-                    continue;
-                }
+                AdmitWaiters(GetLimit());
+            }
+        }
+    }
 
-                _running--;
+    private void AdmitWaiters(int limit)
+    {
+        while (_running < limit && _waiters.TryDequeue(out var waiter))
+        {
+            if (waiter.TrySetResult(new Lease(this)))
+            {
+                _running++;
             }
         }
     }
