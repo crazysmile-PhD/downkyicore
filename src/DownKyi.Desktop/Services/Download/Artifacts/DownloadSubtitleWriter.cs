@@ -286,11 +286,12 @@ internal sealed class DownloadSubtitleWriter(IWbiKeyProvider wbiKeyProvider, Dow
             var path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, subtitle.LanDoc);
             if (duplicateLabels.Contains(subtitle.LanDoc) || !TryReserve(path, subtitle.TrackId))
             {
-                var label = $"{subtitle.LanDoc}_{subtitle.TrackId}";
-                path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, label);
+                var trackSuffix = $"_{subtitle.TrackId}";
+                path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, subtitle.LanDoc, trackSuffix);
                 for (var suffix = 1; !TryReserve(path, subtitle.TrackId); suffix++)
                 {
-                    path = DownloadOutputLayout.GetSubtitleTrackPath(outputBasePath, $"{label}({suffix})");
+                    path = DownloadOutputLayout.GetSubtitleTrackPath(
+                        outputBasePath, subtitle.LanDoc, $"{trackSuffix}({suffix})");
                 }
             }
 

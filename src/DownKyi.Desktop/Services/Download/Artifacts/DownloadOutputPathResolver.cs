@@ -27,7 +27,7 @@ internal static class DownloadOutputPathResolver
         comparer ??= PlatformComparer;
         // Subtitle language labels and optional track IDs arrive after admission.
         var suffixLength = requestedClaims.Contains(DownloadActionClaim.Subtitle) ? 64
-            : requestedClaims.Contains(DownloadActionClaim.Cover) ? ".Cover.webp".Length
+            : requestedClaims.Contains(DownloadActionClaim.Cover) ? ".Cover.webp.download".Length
             : mediaExtension.Length;
         basePath = OutputFileName.LimitStem(basePath, suffixLength);
         var baseKey = CreateComparisonKey(basePath);

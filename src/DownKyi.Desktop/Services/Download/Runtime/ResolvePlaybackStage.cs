@@ -214,16 +214,12 @@ internal sealed class ResolvePlaybackStage : IDownloadPipelineStage
             return;
         }
 
-        var temporary = Path.Combine(stagingDirectory, Guid.NewGuid().ToString("N") + ".adopting");
-        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
-                   FileShare.Read, 81920, FileOptions.Asynchronous))
-        using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write,
-                   FileShare.None, 81920, FileOptions.Asynchronous))
+        await DownloadArtifactWriter.WriteStagedFileAsync(destination, async (output, token) =>
         {
-            await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-        }
-
-        File.Move(temporary, destination, overwrite: false);
+            using var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+                FileShare.Read, 81920, FileOptions.Asynchronous);
+            await input.CopyToAsync(output, token).ConfigureAwait(false);
+        }, cancellationToken, overwrite: false).ConfigureAwait(false);
     }
 
 }

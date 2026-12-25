@@ -1919,16 +1919,19 @@ public sealed class DownloadArtifactStageTests
                 .ToArray());
     }
 
-    [Fact]
-    public async Task SelectedTracksWithSameLanguageDescriptionKeepSeparateFiles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SelectedTracksWithSameLanguageDescriptionKeepSeparateFiles(bool longLabel)
     {
+        var label = longLabel ? new string('文', 260) : "中文";
         var client = new TestBilibiliApiClient
         {
             GetStringAsyncHandler = (request, _) => Task.FromResult(
                 request.RequestAddress.Contains("/x/player/wbi/v2", StringComparison.Ordinal)
                     ? """
                       {"code":0,"data":{"aid":1,"bvid":"BV1test","cid":2,"subtitle":{"subtitles":[{"id":11,"lan":"zh","lan_doc":"中文","subtitle_url":"//example.test/zh.json","type":0},{"id":22,"lan":"ai-zh","lan_doc":"中文","subtitle_url":"//example.test/ai-zh.json","type":1}]}}}
-                      """
+                      """.Replace("中文", label, StringComparison.Ordinal)
                     : request.RequestAddress.EndsWith("/ai-zh.json", StringComparison.Ordinal)
                         ? """{"body":[{"from":0,"to":1,"content":"AI"}]}"""
                         : """{"body":[{"from":0,"to":1,"content":"standard"}]}""")
@@ -1944,6 +1947,8 @@ public sealed class DownloadArtifactStageTests
         var files = Assert.IsAssignableFrom<IReadOnlyDictionary<long, string>>(
             context.Execution.SubtitleTrackFiles);
         Assert.Equal(2, files.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.EndsWith("_11.srt", files[11], StringComparison.Ordinal);
+        Assert.EndsWith("_22.srt", files[22], StringComparison.Ordinal);
         Assert.Contains("standard", await File.ReadAllTextAsync(
             files[11], TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("AI", await File.ReadAllTextAsync(

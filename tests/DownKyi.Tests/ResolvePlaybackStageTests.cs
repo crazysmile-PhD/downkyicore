@@ -9,6 +9,43 @@ namespace DownKyi.Tests;
 public sealed class ResolvePlaybackStageTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedAdoptionKeepsTheSourceAndNoLooseCopyBeforeRetry(bool cancel)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = await MediaStageFixture.CreateAsync(
+            CreateAudioOnlyPlayUrl(), downloadAudio: true, downloadVideo: false,
+            apiClient: new TestBilibiliApiClient());
+        var (_, source) = await fixture.AddCompletedAudioTransferAsync();
+        var original = await File.ReadAllBytesAsync(source, token);
+        var context = fixture.Context;
+        var staging = Path.Combine(context.DownloadDirectory!, "retry");
+        context.StagingDirectory = staging;
+        Directory.CreateDirectory(staging);
+        var destination = Path.Combine(staging, Path.GetFileName(source));
+        if (cancel)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                ResolvePlaybackStage.AdoptRecordedTransfersAsync(context, new CancellationToken(canceled: true)));
+        }
+        else
+        {
+            Directory.CreateDirectory(destination);
+            var error = await Record.ExceptionAsync(() =>
+                ResolvePlaybackStage.AdoptRecordedTransfersAsync(context, token));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Directory.Delete(destination);
+        }
+
+        Assert.Empty(Directory.EnumerateFileSystemEntries(staging));
+        Assert.Equal(original, await File.ReadAllBytesAsync(source, token));
+        await ResolvePlaybackStage.AdoptRecordedTransfersAsync(context, token);
+        Assert.Equal(original, await File.ReadAllBytesAsync(destination, token));
+        Assert.Equal(original, await File.ReadAllBytesAsync(source, token));
+    }
+
+    [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]

@@ -4,6 +4,7 @@ using System.IO;
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Settings;
 using DownKyi.Domain.Downloads;
+using DownKyi.Utils;
 
 namespace DownKyi.Services.Download;
 
@@ -72,11 +73,12 @@ internal static class DownloadOutputLayout
         return outputs;
     }
 
-    public static string GetSubtitleTrackPath(string outputBasePath, string languageDescription)
+    public static string GetSubtitleTrackPath(
+        string outputBasePath, string languageDescription, string trackSuffix = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
         ArgumentNullException.ThrowIfNull(languageDescription);
-        return $"{outputBasePath}_{languageDescription}.srt";
+        return OutputFileName.AppendSuffix($"{outputBasePath}_{languageDescription}", trackSuffix + ".srt");
     }
 
     public static string GetDefaultSubtitlePath(string outputBasePath)

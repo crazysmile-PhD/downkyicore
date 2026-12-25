@@ -15,6 +15,24 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 {
+    [Fact]
+    public async Task CoverReservationLeavesRoomForTheEntireTemporaryFileName()
+    {
+        Directory.CreateDirectory(_directory);
+        var token = TestContext.Current.CancellationToken;
+        var basePath = Path.Combine(_directory, new string('c', 250));
+        var resolved = await DownloadOutputPathResolver.ResolveAdmissionCollisionAsync(
+            basePath,
+            static (_, _) => Task.FromResult(false),
+            static _ => Task.FromResult<IReadOnlyList<string>>([]),
+            token,
+            new DownloadActionClaims(DownloadActionClaim.Cover | DownloadActionClaim.Media));
+        var destination = DownloadOutputLayout.GetMainCoverPath(resolved, "cover.webp");
+        await File.WriteAllTextAsync(destination + ".download", "image", token);
+        File.Move(destination + ".download", destination);
+        Assert.Equal("image", await File.ReadAllTextAsync(destination, token));
+    }
+
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(),
         "downkyi-admission-tests",
@@ -50,6 +68,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     [InlineData("completed")]
     [InlineData("deleted")]
     [InlineData("shutdown")]
+    [InlineData("admission-disposed")]
     public async Task CommittedTaskCanRunBeforeListPresentationWithoutRevivingRemovedItems(string outcome)
     {
         var token = TestContext.Current.CancellationToken;
@@ -89,6 +108,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                     break;
                 case "shutdown":
                     await projections.DisposeAsync();
+                    break;
+                case "admission-disposed":
+                    admission.Dispose();
                     break;
             }
         }
