@@ -3,11 +3,11 @@ namespace DownKyi.Core.BiliApi.Video;
 internal static class InteractivePanoramaPlayer
 {
     internal const string Script = """
-function createPanorama(video,status,onReady){
+function createPanorama(video,status,onReady,onError){
  const canvas=document.getElementById('panorama'),input=document.getElementById('panoramaFiles');
  document.getElementById('panoramaSetup').hidden=false;canvas.hidden=false;video.classList.add('panorama-controls');
  const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});let files=null,objectUrl=null,yaw=0,pitch=0,fov=80,drag=null,failed=false,lastFrame='';
- function problem(message){failed=true;document.getElementById('panoramaProblem').textContent=message;}
+ function problem(message){failed=true;input.disabled=true;onError();document.getElementById('panoramaProblem').textContent=message;}
  if(!gl){problem('此浏览器无法使用 WebGL 全景播放，请使用支持 WebGL 的浏览器。');return {ready:()=>false,source:()=>''};}
  function shader(type,source){const result=gl.createShader(type);gl.shaderSource(result,source);gl.compileShader(result);if(!gl.getShaderParameter(result,gl.COMPILE_STATUS))throw Error('shader');return result;}
  let program;
@@ -21,13 +21,18 @@ function createPanorama(video,status,onReady){
  }catch{problem('无法初始化全景画面，请检查浏览器的 WebGL 支持。');return {ready:()=>false,source:()=>''};}
  const expected=new Set(Object.values(story.nodes).map(node=>decodeURIComponent(node.media.split('/').at(-1))));
  input.addEventListener('change',()=>{
+ if(failed)return;
   const selected=new Map();for(const file of input.files){if(expected.has(file.name)){if(selected.has(file.name)){status.textContent='文件夹中有重复的片段名称，请选择本作品的 videos 文件夹。';return;}selected.set(file.name,file);}}
   if([...expected].some(name=>!selected.has(name))){status.textContent='缺少影片片段，请选择本作品完整的 videos 文件夹。';return;}
   files=selected;status.textContent='拖动画面可转动视角，滚轮可缩放。';onReady();
  });
- canvas.addEventListener('pointerdown',event=>{drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);});
- canvas.addEventListener('pointermove',event=>{if(!drag)return;const scale=fov*Math.PI/180/Math.max(1,canvas.clientHeight);yaw-=(event.clientX-drag.x)*scale;pitch=Math.max(-1.5,Math.min(1.5,pitch+(event.clientY-drag.y)*scale));drag={x:event.clientX,y:event.clientY};});
- canvas.addEventListener('pointerup',()=>{drag=null;});canvas.addEventListener('pointercancel',()=>{drag=null;});
+ canvas.addEventListener('pointerdown',event=>{
+ if(drag||failed)return;
+ drag={id:event.pointerId,x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);
+});
+ canvas.addEventListener('pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;const scale=fov*Math.PI/180/Math.max(1,canvas.clientHeight);yaw-=(event.clientX-drag.x)*scale;pitch=Math.max(-1.5,Math.min(1.5,pitch+(event.clientY-drag.y)*scale));drag.x=event.clientX;drag.y=event.clientY;});
+ function endDrag(event){if(drag?.id===event.pointerId)drag=null;}
+for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,endDrag);
  canvas.addEventListener('wheel',event=>{event.preventDefault();fov=Math.max(35,Math.min(110,fov+Math.sign(event.deltaY)*5));},{passive:false});
  canvas.addEventListener('keydown',event=>{const step=.12;if(event.key==='ArrowLeft')yaw-=step;else if(event.key==='ArrowRight')yaw+=step;else if(event.key==='ArrowUp')pitch=Math.min(1.5,pitch+step);else if(event.key==='ArrowDown')pitch=Math.max(-1.5,pitch-step);else return;event.preventDefault();});
  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();problem('全景画面已中断，请重新打开网页。');});
