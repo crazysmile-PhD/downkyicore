@@ -290,30 +290,25 @@ internal partial class VideoViewModel : ViewModelBase
 
     private void SetVideoContent()
     {
-        var updated = UpdateVideo(settings => settings with
+        VideoContentApplicationSettings SelectedContent(VideoContentApplicationSettings content)
         {
-            Content = settings.Content with
+            var keepUnspecified = !DownloadSubtitle &&
+                                  content.PreferredSubtitleLanguage == SubtitleLanguagePreference.Unspecified;
+            return content with
             {
                 DownloadAudio = DownloadAudio,
                 DownloadVideo = DownloadVideo,
                 DownloadDanmaku = DownloadDanmaku,
-                DownloadSubtitle = DownloadSubtitle,
+                DownloadSubtitle = keepUnspecified ? content.DownloadSubtitle : DownloadSubtitle,
                 DownloadCover = DownloadCover,
                 GenerateMovieMetadata = GenerateMovieMetadata,
-                PreferredSubtitleLanguage = SelectedSubtitleLanguagePreference.Value,
-                PreferredSubtitleType = SelectedSubtitleTypePreference.Value
-            }
-        });
-        var isSucceed = updated.Content == new VideoContentApplicationSettings(
-            DownloadAudio,
-            DownloadVideo,
-            DownloadDanmaku,
-            DownloadSubtitle,
-            DownloadCover,
-            GenerateMovieMetadata,
-            SelectedSubtitleLanguagePreference.Value,
-            SelectedSubtitleTypePreference.Value);
-        PublishTip(isSucceed);
+                PreferredSubtitleLanguage = keepUnspecified ? content.PreferredSubtitleLanguage : SelectedSubtitleLanguagePreference.Value,
+                PreferredSubtitleType = keepUnspecified ? content.PreferredSubtitleType : SelectedSubtitleTypePreference.Value
+            };
+        }
+
+        var updated = UpdateVideo(settings => settings with { Content = SelectedContent(settings.Content) });
+        PublishTip(updated.Content == SelectedContent(updated.Content));
     }
 
     private VideoApplicationSettings UpdateVideo(

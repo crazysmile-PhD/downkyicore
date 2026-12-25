@@ -7,6 +7,54 @@ namespace DownKyi.Tests;
 
 public sealed class NetworkSettingsCoordinatorTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CorrectedCustomProxyKeepsSelectedModeAfterReload(bool invalidFirst)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(Path.GetTempPath(), $"downkyi-review-network-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var store = new DownKyi.Infrastructure.Settings.SettingsStore(path);
+            store.Update(s => s with
+            {
+                Network = s.Network with { NetworkProxy = NetworkProxy.Custom, CustomNetworkProxy = "http://localhost:8080" }
+            });
+            var notifications = new RecordingNotificationService();
+            var coordinator = new NetworkSettingsCoordinator(store, notifications,
+                new StubDialogService(AppDialogOutcome.Canceled), new StubApplicationLifecycle());
+            using var vm = new DownKyi.ViewModels.Settings.NetworkViewModel(
+                new TestDesktopInteractionContext(), coordinator,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<DownKyi.ViewModels.Settings.NetworkViewModel>.Instance);
+            vm.OnNavigatedTo(new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsNetwork,
+                AppRoute.Settings, null, new AppNavigationParameters()));
+            Assert.Equal(NetworkProxy.Custom, vm.NetworkProxy);
+            if (invalidFirst)
+            {
+                vm.CustomNetworkProxy = "broken";
+                vm.CustomNetworkProxyCommand.Execute(vm.CustomNetworkProxy);
+                Assert.Equal(NetworkProxy.Custom, store.Current.Network.NetworkProxy);
+                Assert.Equal("http://localhost:8080", store.Current.Network.CustomNetworkProxy);
+                Assert.Equal(NetworkProxy.Custom, vm.NetworkProxy);
+            }
+            const string corrected = "http://localhost:8181";
+            vm.CustomNetworkProxy = corrected;
+            vm.CustomNetworkProxyCommand.Execute(corrected);
+            Assert.Equal(NetworkProxy.Custom, vm.NetworkProxy);
+            Assert.Equal(corrected, store.Current.Network.CustomNetworkProxy);
+            Assert.Equal(invalidFirst ? 2 : 1, notifications.Messages.Count);
+            await store.FlushAsync(token).ConfigureAwait(true);
+            using var reopened = new DownKyi.Infrastructure.Settings.SettingsStore(path);
+            Assert.Equal(corrected, reopened.Current.Network.CustomNetworkProxy);
+            Assert.Equal(NetworkProxy.Custom, reopened.Current.Network.NetworkProxy);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void OptionsAreStableImmutableRanges()
     {
