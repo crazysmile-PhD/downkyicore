@@ -38,6 +38,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ILegacyUpgradeCoordinator _legacyUpgradeCoordinator;
     private readonly IDownloadRuntimeAvailability _downloadRuntimeAvailability;
     private readonly DownloadStoreRecoveryPresenter? _downloadStoreRecoveryPresenter;
+    private readonly DatabaseBackupPresenter? _databaseBackups;
     private readonly ILogger<MainWindowViewModel> _logger;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private readonly CancellationToken _lifetimeToken;
@@ -149,7 +150,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         IDownloadRuntimeAvailability downloadRuntimeAvailability,
         ILogger<MainWindowViewModel> logger,
         DownloadStoreRecoveryPresenter? downloadStoreRecoveryPresenter = null,
-        ContentDownloadBatchOwner? downloadConfirmations = null)
+        ContentDownloadBatchOwner? downloadConfirmations = null,
+        DatabaseBackupPresenter? databaseBackups = null)
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
@@ -163,6 +165,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _downloadRuntimeAvailability = downloadRuntimeAvailability
             ?? throw new ArgumentNullException(nameof(downloadRuntimeAvailability));
         _downloadStoreRecoveryPresenter = downloadStoreRecoveryPresenter;
+        _databaseBackups = databaseBackups;
         DownloadConfirmations = downloadConfirmations;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _lifetimeToken = _lifetimeCancellation.Token;
@@ -351,6 +354,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (_databaseBackups != null && legacyDiagnostic == null && downloadDiagnostic?.AllowsDownloadStoreReset != true)
+        {
+            await _databaseBackups.ShowPendingAsync(_lifetimeToken).ConfigureAwait(true);
+            if (_lifetimeToken.IsCancellationRequested) return;
+        }
         await CheckForUpdatesAsync().ConfigureAwait(true);
     }
 

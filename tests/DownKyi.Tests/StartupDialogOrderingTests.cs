@@ -1,8 +1,11 @@
 using System.Net;
 using DownKyi.Application.Desktop;
 using DownKyi.Application.Downloads;
+using DownKyi.Application.Lifetime;
 using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
+using DownKyi.Infrastructure.Storage.Database;
+using DownKyi.Infrastructure.Time;
 using DownKyi.Infrastructure.Versioning;
 using DownKyi.Platform;
 using DownKyi.Services;
@@ -65,8 +68,10 @@ public sealed class StartupDialogOrderingTests
             });
     }
 
-    [Fact]
-    public async Task UpdateDialogWaitsForLegacyMigrationDialogToFinish()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateDialogWaitsForLegacyMigrationDialogToFinish(bool createdBackup)
     {
         using var settings = new TestSettingsStore();
         settings.Store.Update(current => current with
@@ -86,9 +91,16 @@ public sealed class StartupDialogOrderingTests
             BaseAddress = new Uri("https://api.github.test/")
         };
         using var clipboard = new ClipboardMonitorStub();
+        using var lifetime = new ApplicationCancellation();
+        var root = Directory.CreateTempSubdirectory("downkyi-startup-");
+        var backups = new DatabaseBackupStore(Path.Combine(root.FullName, "Download.db"), new SystemClock());
+        var notifications = new NotificationStub();
+        var presenter = new DatabaseBackupPresenter(backups, dialogs,
+            new AvaloniaPlatformLauncher(new AvaloniaDesktopContext(), NullLogger<AvaloniaPlatformLauncher>.Instance),
+            notifications, lifetime, NullLogger<DatabaseBackupPresenter>.Instance);
         using var viewModel = new MainWindowViewModel(
             navigation,
-            new NotificationStub(),
+            notifications,
             dialogs,
             settings.Store,
             clipboard,
@@ -96,23 +108,32 @@ public sealed class StartupDialogOrderingTests
             new VersionCheckerService(httpClient, "owner", "repo"),
             new LegacyUpgradeCoordinatorStub(),
             new RuntimeAvailabilityStub(),
-            NullLogger<MainWindowViewModel>.Instance);
+            NullLogger<MainWindowViewModel>.Instance,
+            databaseBackups: presenter);
 
-        var startup = viewModel.RunStartupDialogsAsync();
-        await dialogs.LegacyDialogStarted.Task
-            .WaitAsync(TestContext.Current.CancellationToken)
-            .ConfigureAwait(true);
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var startup = viewModel.RunStartupDialogsAsync();
+            await dialogs.LegacyDialogStarted.Task.WaitAsync(token).ConfigureAwait(true);
 
-        Assert.Equal([AppDialog.LegacyUpgrade], dialogs.Requests);
-        Assert.Equal(0, handler.RequestCount);
+            Assert.Equal([AppDialog.LegacyUpgrade], dialogs.Requests);
+            Assert.Equal(0, handler.RequestCount);
 
-        dialogs.CompleteLegacyDialog();
-        await startup.ConfigureAwait(true);
+            if (createdBackup) await File.WriteAllTextAsync(backups.GetMigrationBackupPath(), "legacy", token).ConfigureAwait(true);
+            dialogs.CompleteLegacyDialog();
+            await startup.ConfigureAwait(true);
 
-        Assert.Equal(
-            [AppDialog.LegacyUpgrade, AppDialog.NewVersionAvailable],
-            dialogs.Requests);
-        Assert.Equal(1, handler.RequestCount);
+            AppDialog[] expected = createdBackup
+                ? [AppDialog.LegacyUpgrade, AppDialog.Alert, AppDialog.NewVersionAvailable]
+                : [AppDialog.LegacyUpgrade, AppDialog.NewVersionAvailable];
+            Assert.Equal(expected, dialogs.Requests);
+            Assert.Equal(1, handler.RequestCount);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -401,7 +422,7 @@ public sealed class StartupDialogOrderingTests
             }
 
             return Task.FromResult(new AppDialogResult(
-                AppDialogOutcome.Accepted,
+                request.Dialog == AppDialog.Alert ? AppDialogOutcome.Canceled : AppDialogOutcome.Accepted,
                 new Dictionary<string, object?>(StringComparer.Ordinal)));
         }
 

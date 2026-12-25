@@ -28,6 +28,8 @@ using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.Logging;
 using DownKyi.Infrastructure.Settings;
 using DownKyi.Infrastructure.Storage;
+using DownKyi.Infrastructure.Storage.Database;
+using DownKyi.Infrastructure.Time;
 using DownKyi.Platform;
 using DownKyi.Presentation;
 using DownKyi.Services;
@@ -1404,8 +1406,14 @@ public sealed class UiSmokeTests
                 using var store = new SettingsStore(path);
                 var initial = store.Current.Basic;
                 var variant = application.RequestedThemeVariant;
-                using var basic = new BasicViewModel(new DesktopInteractionContextStub(), store,
-                    new DesktopThemeController(store), new ClipboardMonitorStub());
+                var interactions = new DesktopInteractionContextStub();
+                using var lifetime = new ApplicationCancellation();
+                var backups = new DatabaseBackupPresenter(new DatabaseBackupStore(path, new SystemClock()),
+                    interactions.Dialogs, new AvaloniaPlatformLauncher(new AvaloniaDesktopContext(),
+                        NullLogger<AvaloniaPlatformLauncher>.Instance), interactions.Notifications,
+                    lifetime, NullLogger<DatabaseBackupPresenter>.Instance);
+                using var basic = new BasicViewModel(interactions, store,
+                    new DesktopThemeController(store), new ClipboardMonitorStub(), backups);
                 var context = new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsBasic,
                     AppRoute.Settings, null, new AppNavigationParameters());
                 basic.OnNavigatedTo(context);
@@ -1413,6 +1421,8 @@ public sealed class UiSmokeTests
                 window.Content = view;
                 window.Show();
                 window.UpdateLayout();
+                Assert.Same(backups.OpenFolderCommand, view.FindControl<Button>("OpenDatabaseBackupFolderButton")!.Command);
+                Assert.Same(backups.ClearCommand, view.FindControl<Button>("ClearDatabaseBackupsButton")!.Command);
                 var options = view.GetVisualDescendants().OfType<RadioButton>()
                     .Where(button => button.GroupName == "HomePageTheme")
                     .ToDictionary(button => Assert.IsType<HomePageTheme>(button.CommandParameter));
@@ -1729,9 +1739,11 @@ public sealed class UiSmokeTests
     public async Task StorageMaintenanceHostedServiceStopsWithApplicationCancellation()
     {
         using var cancellation = new ApplicationCancellation();
+        var clock = new SystemClock();
         var service = new StorageMaintenanceHostedService(
             cancellation,
-            NullLogger<StorageMaintenanceHostedService>.Instance);
+            NullLogger<StorageMaintenanceHostedService>.Instance,
+            new DatabaseBackupStore(ApplicationStorage.GetDbPath(), clock), clock);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await service.StopAsync(TestContext.Current.CancellationToken);

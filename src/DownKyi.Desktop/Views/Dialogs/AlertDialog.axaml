@@ -72,14 +72,14 @@
                         MinWidth="104"
                         Margin="8,0,0,0"
                         Command="{Binding AllowCommand}"
-                        Content="{DynamicResource Allow}"
+                        Content="{Binding ConfirmLabel}"
                         IsVisible="{Binding TwoButton}" />
                     <Button
                         Name="CancelAlertButton"
                         MinWidth="104"
                         Margin="12,0,0,0"
                         Command="{Binding CloseCommand}"
-                        Content="{DynamicResource Cancel}"
+                        Content="{Binding CancelLabel}"
                         IsVisible="{Binding TwoButton}" />
                 </WrapPanel>
             </Border>
