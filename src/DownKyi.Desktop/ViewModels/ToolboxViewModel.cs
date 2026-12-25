@@ -101,7 +101,9 @@ namespace DownKyi.ViewModels
 
             SelectTabId = 0;
             PropertyChangeAsync(() =>
-                NavigateTool(AppRoute.BiliHelper, lifetime));
+            {
+                if (SelectTabId == 0) NavigateTool(AppRoute.BiliHelper, lifetime);
+            });
         }
 
         private void NavigateTool(AppRoute route, CancellationToken lifetime)

@@ -146,11 +146,19 @@ internal class DelogoViewModel : ViewModelBase
     private bool _updatingWatermarkArea;
     private bool _isDelogoRunning;
     private string _progressText = string.Empty;
+    private CancellationToken _loadingPreview;
 
     public string ProgressText
     {
-        get => _progressText;
-        private set => SetProperty(ref _progressText, value);
+        get => _loadingPreview is { CanBeCanceled: true, IsCancellationRequested: false }
+            ? DictionaryResource.GetString("DelogoPreviewLoading", "Loading preview…")
+            : _progressText;
+        private set
+        {
+            var wasLoading = _loadingPreview.CanBeCanceled;
+            _loadingPreview = default;
+            if (!SetProperty(ref _progressText, value) && wasLoading) OnPropertyChanged();
+        }
     }
 
     public bool IsDelogoRunning
@@ -289,7 +297,8 @@ internal class DelogoViewModel : ViewModelBase
                 return;
             }
 
-            ProgressText = DictionaryResource.GetString("DelogoPreviewLoading", "Loading preview…");
+            _loadingPreview = cancellationToken;
+            OnPropertyChanged(nameof(ProgressText));
             using var stream = await _extractFrameAsync(
                 videoPath, TimeSpan.Zero, cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
@@ -322,6 +331,11 @@ internal class DelogoViewModel : ViewModelBase
         finally
         {
             ReleaseCancellationSource(ref _previewCancellation, cancellationToken);
+            if (_loadingPreview == cancellationToken)
+            {
+                _loadingPreview = default;
+                OnPropertyChanged(nameof(ProgressText));
+            }
         }
     }
 
@@ -648,6 +662,7 @@ internal class DelogoViewModel : ViewModelBase
         ProgressText = DictionaryResource.GetString("DelogoStarting", "Preparing to process.");
         appendOutput(ProgressText);
         var progressFormat = DictionaryResource.GetString("DelogoProgress", "Processed {0}, speed {1}");
+        using var export = new CancellationTokenSource();
         string? diagnostic = null;
         void OnOutput(string output)
         {
@@ -661,7 +676,7 @@ internal class DelogoViewModel : ViewModelBase
                     var message = string.Format(CultureInfo.CurrentCulture, progressFormat, time, speed);
                     PropertyChangeAsync(() =>
                     {
-                        if (IsDelogoRunning) ProgressText = message;
+                        if (ReferenceEquals(_delogoCancellation, export)) ProgressText = message;
                     });
                 }
             }
@@ -671,13 +686,13 @@ internal class DelogoViewModel : ViewModelBase
             }
         }
 
+        _delogoCancellation = export;
         IsDelogoRunning = true;
-        _delogoCancellation = new CancellationTokenSource();
         CancelAndDispose(ref _previewCancellation);
         try
         {
             var succeeded = await ProcessSelectedWatermarkAsync(video, newFileName, OnOutput,
-                _delogoCancellation.Token).ConfigureAwait(true);
+                export.Token).ConfigureAwait(true);
             if (succeeded)
             {
                 ProgressText = DictionaryResource.Format("DelogoCompleted", "Completed: {0}", newFileName);
@@ -696,14 +711,13 @@ internal class DelogoViewModel : ViewModelBase
             appendOutput(ProgressText);
             Notifications.Show(ProgressText);
         }
-        catch (OperationCanceledException) when (_delogoCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (export.IsCancellationRequested)
         {
             ProgressText = DictionaryResource.GetString("DelogoCanceled", "Processing canceled.");
             appendOutput(ProgressText);
         }
         finally
         {
-            _delogoCancellation.Dispose();
             _delogoCancellation = null;
             IsDelogoRunning = false;
             RestoreUnavailablePreview();

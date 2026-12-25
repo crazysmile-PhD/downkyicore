@@ -15,6 +15,69 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class DelogoPreviewToolModeTests
 {
+    [AvaloniaFact]
+    public async Task ReplayAfterTheLastFrameFallsBackStartsAtTheBeginning()
+    {
+        if (Environment.GetEnvironmentVariable("DOWNKYI_REQUIRE_LIBVLC_SMOKE") != "1")
+            Assert.Skip("Set DOWNKYI_REQUIRE_LIBVLC_SMOKE=1 to run the native playback smoke test.");
+        DesktopTestResources.EnsureProductThemeResources();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var folder = Directory.CreateTempSubdirectory("downkyi-replay-");
+        try
+        {
+            var raw = Path.Combine(folder.FullName, "input.rgb");
+            var video = Path.Combine(folder.FullName, "input.mp4");
+            await File.WriteAllBytesAsync(raw, new byte[128 * 72 * 3 * 30], token).ConfigureAwait(true);
+            await DelogoLibVlcPlaybackSmokeTests.EncodeVideoAsync(raw, video, token).ConfigureAwait(true);
+            using var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(128, 72), new Vector(96, 96));
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            var frame = stream.ToArray();
+            var lastFrame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<MemoryStream> ReadFrame(string _, TimeSpan at, CancellationToken cancellation)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (at.TotalMilliseconds >= 2000) throw new InvalidOperationException("No frame at EOF.");
+                if (at.TotalMilliseconds == 1990) lastFrame.TrySetResult();
+                return Task.FromResult(new MemoryStream(frame, writable: false));
+            }
+
+            using var model = new DelogoViewModel(new InteractionStub(), new FilePickerStub(), ReadFrame,
+                (_, _, _, _, _, _, _, _) => Task.FromResult(true), NullLogger<DelogoViewModel>.Instance);
+            await model.LoadDroppedVideoAsync(video).ConfigureAwait(true);
+            var window = new DelogoPreviewWindow { DataContext = model, Width = 1000, Height = 720 };
+            try
+            {
+                window.Show();
+                var button = window.FindControl<Button>("PlayPauseButton")!;
+                var timeline = window.FindControl<Slider>("Timeline")!;
+                async Task WaitForSessionAsync()
+                {
+                    while (!button.IsEnabled)
+                        await Task.Delay(20, token).ConfigureAwait(true);
+                }
+                await WaitForSessionAsync().ConfigureAwait(true);
+                Assert.Equal(2000, timeline.Maximum);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await lastFrame.Task.WaitAsync(token).ConfigureAwait(true);
+                Assert.Equal(1990, timeline.Value);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForSessionAsync().ConfigureAwait(true);
+                Assert.InRange(timeline.Value, 0, 1000);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     private static readonly byte[] Frame = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCeoAAAAASUVORK5CYII=");
 
