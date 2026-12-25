@@ -139,7 +139,7 @@ public static class ApplicationStorage
         }
 
         var cutoff = DateTime.UtcNow - maxAge;
-        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".tmp", ".bak", ".old" };
+        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".tmp", ".old" };
         foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Select(path => new FileInfo(path)))
         {
             cancellationToken.ThrowIfCancellationRequested();

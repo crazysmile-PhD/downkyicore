@@ -130,6 +130,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         try
         {
             {
+                var destination = SqliteDatabase.GetMigrationBackupPath(databasePath);
                 using var database = OpenLegacyDatabase(databasePath, progress, cancellationToken);
                 if (!HasLegacyDownloads(database))
                 {
@@ -139,7 +140,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 var records = ReadLegacyRecords(database, cancellationToken);
                 await PersistRecordsAsync(records, progress, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                backupPath = BackupMigratedDatabase(database, databasePath);
+                backupPath = BackupMigratedDatabase(database, destination);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -495,14 +496,19 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         return record.GetString($"<{propertyName}>k__BackingField") ?? string.Empty;
     }
 
-    private string BackupMigratedDatabase(SqliteDatabase database, string databasePath)
+    private string BackupMigratedDatabase(SqliteDatabase database, string backupPath)
     {
-        var backupDirectory = Path.Combine(Path.GetDirectoryName(databasePath) ?? ".", "Backup");
-        Directory.CreateDirectory(backupDirectory);
-        var backupPath = Path.Combine(
-            backupDirectory,
-            $"{Path.GetFileNameWithoutExtension(databasePath)}_migrated_{Guid.NewGuid():N}{Path.GetExtension(databasePath)}");
-        database.CreateBackup(backupPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+        var staged = backupPath + ".tmp";
+        try
+        {
+            database.CreateBackup(staged);
+            File.Move(staged, backupPath);
+        }
+        finally
+        {
+            File.Delete(staged);
+        }
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformationMessage($"Legacy database snapshot preserved as {Path.GetFileName(backupPath)}.");

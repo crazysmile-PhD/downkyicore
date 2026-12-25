@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Storage.Database;
@@ -40,6 +41,46 @@ public sealed class SqliteDatabase : IDisposable
 
         using var reader = command.ExecuteReader();
         readAction(reader);
+    }
+
+    public static string GetMigrationBackupPath(string databasePath) =>
+        Path.Combine(BackupDirectory(databasePath), $"{MigrationPrefix(databasePath)}{Guid.NewGuid():N}.db");
+
+    internal static bool HasMigrationBackup(string source, string target)
+    {
+        var directory = BackupDirectory(target);
+        return Directory.Exists(directory) &&
+               Directory.EnumerateFiles(directory, $"{MigrationPrefix(source)}*.db").Any();
+    }
+
+    private static string BackupDirectory(string path) =>
+        Path.Combine(Path.GetDirectoryName(path) ?? ".", "Backup");
+
+    internal static bool MatchesMigrationPart(string source, string target) =>
+        File.Exists(source) && new FileInfo(source).Length == new FileInfo(target).Length &&
+        ComputePartHash(source).AsSpan().SequenceEqual(ComputePartHash(target));
+
+    private static byte[] ComputePartHash(string path)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        return SHA256.HashData(stream);
+    }
+
+    private static string MigrationPrefix(string path)
+    {
+        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var part in new[] { path, path + "-wal", path + "-journal" })
+        {
+            if (!File.Exists(part))
+            {
+                fingerprint.AppendData([0]);
+                continue;
+            }
+
+            fingerprint.AppendData([1]);
+            fingerprint.AppendData(ComputePartHash(part));
+        }
+        return $"{Path.GetFileNameWithoutExtension(path)}_migrated_{Convert.ToHexString(fingerprint.GetHashAndReset())}_";
     }
 
     public void CreateBackup(string backupPath)

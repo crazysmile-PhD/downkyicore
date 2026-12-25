@@ -1,3 +1,5 @@
+using DownKyi.Infrastructure.Storage.Database;
+
 namespace DownKyi.Infrastructure.Storage;
 
 internal static class ApplicationDataPaths
@@ -77,11 +79,25 @@ internal static class ApplicationDataPaths
             return;
         }
 
+        var directory = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
         foreach (var sourceFile in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
-            if (Path.GetFileName(source) == "Config" && IsLegacyLoginFile(sourceFile)) continue;
+            if (directory == "Config" && IsLegacyLoginFile(sourceFile)) continue;
             var relativePath = Path.GetRelativePath(source, sourceFile);
             var targetFile = Path.Combine(target, relativePath);
+            if (directory == "Storage")
+            {
+                var extension = Path.GetExtension(sourceFile);
+                if (extension.Equals(".db-wal", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".db-shm", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".db-journal", StringComparison.OrdinalIgnoreCase)) continue;
+                if (extension.Equals(".db", StringComparison.OrdinalIgnoreCase))
+                {
+                    CopyDatabaseIfMissing(sourceFile, targetFile);
+                    continue;
+                }
+            }
+
             if (File.Exists(targetFile))
             {
                 continue;
@@ -89,6 +105,51 @@ internal static class ApplicationDataPaths
 
             Directory.CreateDirectory(Path.GetDirectoryName(targetFile)!);
             File.Copy(sourceFile, targetFile);
+        }
+    }
+
+    private static void CopyDatabaseIfMissing(string source, string target)
+    {
+        if (File.Exists(target) || File.Exists(target + "-shm")) return;
+
+        if (Path.GetFileName(source) is "Download.db" or "Download_debug.db" &&
+            SqliteDatabase.HasMigrationBackup(source, target)) return;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var staged = $"{target}.{Guid.NewGuid():N}.tmp";
+        var stagedPart = staged + ".part.tmp";
+        var copied = new List<string>();
+        try
+        {
+            File.Copy(source, staged);
+            foreach (var suffix in new[] { "-wal", "-journal" })
+            {
+                var part = target + suffix;
+                if (File.Exists(part))
+                {
+                    if (!SqliteDatabase.MatchesMigrationPart(source + suffix, part)) return;
+                    continue;
+                }
+
+                if (!File.Exists(source + suffix)) continue;
+                File.Copy(source + suffix, stagedPart);
+                File.Move(stagedPart, part);
+                copied.Add(part);
+            }
+
+            File.Move(staged, target);
+        }
+        finally
+        {
+            if (File.Exists(stagedPart)) File.Delete(stagedPart);
+            if (File.Exists(staged))
+            {
+                if (!File.Exists(target))
+                {
+                    foreach (var file in copied) File.Delete(file);
+                }
+                File.Delete(staged);
+            }
         }
     }
 

@@ -9,6 +9,111 @@ namespace DownKyi.Infrastructure.Tests;
 
 public sealed class SqliteDownloadStoreFailureTests : IDisposable
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingDuringBackupKeepsTheCancellationAndOriginalDatabase(bool reset)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await _fixture.CreateIncompatibleLegacyDatabaseAsync();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var clock = new ShutdownClock();
+        using var store = _fixture.CreateStore(clock);
+        clock.Shutdown = () =>
+        {
+            stop.Cancel();
+            store.Dispose();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            reset ? store.BackupAndResetAsync(stop.Token) : store.InitializeAsync(stop.Token));
+
+        using var connection = await _fixture.OpenReadOnlyConnectionAsync();
+        using var columns = connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('download_base') WHERE name = 'version'";
+        Assert.Equal(0L, await columns.ExecuteScalarAsync(token));
+    }
+
+    private sealed class ShutdownClock : IClock
+    {
+        public Action? Shutdown { get; set; }
+        public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
+            Task.Delay(delay, cancellationToken);
+
+        public DateTimeOffset UtcNow
+        {
+            get
+            {
+                Shutdown?.Invoke();
+                return DateTimeOffset.UnixEpoch;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task StorageMaintenancePreservesTheOnlyCopyOfThePreResetDatabase()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var data = Environment.GetEnvironmentVariable("DOWNKYI_DATA_DIR");
+        Assert.False(string.IsNullOrWhiteSpace(data));
+        var dbRoot = Path.GetDirectoryName(Storage.ApplicationStorage.GetDbPath())!;
+        Assert.Equal(Path.GetFullPath(Path.Combine(data, "Storage")), dbRoot);
+        var folder = Directory.CreateDirectory(Path.Combine(dbRoot, "review-" + Guid.NewGuid().ToString("N"))).FullName;
+        var file = Path.Combine(folder, "Data.db");
+        string Connection(string path) => new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false
+        }.ToString();
+        async Task<long> CountMarkersAsync(string path)
+        {
+            Assert.True(File.Exists(path));
+            using var input = new SqliteConnection(Connection(path));
+            await input.OpenAsync(token).ConfigureAwait(false);
+            using var query = input.CreateCommand();
+            query.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'original_fixture'";
+            return Assert.IsType<long>(await query.ExecuteScalarAsync(token).ConfigureAwait(false));
+        }
+
+        await _fixture.CreateIncompatibleLegacyDatabaseAsync();
+        using (var original = await _fixture.OpenReadOnlyConnectionAsync())
+        using (var target = new SqliteConnection(Connection(file)))
+        {
+            await target.OpenAsync(token);
+            original.BackupDatabase(target);
+            using var marker = target.CreateCommand();
+            marker.CommandText = "CREATE TABLE original_fixture (id TEXT); INSERT INTO original_fixture VALUES ('prior')";
+            await marker.ExecuteNonQueryAsync(token);
+        }
+        using var store = new SqliteDownloadTaskStore(new SqliteDownloadTaskStoreOptions(file), _fixture.Clock);
+        await Assert.ThrowsAsync<DownloadStoreProjectionException>(() => store.InitializeAsync(token));
+        await store.BackupAndResetAsync(token);
+        Assert.Equal(0, await CountMarkersAsync(file));
+        var backupDir = Path.Combine(folder, "Backup");
+        var backups = Directory.GetFiles(backupDir, "Data.db.schema-*.bak");
+        Assert.NotEmpty(backups);
+        foreach (var copy in backups)
+        {
+            Assert.Equal(1, await CountMarkersAsync(copy));
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddDays(-2));
+        }
+        await Storage.ApplicationStorage.RunMaintenanceAsync(token);
+        Assert.All(backups, copy => Assert.True(File.Exists(copy)));
+        foreach (var copy in backups) File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddDays(-4));
+        await Storage.ApplicationStorage.RunMaintenanceAsync(token);
+        using var pool = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = file,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+            DefaultTimeout = 5
+        }.ToString());
+        SqliteConnection.ClearPool(pool);
+        foreach (var copy in backups) Assert.Equal(1, await CountMarkersAsync(copy));
+        Assert.Equal(0, await CountMarkersAsync(file));
+    }
+
     private readonly SqliteDownloadStoreFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
