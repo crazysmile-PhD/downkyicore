@@ -33,11 +33,14 @@ using DownKyi.Presentation;
 using DownKyi.Services;
 using DownKyi.Services.Account;
 using DownKyi.Services.Download;
+using DownKyi.Services.Friends;
 using DownKyi.Services.Media;
 using DownKyi.Services.UserSpace;
 using DownKyi.ViewModels;
+using DownKyi.ViewModels.Friends;
 using DownKyi.ViewModels.Settings;
 using DownKyi.Views;
+using DownKyi.Views.Friends;
 using DownKyi.Views.Settings;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +54,149 @@ namespace DownKyi.Desktop.Tests;
 
 public sealed class UiSmokeTests
 {
+    [AvaloniaFact]
+    public void FollowingListShowsItsOwnProgressUntilTheInnerRequestCompletes()
+    {
+        DesktopTestResources.EnsureProductThemeResources();
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var path = Path.Combine(Path.GetTempPath(), $"downkyi-friends-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var settings = new SettingsStore(path);
+            var source = new PendingFollowingPage();
+            using var vm = new FollowingViewModel(new DesktopInteractionContextStub(), source, settings,
+                NullLogger<FollowingViewModel>.Instance);
+            var view = new ViewFollowing { DataContext = vm };
+            var window = new Window { Content = view };
+            try
+            {
+                window.Show();
+                vm.OnNavigatedTo(new AppNavigationContext(AppNavigationRegion.Friends, AppRoute.Following,
+                    AppRoute.Friends, null, new AppNavigationParameters(new Dictionary<string, object?>
+                    {
+                        ["mid"] = 42L,
+                        ["isFirst"] = true
+                    })));
+                Dispatcher.UIThread.RunJobs();
+                var panel = Assert.Single(view.GetVisualDescendants().OfType<StackPanel>(),
+                    p => Grid.GetColumn(p) == 1 && p.Children.OfType<DownKyi.CustomControl.Loading>().Any());
+                Assert.False(vm.LoadingVisibility);
+                Assert.True(vm.ContentLoadingVisibility);
+                Assert.True(panel.IsVisible);
+
+                source.Page.SetResult([]);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(panel.IsVisible);
+                Assert.True(vm.ContentNoDataVisibility);
+            }
+            finally
+            {
+                source.Page.TrySetCanceled();
+                window.Close();
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class PendingFollowingPage : IFriendRelationCoordinator
+    {
+        public TaskCompletionSource<IReadOnlyList<RelationFollowInfo>> Page { get; } = new();
+
+        public Task<FollowingOverview> LoadFollowingOverviewAsync(
+            long mid, bool includePrivateGroups, CancellationToken cancellationToken) =>
+            Task.FromResult(new FollowingOverview(new UserRelationStat { Following = 1 }, []));
+
+        public Task<IReadOnlyList<RelationFollowInfo>> LoadFollowingPageAsync(
+            long mid, FollowingListKind kind, long tagId, int page, int pageSize, CancellationToken cancellationToken) =>
+            Page.Task;
+
+        public Task<RelationFollow?> LoadFollowerPageAsync(
+            long mid, int page, int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    [AvaloniaFact]
+    public Task DisposingBeforeQueuedUiWorkDoesNotReopenNotificationsOrStartDialogs() =>
+        CheckQueuedWindowWorkAsync(closeWindow: true);
+
+    [AvaloniaFact]
+    public Task DisablingClipboardDuringDebouncePreventsNavigation() =>
+        CheckQueuedWindowWorkAsync(closeWindow: false);
+
+    private static async Task CheckQueuedWindowWorkAsync(bool closeWindow)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory("downkyi-queued-ui-");
+        try
+        {
+            using var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+            settings.Update(s => s with
+            {
+                About = s.About with { AutoUpdateWhenLaunch = AllowStatus.No },
+                Basic = s.Basic with { IsListenClipboard = AllowStatus.Yes }
+            });
+            using var navigation = new AvaloniaNavigationService(
+                route => new NavigationProbe(route), static action => action());
+            var notifications = new NotificationServiceStub();
+            using var clipboard = new ClipboardMonitorStub();
+            using var client = new HttpClient();
+            var startup = new WindowStartupStub();
+            using var vm = new MainWindowViewModel(navigation, notifications, new DialogServiceStub(), settings,
+                clipboard, new SearchService(settings, navigation),
+                new DownKyi.Infrastructure.Versioning.VersionCheckerService(client, "owner", "repo"),
+                startup, startup, NullLogger<MainWindowViewModel>.Instance);
+            vm.Activate();
+            var initial = vm.MainContent;
+            notifications.Show("queued");
+            if (closeWindow)
+            {
+                vm.Dispose();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(vm.MessageVisibility);
+                Assert.NotEqual("queued", vm.Message);
+                Assert.Equal(0, startup.Checks);
+                Assert.Equal(0, clipboard.SubscriptionCount);
+            }
+            else
+            {
+                clipboard.Raise("BV17x411w7KC");
+                settings.Update(s => s with { Basic = s.Basic with { IsListenClipboard = AllowStatus.No } });
+                clipboard.SetEnabled(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(600), token).ConfigureAwait(true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(initial, vm.MainContent);
+                Assert.Equal("queued", vm.Message);
+                Assert.Equal(1, startup.Checks);
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private sealed class WindowStartupStub : IDownloadRuntimeAvailability, DownKyi.Services.Migration.ILegacyUpgradeCoordinator
+    {
+        public int Checks { get; private set; }
+
+        public bool IsUpgradeRequired()
+        {
+            Checks++;
+            return false;
+        }
+
+        public Task<DownKyi.Services.Migration.LegacyUpgradeResult> UpgradeAsync(
+            IProgress<DownKyi.Services.Migration.LegacyUpgradeProgress> progress,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public void EnsureAcceptingTasks() { }
+
+        public Task<DownloadRuntimeStartupOutcome> WaitForStartupOutcomeAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(DownloadRuntimeStartupOutcome.Ready());
+    }
+
     [AvaloniaFact]
     public void AvaloniaFactRunsOnOwnedDispatcher()
     {

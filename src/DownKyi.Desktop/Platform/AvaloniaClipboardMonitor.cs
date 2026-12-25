@@ -10,7 +10,6 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
 {
     private readonly object _subscriptionLock = new();
     private readonly Func<Task<string?>> _readTextAsync;
-    private int _subscriptionCount;
     private bool _disposed;
     private bool _isTicking;
     private bool _enabled;
@@ -40,7 +39,7 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
             _enabled = enabled;
             _generation++;
             _lastClipboardContent = null;
-            if (_enabled && _subscriptionCount > 0) StartTimer();
+            if (_enabled && ChangedImpl != null) StartTimer();
             else StopTimer();
         }
     }
@@ -51,16 +50,14 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
     {
         add
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
             lock (_subscriptionLock)
             {
-                if (_subscriptionCount == 0 && _enabled)
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                ChangedImpl += value;
+                if (ChangedImpl != null && _enabled && _timer == null)
                 {
                     StartTimer();
                 }
-
-                _subscriptionCount++;
-                ChangedImpl += value;
             }
         }
         remove
@@ -68,8 +65,7 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
             lock (_subscriptionLock)
             {
                 ChangedImpl -= value;
-                _subscriptionCount = Math.Max(0, _subscriptionCount - 1);
-                if (_subscriptionCount == 0)
+                if (ChangedImpl == null && _timer != null)
                 {
                     StopTimer();
                 }
@@ -96,7 +92,7 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
 
     private async Task ReadClipboardAsync()
     {
-        if (_disposed || !_enabled || _isTicking || _subscriptionCount == 0)
+        if (_disposed || !_enabled || _isTicking || ChangedImpl == null)
         {
             return;
         }
@@ -105,19 +101,19 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
         {
             _isTicking = true;
             var generation = _generation;
-            var currentContent = await _readTextAsync().ConfigureAwait(true);
+            var currentContent = await _readTextAsync().ConfigureAwait(true) ?? string.Empty;
             if (_disposed || !_enabled || generation != _generation) return;
             if (string.Equals(currentContent, _lastClipboardContent, StringComparison.Ordinal))
             {
                 return;
             }
 
-            if (_lastClipboardContent != null && !string.IsNullOrEmpty(currentContent))
+            var hasBaseline = _lastClipboardContent != null;
+            _lastClipboardContent = currentContent;
+            if (hasBaseline && currentContent.Length > 0)
             {
                 ChangedImpl?.Invoke(this, new ClipboardTextChangedEventArgs(currentContent));
             }
-
-            _lastClipboardContent = currentContent;
         }
         finally
         {
@@ -143,7 +139,6 @@ internal sealed class AvaloniaClipboardMonitor : IClipboardMonitor
             _disposed = true;
             StopTimer();
             ChangedImpl = null;
-            _subscriptionCount = 0;
         }
 
         GC.SuppressFinalize(this);

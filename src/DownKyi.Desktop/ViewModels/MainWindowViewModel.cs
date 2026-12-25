@@ -108,7 +108,10 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _lifetimeCancellation.Cancel();
 
         _notificationService.NotificationRaised -= NotificationServiceOnNotificationRaised;
-        _clipboardMonitor.Changed -= ClipboardMonitorOnChanged;
+        if (_activated)
+        {
+            _clipboardMonitor.Changed -= ClipboardMonitorOnChanged;
+        }
         _navigationService.NavigationChanged -= NavigationServiceOnNavigationChanged;
 
         _clipboardDebounceCancellation?.Cancel();
@@ -202,6 +205,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_lifetimeToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             MessageVisibility = true;
 
             _oldMessage = Message;
@@ -243,8 +251,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ClipboardMonitorOnChanged(object? sender, ClipboardTextChangedEventArgs e)
     {
-        var isListenClipboard = _settingsStore.Current.Basic.IsListenClipboard;
-        if (isListenClipboard != AllowStatus.Yes)
+        if (_lifetimeToken.IsCancellationRequested || _settingsStore.Current.Basic.IsListenClipboard != AllowStatus.Yes)
         {
             return;
         }
@@ -269,19 +276,22 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (cancellationToken.IsCancellationRequested || _lifetimeToken.IsCancellationRequested ||
+                _settingsStore.Current.Basic.IsListenClipboard != AllowStatus.Yes)
+            {
+                return;
+            }
+
             if (MainContent is ToolboxViewModel &&
                 _navigationService.GetActiveView(AppNavigationRegion.Toolbox) is BiliHelperViewModel)
             {
                 return;
             }
 
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                _searchService.BiliInput(
-                    text,
-                    AppRoute.Index,
-                    suppressDuplicateVideoNavigation: true);
-            }
+            _searchService.BiliInput(
+                text,
+                AppRoute.Index,
+                suppressDuplicateVideoNavigation: true);
         });
     }
 
@@ -305,7 +315,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void StartStartupDialogs()
     {
-        if (_startupDialogsTask != null)
+        if (_lifetimeToken.IsCancellationRequested || _startupDialogsTask != null)
         {
             return;
         }
