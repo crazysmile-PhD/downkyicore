@@ -163,6 +163,7 @@ internal class LoginViewModel : ViewModelBase
             switch (loginData.Code)
             {
                 case 86038:
+                    ReplaceQrCode(null);
                     Notifications.Show(DictionaryResource.GetString("LoginTimeOut"));
                     _logger.LogInformationMessage("Login QR code timed out.");
 
@@ -300,13 +301,13 @@ internal class LoginViewModel : ViewModelBase
     private void InitStatus()
     {
         ReplaceQrCode(null);
-        LoginQrCodeOpacity = 1;
-        LoginQrCodeStatus = false;
         BrowserCookieHeader = string.Empty;
     }
 
     private void ReplaceQrCode(Bitmap? replacement)
     {
+        LoginQrCodeOpacity = 1;
+        LoginQrCodeStatus = false;
         var preceding = LoginQrCode;
         LoginQrCode = replacement;
         preceding?.Dispose();

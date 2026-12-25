@@ -58,6 +58,7 @@ internal sealed class UserSessionCoordinator : IUserSessionCoordinator
         cancellationToken.ThrowIfCancellationRequested();
         _settingsStore.Update(settings =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var mapped = MapSettings(userInfo);
             var keys = new WbiKeys(mapped.ImgKey, mapped.SubKey);
             if (!keys.IsValid)

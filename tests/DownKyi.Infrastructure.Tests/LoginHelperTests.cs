@@ -9,6 +9,87 @@ namespace DownKyi.Infrastructure.Tests;
 
 public sealed class LoginHelperTests : IDisposable
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LogoutSupersedesAnInFlightValidationEvenWhenItSucceeds(bool accepted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var login = Open();
+        Assert.True(login.SaveLoginInfoCookies(Fixture, token));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var validation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempt = login.CommitValidatedCookiesAsync([new("SESSDATA", "candidate")], async ct =>
+        {
+            started.SetResult();
+            return await validation.Task.WaitAsync(ct).ConfigureAwait(true);
+        }, token);
+        await started.Task.WaitAsync(token).ConfigureAwait(true);
+        try
+        {
+            Assert.True(login.DeleteLoginInfoCookies());
+        }
+        finally
+        {
+            validation.TrySetResult(accepted);
+        }
+
+        Assert.False(await attempt.ConfigureAwait(true));
+        Assert.Equal(LoginPersistenceStatus.Missing, login.PersistenceStatus);
+        Assert.False(login.HasSavedLoginInfo);
+        using var reopened = Open();
+        Assert.False(reopened.HasSavedLoginInfo);
+    }
+
+    [Fact]
+    public async Task RejectedValidationDoesNotLeaveACandidateInDeferredCallbacks()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var login = Open();
+        Assert.True(login.SaveLoginInfoCookies(Fixture, token));
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? deferred = null;
+        var result = await login.CommitValidatedCookiesAsync([new("SESSDATA", "candidate")], ct =>
+        {
+            deferred = Task.Run(async () =>
+            {
+                await next.Task.WaitAsync(ct).ConfigureAwait(false);
+                return login.GetLoginInfoCookiesString();
+            }, ct);
+            return Task.FromResult(false);
+        }, token);
+        next.SetResult();
+
+        Assert.False(result);
+        Assert.NotNull(deferred);
+        Assert.Equal("SESSDATA=fixture%2Fvalue", await deferred.WaitAsync(token));
+    }
+
+    [Fact]
+    public async Task OnlyValidationSeesTheCandidateBeforeItIsCommitted()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var login = Open();
+        Assert.True(login.SaveLoginInfoCookies(Fixture, token));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempt = login.CommitValidatedCookiesAsync([new("SESSDATA", "candidate")], async ct =>
+        {
+            started.SetResult();
+            await release.Task.WaitAsync(ct).ConfigureAwait(true);
+            Assert.Equal("SESSDATA=candidate", login.GetLoginInfoCookiesString());
+            return true;
+        }, token);
+        await started.Task.WaitAsync(token).ConfigureAwait(true);
+        var concurrentHeader = login.GetLoginInfoCookiesString();
+        var concurrentCookies = login.GetLoginInfoCookies();
+        release.SetResult();
+        Assert.True(await attempt.ConfigureAwait(true));
+        Assert.Equal("SESSDATA=fixture%2Fvalue", concurrentHeader);
+        Assert.Equal("fixture%2Fvalue", Assert.Single(concurrentCookies).Value);
+        Assert.Equal("SESSDATA=candidate", login.GetLoginInfoCookiesString());
+    }
+
     private readonly string _directory = Path.Combine(ApplicationStorage.GetRoot(), "credentials", Guid.NewGuid().ToString("N"));
     private readonly MemoryCredentialStore _vault = new();
     private string LoginPath => Path.Combine(_directory, "Config", "Login");

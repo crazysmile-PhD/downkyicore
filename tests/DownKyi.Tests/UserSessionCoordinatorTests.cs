@@ -10,6 +10,56 @@ namespace DownKyi.Tests;
 
 public sealed class UserSessionCoordinatorTests
 {
+    [Fact]
+    public async Task LeavingTheIndexStopsAnOldResponseFromRestoringLoggedOutAccountSettings()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var settings = new TestSettingsStore();
+        var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<UserInfoForNavigation?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new UserSessionCoordinator(TestLoginCookieStore.Empty, settings.Store, _ =>
+        {
+            requestStarted.SetResult();
+            return response.Task;
+        });
+        var tracked = new TrackedRefresh(coordinator);
+        var navigation = new StubNavigationService();
+        using var viewModel = new IndexViewModel(
+            new TestDesktopInteractionContext(navigation), tracked, settings.Store,
+            new SearchService(settings.Store, navigation), NullLogger<IndexViewModel>.Instance);
+        var context = new AppNavigationContext(AppNavigationRegion.Main, AppRoute.Index,
+            AppRoute.Index, null, new AppNavigationParameters());
+        viewModel.OnNavigatedTo(context);
+        await requestStarted.Task.WaitAsync(token).ConfigureAwait(true);
+        viewModel.OnNavigatedFrom(context);
+        settings.Store.Update(current => current with
+        {
+            User = current.User with { IsLogin = false, Mid = -1, Name = string.Empty }
+        });
+
+        response.SetResult(new UserInfoForNavigation { Mid = 42, Name = "former", IsLogin = true });
+        await tracked.Finished.Task.WaitAsync(token).ConfigureAwait(true);
+        Assert.False(settings.Store.Current.User.IsLogin);
+        Assert.Equal(-1, settings.Store.Current.User.Mid);
+    }
+
+    private sealed class TrackedRefresh(IUserSessionCoordinator inner) : IUserSessionCoordinator
+    {
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<UserSessionSnapshot> RefreshAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await inner.RefreshAsync(cancellationToken).ConfigureAwait(true);
+            }
+            finally
+            {
+                Finished.TrySetResult();
+            }
+        }
+    }
+
     [Theory]
     [InlineData(true, null)]
     [InlineData(true, "display-name")]
