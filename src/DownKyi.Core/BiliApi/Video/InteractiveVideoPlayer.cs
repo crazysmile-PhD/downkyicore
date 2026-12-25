@@ -208,7 +208,7 @@ public sealed class InteractiveVideoPlayer
 const video=document.getElementById('video'),title=document.getElementById('title'),status=document.getElementById('status'),choices=document.getElementById('choices'),overlay=document.getElementById('overlay'),variableText=document.getElementById('variables'),historySection=document.getElementById('historySection'),historyView=document.getElementById('history'),resumeButton=document.getElementById('resume');
 const storageKey='downkyi-interactive:v1:'+location.href.split('#')[0]+':'+story.version;
 let current,values=Object.create(null),active=false,timedDefault=null,timer=null,deadline=0,timeline=[],savedProgress=readProgress(),pendingLoad=null,mediaReady=false,loadSequence=0,lastProgressSave=0;
-const panorama=story.panorama?createPanorama(video,status,()=>{if(pendingLoad){const pending=pendingLoad;loadCurrent(pending.autoplay,pending.restore);}}):null;
+const panorama=story.panorama?createPanorama(video,status,()=>{if(pendingLoad){const pending=pendingLoad;loadCurrent(pending.autoplay,pending.restore);}},stopPanorama):null;
 const player=document.getElementById('player'),fullscreen=document.getElementById('fullscreen');
 async function toggleFullscreen(){
  try{
@@ -250,14 +250,79 @@ function validEntry(entry){if(!entry||typeof entry.id!=='string'||!Object.hasOwn
 function copyValues(source){const result=Object.create(null);for(const v of story.variables)result[v.id]=source[v.id];return result;}
 function readProgress(){if(!story.allowProgress)return null;try{const data=JSON.parse(localStorage.getItem(storageKey));if(!data||!Array.isArray(data.timeline)||data.timeline.length<1||data.timeline.length>300||!data.timeline.every(validEntry))return null;return data;}catch{return null;}}
 function saveProgress(){if(!story.allowProgress||savedProgress)return;try{localStorage.setItem(storageKey,JSON.stringify({timeline}));}catch{status.textContent='无法保存播放进度。';}}
-function savePlayhead(force=false){if(!story.allowProgress||savedProgress||!mediaReady||!timeline.length)return;const entry=timeline[timeline.length-1];if(Number.isFinite(video.currentTime))entry.position=Math.max(0,video.currentTime);entry.phase=active&&current.pause?'choices':video.ended&&!current.choices.length?'ended':'video';entry.remaining=entry.phase==='choices'&&timedDefault?Math.max(0,deadline-performance.now()):null;const now=performance.now();if(force||now-lastProgressSave>=1000){lastProgressSave=now;saveProgress();}}
+function savePlayhead(force=false){
+ if(!story.allowProgress||savedProgress||!mediaReady||!timeline.length)return;
+ const entry=timeline[timeline.length-1];
+ if(Number.isFinite(video.currentTime))entry.position=Math.max(0,video.currentTime);
+ const ended=!current.choices.length&&(video.ended||entry.phase==='ended');
+ entry.phase=active&&current.pause?'choices':ended?'ended':'video';
+ entry.remaining=entry.phase==='choices'&&timedDefault?Math.max(0,deadline-performance.now()):null;
+ const now=performance.now();
+ if(force||now-lastProgressSave>=1000){lastProgressSave=now;saveProgress();}
+}
 function renderHistory(){historyView.replaceChildren();historySection.hidden=!story.allowBacktracking||timeline.length<2;if(historySection.hidden)return;timeline.forEach((entry,index)=>{const button=document.createElement('button');button.type='button';button.textContent=(index+1)+'. '+(story.nodes[entry.id].title||'剧情片段');button.addEventListener('click',()=>backtrack(index));historyView.append(button);});}
 function backtrack(index){if(!story.allowBacktracking||!timeline[index])return;const entry=timeline[index];timeline.splice(index);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true);}
-function clearChoices(){active=false;timedDefault=null;clearInterval(timer);timer=null;choices.replaceChildren();overlay.replaceChildren();}
-function loadCurrent(autoplay,restore=null){const sequence=++loadSequence;mediaReady=false;video.pause();if(panorama&&!panorama.ready()){pendingLoad={autoplay,restore};video.removeAttribute('src');video.load();status.textContent='请选择本作品的 videos 文件夹。';return;}pendingLoad=null;video.addEventListener('loadedmetadata',()=>{if(sequence!==loadSequence)return;if(!restore){mediaReady=true;return;}const position=Math.max(0,restore.position??0),limit=Number.isFinite(video.duration)?Math.max(0,video.duration-.05):position,target=Math.min(position,limit);let finished=false;const finish=()=>{if(finished||sequence!==loadSequence)return;finished=true;mediaReady=true;status.textContent='';if(restore.phase==='choices'){showChoices(restore.remaining);return;}if(restore.phase==='ended'){status.textContent='剧情结束。';return;}if(autoplay)video.play().catch(()=>{status.textContent='请点击播放继续。';});};if(target>0){status.textContent='正在恢复播放进度…';video.addEventListener('seeked',finish,{once:true});video.currentTime=target;if(!video.seeking)finish();}else finish();},{once:true});video.src=panorama?panorama.source(current.media):current.media;video.load();if(autoplay&&!restore)video.play().catch(()=>{status.textContent='请点击播放继续。';});}
+function stopCountdown(){timedDefault=null;clearInterval(timer);timer=null;}
+function clearChoices(){active=false;stopCountdown();choices.replaceChildren();overlay.replaceChildren();}
+function returnToVideo(){
+ if(!mediaReady||!timeline.length)return;
+ const entry=timeline[timeline.length-1];
+ if(!(active&&current.pause)&&entry.phase!=='ended')return;
+ clearChoices();entry.phase='video';status.textContent='';savePlayhead(true);
+}
+function stopPanorama(){
+ savePlayhead(true);mediaReady=false;loadSequence++;clearChoices();
+ video.pause();video.removeAttribute('src');video.load();status.textContent='';
+}
+function loadCurrent(autoplay,restore=null){
+ const sequence=++loadSequence;
+ mediaReady=false;video.pause();
+ if(panorama&&!panorama.ready()){
+  pendingLoad={autoplay,restore};video.removeAttribute('src');video.load();
+  status.textContent=document.getElementById('panoramaProblem').textContent?'':'请选择本作品的 videos 文件夹。';
+  return;
+ }
+ pendingLoad=null;
+ const play=()=>video.play().catch(()=>{
+  if(sequence===loadSequence)status.textContent='请点击播放继续。';
+ });
+ video.addEventListener('loadedmetadata',()=>{
+  if(sequence!==loadSequence)return;
+  if(!restore){mediaReady=true;syncExtras();return;}
+  const position=Math.max(0,restore.position??0);
+  const limit=Number.isFinite(video.duration)?Math.max(0,video.duration-.05):position;
+  const target=Math.min(position,limit);
+  let finished=false;
+  const finish=()=>{
+   if(finished||sequence!==loadSequence)return;
+   finished=true;mediaReady=true;status.textContent='';syncExtras();
+   if(restore.phase==='choices'){showChoices(restore.remaining);return;}
+   if(restore.phase==='ended'){status.textContent='剧情结束。';return;}
+   if(autoplay)play();
+  };
+  if(target>0){
+   status.textContent='正在恢复播放进度…';
+   video.addEventListener('seeked',finish,{once:true});video.currentTime=target;
+   if(!video.seeking)finish();
+  }else finish();
+ },{once:true});
+ video.src=panorama?panorama.source(current.media):current.media;
+ video.load();if(autoplay&&!restore)play();
+}
 function openNode(id,autoplay,reuseRandom=false,restore=null){clearChoices();current=story.nodes[id];if(!reuseRandom)refreshRandom();if(!story.allowBacktracking)timeline=[];timeline.push({id,values:copyValues(values),position:restore?.position??0,phase:restore?.phase??'video',remaining:restore?.remaining??null});if(timeline.length>300)timeline.shift();renderHistory();showVariables();status.textContent='';title.textContent=current.title||'互动影片';loadCurrent(autoplay,restore);saveProgress();}
 function eligible(){return current.choices.filter(c=>c.condition===null||!!evaluate(c.condition));}
-function select(choice){if(!active)return;clearChoices();for(const [id,op,expr] of choice.actions){const n=evaluate(expr),old=values[id];values[id]=op==='='?n:op==='+='?old+n:op==='-='?old-n:op==='*='?old*n:op==='/='?old/n:old%n;if(!Number.isFinite(values[id])){status.textContent='剧情数值无效，无法继续。';return;}}openNode(choice.target,true);}
+function select(choice){
+ if(!active||!current.choices.includes(choice))return;
+ const before=copyValues(values);
+ for(const [id,op,expr] of choice.actions){
+  const n=evaluate(expr),old=values[id];
+  values[id]=op==='='?n:op==='+='?old+n:op==='-='?old-n:op==='*='?old*n:op==='/='?old/n:old%n;
+  if(!Number.isFinite(values[id])){
+   values=before;stopCountdown();status.textContent='剧情数值无效，无法继续。';return;
+  }
+ }
+ openNode(choice.target,true);
+}
 function choiceButton(choice){const button=document.createElement('button');button.type='button';button.textContent=choice.text||'继续';button.addEventListener('click',()=>select(choice));return button;}
 function showChoices(remaining=null){
  if(active)return;
@@ -288,6 +353,7 @@ function showChoices(remaining=null){
  savePlayhead(true);
 }
 video.addEventListener('timeupdate',()=>{
+ if(!mediaReady)return;
  if(!current.pause&&current.type>0&&current.duration>0&&Number.isFinite(video.duration)){
   const remaining=(video.duration-video.currentTime)*1000;
   if(remaining<=current.startTimeR)showChoices();
@@ -297,6 +363,7 @@ video.addEventListener('timeupdate',()=>{
  savePlayhead();
 });
 video.addEventListener('ended',()=>{
+ if(!mediaReady)return;
  if(!current.choices.length){clearChoices();status.textContent='剧情结束。';savePlayhead(true);return;}
  showChoices();
  if(timedDefault&&!current.pause)select(timedDefault);
@@ -304,7 +371,8 @@ video.addEventListener('ended',()=>{
 video.addEventListener('error',()=>{status.textContent='无法播放此片段，请检查文件是否下载完成以及浏览器是否支持其编码。';});
 resumeButton.addEventListener('click',()=>{if(!savedProgress)return;const progress=savedProgress;const entry=progress.timeline[progress.timeline.length-1];timeline=progress.timeline.slice(0,-1);values=copyValues(entry.values);savedProgress=null;resumeButton.hidden=true;openNode(entry.id,true,true,entry);});
 document.getElementById('restart').addEventListener('click',()=>{savedProgress=null;resumeButton.hidden=true;timeline=[];resetValues();openNode(story.start,true);});
-video.addEventListener('play',()=>{if(savedProgress){savedProgress=null;resumeButton.hidden=true;saveProgress();}});
+video.addEventListener('seeking',returnToVideo);
+video.addEventListener('play',()=>{returnToVideo();if(savedProgress){savedProgress=null;resumeButton.hidden=true;saveProgress();}});
 video.addEventListener('pause',()=>savePlayhead(true));video.addEventListener('seeked',()=>savePlayhead(true));window.addEventListener('pagehide',()=>savePlayhead(true));
 resumeButton.hidden=!savedProgress;resetValues();openNode(story.start,false);
 """;

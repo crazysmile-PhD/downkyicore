@@ -9,6 +9,38 @@ namespace DownKyi.Tests;
 
 public sealed class LoginCoordinatorTests : IDisposable
 {
+    [Fact]
+    public async Task DisposingWhileValidationIsCanceledPreservesCancellationAndReleasesWaiters()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = async (_, ct) =>
+            {
+                started.SetResult();
+                await release.Task.ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                return """{"code":0,"data":{"isLogin":true}}""";
+            }
+        };
+        using var session = new StubLoginSession();
+        using var coordinator = new LoginCoordinator(_loginHelper, NullLogger<LoginCoordinator>.Instance,
+            client, new StubLoginSessionFactory(session));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var active = coordinator.CommitLoginCookiesAsync([new DownKyiCookie("first", "fixture")], stop.Token);
+        await started.Task.WaitAsync(token);
+        var waiting = coordinator.CommitLoginCookiesAsync([new DownKyiCookie("next", "fixture")], token);
+        await stop.CancelAsync();
+        coordinator.Dispose();
+        release.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => active.WaitAsync(TimeSpan.FromSeconds(5), token));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5), token));
+        Assert.False(_loginHelper.HasSavedLoginInfo);
+    }
+
     private readonly LoginHelper _loginHelper = TestLoginCookieStore.Create();
 
     public void Dispose() => _loginHelper.Dispose();
@@ -324,9 +356,11 @@ public sealed class LoginCoordinatorTests : IDisposable
                 {
                     firstValidationStarted.SetResult();
                     await releaseFirstValidation.Task.ConfigureAwait(false);
+                    Assert.Equal("SESSDATA=qr-session", _loginHelper.GetLoginInfoCookiesString());
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
+                Assert.Equal("SESSDATA=browser-session", _loginHelper.GetLoginInfoCookiesString());
                 secondValidationStarted.SetResult();
                 return """{"code":0,"data":{"isLogin":true,"mid":42,"uname":"fixture-user"}}""";
             }
@@ -356,7 +390,7 @@ public sealed class LoginCoordinatorTests : IDisposable
 
         Assert.False(browserCommit.IsCompleted);
         Assert.False(secondValidationStarted.Task.IsCompleted);
-        Assert.Equal("SESSDATA=qr-session", _loginHelper.GetLoginInfoCookiesString());
+        Assert.Equal("previous=fixture-previous", _loginHelper.GetLoginInfoCookiesString());
 
         releaseFirstValidation.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => qrCommit);

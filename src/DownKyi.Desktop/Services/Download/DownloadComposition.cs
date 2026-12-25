@@ -1,9 +1,11 @@
 using DownKyi.Application.Downloads;
 using DownKyi.Application.Media;
 using DownKyi.Application.Settings;
+using DownKyi.Application.Time;
 using DownKyi.Infrastructure.Downloads;
 using DownKyi.Infrastructure.FFmpeg;
 using DownKyi.Infrastructure.Storage;
+using DownKyi.Infrastructure.Storage.Database;
 using DownKyi.Platform;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,6 +17,10 @@ internal static class DownloadComposition
     public static IServiceCollection AddDownloadModule(this IServiceCollection services)
     {
         services.AddSingleton(new SqliteDownloadTaskStoreOptions(ApplicationStorage.GetDbPath()));
+        services.AddSingleton(provider => new DatabaseBackupStore(
+            provider.GetRequiredService<SqliteDownloadTaskStoreOptions>().DatabasePath,
+            provider.GetRequiredService<IClock>()));
+        services.AddSingleton<DatabaseBackupPresenter>();
         services.AddSingleton<FfmpegProcessor>();
         services.AddSingleton<IFfmpegMediaMuxer>(provider =>
             provider.GetRequiredService<FfmpegProcessor>());

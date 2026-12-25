@@ -14,6 +14,43 @@ namespace DownKyi.Tests;
 
 public sealed class BangumiFollowInputTests
 {
+    [Fact]
+    public void MissingFollowPageReturnsToTheNewLastPage()
+    {
+        using var settings = new TestSettingsStore();
+        var navigation = new TestNavigationService();
+        var requests = new List<string>();
+        var client = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = (request, _) =>
+            {
+                requests.Add(Query(new Uri(request.RequestAddress), "pn"));
+                return Task.FromResult(requests.Count switch
+                {
+                    1 => """{"code":0,"data":{"total":45,"list":[{"season_id":1,"title":"first"}]}}""",
+                    2 => """{"code":0,"data":{"total":16,"list":[]}}""",
+                    3 => """{"code":0,"data":{"total":16,"list":[{"season_id":16,"title":"remaining"}]}}""",
+                    _ => throw new InvalidOperationException("Unexpected follow-up request.")
+                });
+            }
+        };
+        var coordinator = new UserSpacePageCoordinator(TestLoginCookieStore.Empty, settings.Store,
+            new TestWbiKeyProvider(), navigation, NullLogger<UserSpacePageCoordinator>.Instance, client);
+        using var page = new MyBangumiFollowViewModel(new TestDesktopInteractionContext(navigation),
+            new RecordingDownloads(), coordinator, NullLogger<MyBangumiFollowViewModel>.Instance);
+        page.OnNavigatedTo(new AppNavigationContext(AppNavigationRegion.Main, AppRoute.MyBangumiFollow,
+            AppRoute.MySpace, 42L, new AppNavigationParameters(new Dictionary<string, object?> { ["Parameter"] = 42L })));
+        Assert.Equal(3, page.Pager.Count);
+
+        page.Pager.Current = 3;
+
+        Assert.Equal(["1", "3", "2"], requests);
+        Assert.Equal(2, page.Pager.Count);
+        Assert.Equal(2, page.Pager.Current);
+        Assert.True(page.IsEnabled);
+        Assert.Equal("remaining", Assert.Single(page.Medias).Title);
+    }
+
     private static readonly string[] SeasonRequests = ["/pgc/view/web/season"];
     private static readonly string[] MediaRequests = ["/pgc/review/user", "/pgc/view/web/season"];
 

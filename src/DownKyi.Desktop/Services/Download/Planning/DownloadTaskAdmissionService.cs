@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
+using DownKyi.Application.Lifetime;
 using DownKyi.Domain.Downloads;
 using DownKyi.Platform;
 using DownKyi.ViewModels.DownloadManager;
@@ -25,7 +26,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     private readonly IDownloadRuntimeAvailability _runtimeAvailability;
     private readonly IPhysicalOutputPathResolver _physicalOutputPathResolver;
     private readonly IUiDispatcher? _uiDispatcher;
-    private readonly SemaphoreSlim _admissionGate = new(1, 1);
+    private readonly AsyncOperationGate _admissionGate = new(new SemaphoreSlim(1, 1));
     private volatile bool _disposed;
 
     public DownloadTaskAdmissionService(
@@ -195,8 +196,8 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             return;
         }
 
-        _admissionGate.Dispose();
         _disposed = true;
+        _admissionGate.Dispose();
         GC.SuppressFinalize(this);
     }
 

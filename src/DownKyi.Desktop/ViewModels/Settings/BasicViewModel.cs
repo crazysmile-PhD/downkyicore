@@ -4,6 +4,7 @@ using DownKyi.Application.Desktop;
 using DownKyi.Application.Settings;
 using DownKyi.Desktop.Appearance;
 using DownKyi.Platform;
+using DownKyi.Services.Download;
 using DownKyi.Utils;
 
 namespace DownKyi.ViewModels.Settings;
@@ -11,6 +12,7 @@ namespace DownKyi.ViewModels.Settings;
 internal class BasicViewModel : ViewModelBase
 {
     public const string Tag = "PageSettingsBasic";
+    public DatabaseBackupPresenter DatabaseBackups { get; }
 
     private readonly ISettingsStore _settingsStore;
     private readonly DesktopThemeController _themeController;
@@ -113,11 +115,13 @@ internal class BasicViewModel : ViewModelBase
         IDesktopInteractionContext desktopInteractions,
         ISettingsStore settingsStore,
         DesktopThemeController themeController,
-        IClipboardMonitor clipboardMonitor) : base(desktopInteractions)
+        IClipboardMonitor clipboardMonitor,
+        DatabaseBackupPresenter databaseBackups) : base(desktopInteractions)
     {
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _themeController = themeController ?? throw new ArgumentNullException(nameof(themeController));
         _clipboardMonitor = clipboardMonitor ?? throw new ArgumentNullException(nameof(clipboardMonitor));
+        DatabaseBackups = databaseBackups ?? throw new ArgumentNullException(nameof(databaseBackups));
     }
 
     public override void OnNavigatedTo(AppNavigationContext navigationContext)

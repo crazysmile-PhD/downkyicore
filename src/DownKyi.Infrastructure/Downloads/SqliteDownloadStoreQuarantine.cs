@@ -46,6 +46,22 @@ internal sealed class SqliteDownloadStoreQuarantine(SqliteDownloadStoreDatabase 
         return records;
     }
 
+    internal static async Task ReleaseHistoryAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        DownloadTaskId id,
+        CancellationToken cancellationToken)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM download_quarantine
+            WHERE source_table = 'download_history' AND record_id = @id
+            """;
+        command.Parameters.AddWithValue("@id", id.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public static async Task RecordAsync(
         SqliteConnection connection,
         string sourceTable,

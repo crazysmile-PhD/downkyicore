@@ -58,7 +58,12 @@ internal class BiliHelperViewModel : ViewModelBase
     public string DanmakuUserId
     {
         get => _danmakuUserId;
-        set => SetProperty(ref _danmakuUserId, value);
+        set
+        {
+            if (!SetProperty(ref _danmakuUserId, value)) return;
+            CancelAndDispose(ref _lookupCancellation);
+            UserMid = null;
+        }
     }
 
     private string? _userMid;
@@ -126,6 +131,10 @@ internal class BiliHelperViewModel : ViewModelBase
             if (cancellationToken.IsCancellationRequested) return;
             UserMid = null;
             _logger.LogErrorMessage($"Danmaku sender lookup failed ({e.GetType().Name}).");
+        }
+        finally
+        {
+            ReleaseCancellationSource(ref _lookupCancellation, cancellationToken);
         }
     }
 

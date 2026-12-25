@@ -385,9 +385,10 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
             page,
             pageSize,
             cancellationToken).ConfigureAwait(false);
+        var pageCount = Math.Max(1, (int)Math.Ceiling((double)(response?.Total ?? 0) / pageSize));
         if (response?.List == null || response.List.Count == 0)
         {
-            return new BangumiFollowPageSnapshot(Array.Empty<BangumiFollowMedia>(), 1);
+            return new BangumiFollowPageSnapshot(Array.Empty<BangumiFollowMedia>(), pageCount);
         }
 
         string? notWatched = null;
@@ -412,9 +413,7 @@ internal sealed class UserSpacePageCoordinator : IUserSpacePageCoordinator
             });
         }
 
-        return new BangumiFollowPageSnapshot(
-            medias,
-            Math.Max(1, (int)Math.Ceiling((double)response.Total / pageSize)));
+        return new BangumiFollowPageSnapshot(medias, pageCount);
     }
 
     private static string NormalizeImageAddress(string? address)

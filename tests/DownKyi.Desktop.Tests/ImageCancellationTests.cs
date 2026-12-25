@@ -13,6 +13,78 @@ namespace DownKyi.Desktop.Tests;
 public sealed class ImageCancellationTests
 {
     [AvaloniaFact]
+    public async Task FailedReplacementDoesNotKeepAnotherItemsPicture()
+    {
+        await CheckFailedReplacementAsync(useBrush: false, throws: false).ConfigureAwait(true);
+        await CheckFailedReplacementAsync(useBrush: false, throws: true).ConfigureAwait(true);
+    }
+
+    [AvaloniaFact]
+    public async Task FailedReplacementDoesNotKeepAnotherItemsBrush()
+    {
+        await CheckFailedReplacementAsync(useBrush: true, throws: true).ConfigureAwait(true);
+        await CheckFailedReplacementAsync(useBrush: true, throws: false).ConfigureAwait(true);
+    }
+
+    private static async Task CheckFailedReplacementAsync(bool useBrush, bool throws)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var originalImage = ImageLoader.AsyncImageLoader;
+        var originalBrush = ImageBrushLoader.AsyncImageLoader;
+        using var loader = new ReplacementImageLoader(throws);
+        var image = new Image { Width = 64, Height = 64 };
+        var brush = new ImageBrush();
+        var window = new Window { Content = image };
+        AvaloniaObject target = useBrush ? brush : image;
+        var loading = useBrush ? ImageBrushLoader.IsLoadingProperty : ImageLoader.IsLoadingProperty;
+        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        target.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == loading && !target.GetValue(loading)) loaded.TrySetResult();
+        };
+        void SetSource(string? address)
+        {
+            if (useBrush) ImageBrushLoader.SetSource(brush, address);
+            else ImageLoader.SetSource(image, address);
+        }
+
+        try
+        {
+            ImageLoader.AsyncImageLoader = ImageBrushLoader.AsyncImageLoader = loader;
+            window.Show();
+            window.UpdateLayout();
+            SetSource("first");
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            Assert.NotNull(useBrush ? (object?)brush.Source : image.Source);
+            loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            SetSource("second");
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            Assert.Null(useBrush ? (object?)brush.Source : image.Source);
+        }
+        finally
+        {
+            SetSource(null);
+            window.Close();
+            ImageLoader.AsyncImageLoader = originalImage;
+            ImageBrushLoader.AsyncImageLoader = originalBrush;
+        }
+    }
+
+    private sealed class ReplacementImageLoader(bool throws) : IAsyncImageLoader
+    {
+        private readonly WriteableBitmap _bitmap = new(new PixelSize(1, 1), new Vector(96, 96));
+
+        public Task<Bitmap?> ProvideImageAsync(string url, PixelSize? decodeSize = null, CancellationToken cancellationToken = default)
+        {
+            if (url == "first") return Task.FromResult<Bitmap?>(_bitmap);
+            if (throws) throw new HttpRequestException("The next image is unavailable.");
+            return Task.FromResult<Bitmap?>(null);
+        }
+
+        public void Dispose() => _bitmap.Dispose();
+    }
+
+    [AvaloniaFact]
     public async Task ClearingImageSourceCancelsItsStartedHttpRequest()
     {
         var window = new Window();

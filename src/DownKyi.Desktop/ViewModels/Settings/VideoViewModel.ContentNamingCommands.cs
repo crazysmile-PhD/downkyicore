@@ -120,7 +120,7 @@ internal partial class VideoViewModel
             return;
         }
 
-        var isSucceed = SelectedFileName.Remove((DisplayFileNamePart)parameter);
+        var isSucceed = SelectedFileName.Count > 1 && SelectedFileName.Remove((DisplayFileNamePart)parameter);
         if (!isSucceed)
         {
             PublishTip(isSucceed);

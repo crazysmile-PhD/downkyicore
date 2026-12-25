@@ -6,7 +6,7 @@ namespace DownKyi.Infrastructure.Downloads;
 
 internal static class DownloadHistorySqlWriter
 {
-    public static async Task InsertAsync(
+    public static async Task<bool> InsertAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         DownloadHistoryRecord history,
@@ -25,9 +25,14 @@ internal static class DownloadHistorySqlWriter
                  @video_codec_name, @resolution, @audio_codec, @file_size,
                  @published_artifacts, @finished_timestamp, @finished_time,
                  @max_speed_display, @requested_content)
+            ON CONFLICT(id) DO NOTHING
             """;
         Bind(command, history);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 0) return false;
+
+        await SqliteDownloadStoreQuarantine.ReleaseHistoryAsync(
+            connection, transaction, history.Id, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static void Bind(SqliteCommand command, DownloadHistoryRecord history)

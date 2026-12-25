@@ -1,5 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace DownKyi.CustomControl;
@@ -53,8 +55,7 @@ internal sealed partial class CustomPagerViewModel : ObservableObject
         get => _current;
         set
         {
-            if ((_count > 0 && (value > _count || value < 1))
-                || !RequestCurrentChange(value))
+            if (value < 1 || value > Math.Max(1, _count) || !RequestCurrentChange(value))
             {
                 return;
             }
@@ -62,6 +63,35 @@ internal sealed partial class CustomPagerViewModel : ObservableObject
             _current = value;
             ApplyLayout();
             OnPropertyChanged();
+        }
+    }
+
+    internal async Task<(CustomPagerViewModel Pager, T Data)> LoadAvailablePageAsync<T>(
+        int requestedPage,
+        Func<int, CancellationToken, Task<T>> load,
+        Func<T, int> getCount,
+        CancellationToken cancellationToken)
+    {
+        var page = requestedPage;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var data = await load(page, cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            var count = getCount(data);
+            if (count > 0 && page > count)
+            {
+                page = count;
+                continue;
+            }
+
+            if (page != requestedPage || count < requestedPage || count < Current)
+            {
+                return (new CustomPagerViewModel(page, count), data);
+            }
+
+            Count = count;
+            return (this, data);
         }
     }
 

@@ -36,6 +36,7 @@ internal static class ImageBrushLoader
             return;
 
         var cancellation = ImageLoader.ReplacePendingOperation(imageBrush);
+        imageBrush.Source = null;
         SetIsLoading(imageBrush, true);
 
         Bitmap? bitmap = null;

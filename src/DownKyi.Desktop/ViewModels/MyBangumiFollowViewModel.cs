@@ -272,14 +272,13 @@ internal partial class MyBangumiFollowViewModel : ViewModelBase
         var cancellationToken = ReplaceCancellationSource(ref _loadCancellation);
         try
         {
-            var page = await _userSpaceCoordinator.LoadBangumiFollowPageAsync(
-                _mid,
-                type,
-                current,
-                VideoNumberInPage,
+            var (pager, page) = await Pager.LoadAvailablePageAsync(current,
+                (number, token) => _userSpaceCoordinator.LoadBangumiFollowPageAsync(
+                    _mid, type, number, VideoNumberInPage, token),
+                static result => result.PageCount,
                 cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
-            Pager.Count = page.PageCount;
+            Pager = pager;
             Medias.AddRange(page.Medias);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

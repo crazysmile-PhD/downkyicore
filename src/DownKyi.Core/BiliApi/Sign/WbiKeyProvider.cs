@@ -64,7 +64,7 @@ public sealed class WbiKeyProvider : IWbiKeyProvider, IDisposable
                 return Task.FromResult(current);
             }
 
-            if (!_persistedKeysExamined)
+            if (_currentKeys is null && !_persistedKeysExamined)
             {
                 _persistedKeysExamined = true;
                 var user = _settingsStore.Current.User;

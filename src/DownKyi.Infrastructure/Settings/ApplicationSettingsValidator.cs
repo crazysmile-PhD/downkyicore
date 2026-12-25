@@ -40,9 +40,7 @@ internal static class ApplicationSettingsValidator
         };
         var networkProxy = EnumValue(settings.Network.NetworkProxy, NetworkProxy.None, "Network.NetworkProxy", corrections);
         var customProxy = settings.Network.CustomNetworkProxy;
-        if (networkProxy == NetworkProxy.Custom
-            && !string.IsNullOrWhiteSpace(customProxy)
-            && !IsHttpUri(customProxy))
+        if (networkProxy == NetworkProxy.Custom && !NetworkApplicationSettings.IsCustomProxyAddressValid(customProxy))
         {
             corrections.Add("Network.CustomNetworkProxy");
             networkProxy = NetworkProxy.None;
@@ -288,12 +286,6 @@ internal static class ApplicationSettingsValidator
         return source.SequenceEqual(normalized)
             ? source
             : Corrected(field, normalized, corrections);
-    }
-
-    private static bool IsHttpUri(string? value)
-    {
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
-               && uri.Scheme is "http" or "https";
     }
 
     private static T Corrected<T>(

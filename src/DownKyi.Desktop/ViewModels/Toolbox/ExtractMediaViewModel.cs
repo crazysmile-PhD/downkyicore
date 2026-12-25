@@ -87,7 +87,11 @@ internal class ExtractMediaViewModel : ViewModelBase
             return;
         }
 
-        VideoPaths = await _filePickerService.SelectVideosAsync().ConfigureAwait(true);
+        var selection = await _filePickerService.SelectVideosAsync().ConfigureAwait(true);
+        if (selection.Count != 0 && !_isExtracting && !IsDisposed)
+        {
+            VideoPaths = selection;
+        }
     }
 
     private DownKyiAsyncDelegateCommand? _extractAudioCommand;

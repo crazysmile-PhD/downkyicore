@@ -27,6 +27,7 @@ internal sealed class FfmpegProcessRunner : IFfmpegProcessRunner
         ArgumentNullException.ThrowIfNull(command);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
 
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = CreateProcess(command);
         try
         {

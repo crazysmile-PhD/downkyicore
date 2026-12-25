@@ -127,7 +127,8 @@ internal sealed class DownloadArtifactWriter
     internal static async Task WriteStagedFileAsync(
         string path,
         Func<Stream, CancellationToken, Task> write,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool overwrite = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var temporaryPath = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
@@ -142,12 +143,12 @@ internal sealed class DownloadArtifactWriter
 
             cancellationToken.ThrowIfCancellationRequested();
             var previousTemporaryPath = path + ".download";
-            if (File.Exists(previousTemporaryPath))
+            if (overwrite && File.Exists(previousTemporaryPath))
             {
                 File.Delete(previousTemporaryPath);
             }
 
-            File.Move(temporaryPath, path, overwrite: true);
+            File.Move(temporaryPath, path, overwrite);
         }
         catch
         {

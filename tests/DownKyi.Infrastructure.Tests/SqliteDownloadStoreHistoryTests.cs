@@ -10,6 +10,134 @@ namespace DownKyi.Infrastructure.Tests;
 
 public sealed class SqliteDownloadStoreHistoryTests : IDisposable
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReimportedHistoryDoesNotInheritThePreviousRowsQuarantine(bool quarantine, bool individual)
+    {
+        var token = TestContext.Current.CancellationToken;
+        const string id = "review-history-id";
+        var old = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask(id, 101, cid: 101));
+        var replacement = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask(id, 202, cid: 202));
+        using (var store = _fixture.CreateStore())
+        {
+            var service = DownloadHistoryService.CreateForSharedStore(store);
+            Assert.True((await service.AddAsync(old, token)).IsSuccess);
+            if (quarantine)
+            {
+                await _fixture.CorruptHistoryPublishedArtifactsAsync(id);
+                Assert.Empty(await service.GetByCidAsync(101, token));
+                Assert.Equal(id, Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
+            }
+            Assert.True((individual ? await service.DeleteAsync(old.Id, token) : await service.ClearAsync(token)).IsSuccess);
+            Assert.True((await service.AddAsync(replacement, token)).IsSuccess);
+        }
+        using var reopened = _fixture.CreateStore();
+        using var connection = await _fixture.OpenConnectionAsync(readOnly: true);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM download_history WHERE id=@id AND cid=202";
+        command.Parameters.AddWithValue("@id", id);
+        Assert.Equal(1L, Assert.IsType<long>(await command.ExecuteScalarAsync(token)));
+        var read = DownloadHistoryService.CreateForSharedStore(reopened);
+        var page = await read.GetPageAsync(null, 10, token);
+        Assert.Single(page.Items);
+        Assert.Single(await read.GetByCidAsync(202, token));
+        Assert.Single(await read.GetByCidsAsync([101, 202], token));
+        Assert.Empty(await reopened.GetQuarantinedRecordsAsync(token));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LegacyMigrationKeepsPreviouslyImportedDatabaseAndItsNewerHistory(
+        bool leaveLegacyWal, bool interruptedBeforeDatabaseMove)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var oldRoot = Path.Combine(_fixture.TempDirectory, "old", "Storage");
+        var newRoot = Path.Combine(_fixture.TempDirectory, "new", "Storage");
+        var legacyDb = Path.Combine(oldRoot, "Data.db");
+        var migratedDb = Path.Combine(newRoot, "Data.db");
+        var file = Path.Combine(_fixture.TempDirectory, "download.db");
+        Directory.CreateDirectory(oldRoot);
+        using var store = _fixture.CreateStore();
+        var old = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask("prior", 101, cid: 202));
+        await store.InitializeAsync(token);
+        using (var live = await _fixture.OpenConnectionAsync(readOnly: false))
+        {
+            using var command = live.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            await command.ExecuteNonQueryAsync(token);
+            Assert.True((await store.AddHistoryAsync(old, token)).IsSuccess);
+            File.Copy(file, legacyDb);
+            File.Copy(file + "-wal", legacyDb + "-wal");
+        }
+
+        async Task<long> ReadAsync(bool clear)
+        {
+            using var reader = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = migratedDb,
+                Mode = SqliteOpenMode.ReadWrite,
+                Pooling = false
+            }.ToString());
+            await reader.OpenAsync(token).ConfigureAwait(false);
+            using var cmd = reader.CreateCommand();
+            cmd.CommandText = "SELECT COALESCE(MAX(cid), 0) FROM download_history";
+            var cid = Assert.IsType<long>(await cmd.ExecuteScalarAsync(token).ConfigureAwait(false));
+            if (clear)
+            {
+                cmd.CommandText = "DELETE FROM download_history";
+                Assert.Equal(1, await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false));
+            }
+            return cid;
+        }
+
+        if (interruptedBeforeDatabaseMove)
+        {
+            Directory.CreateDirectory(newRoot);
+            var wal = await File.ReadAllBytesAsync(legacyDb + "-wal", token);
+            wal[^1] ^= 1;
+            await File.WriteAllBytesAsync(migratedDb + "-wal", wal, token);
+            Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+            Assert.False(File.Exists(migratedDb));
+            Assert.Equal(wal, await File.ReadAllBytesAsync(migratedDb + "-wal", token));
+            Assert.Empty(Directory.GetFiles(newRoot, "*.tmp"));
+            File.Copy(legacyDb + "-wal", migratedDb + "-wal", overwrite: true);
+        }
+
+        Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+        Assert.True(File.Exists(migratedDb));
+        Assert.Equal(202, await ReadAsync(true));
+        Assert.Equal(0, await ReadAsync(false));
+        using (var next = new SqliteDownloadTaskStore(new SqliteDownloadTaskStoreOptions(migratedDb), _fixture.Clock))
+        {
+            var recent = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask("recent", 303, cid: 303));
+            Assert.True((await next.AddHistoryAsync(recent, token)).IsSuccess);
+            Assert.Equal("recent", Assert.Single((await next.GetHistoryPageAsync(null, 10, token)).Items).Id.Value);
+        }
+        using var pool = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = migratedDb,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+            DefaultTimeout = 5
+        }.ToString());
+        SqliteConnection.ClearPool(pool);
+        Assert.Equal(303, await ReadAsync(false));
+        Assert.False(File.Exists(migratedDb + "-wal"));
+        if (!leaveLegacyWal) File.Move(legacyDb + "-wal", Path.Combine(_fixture.TempDirectory, "saved-wal"));
+        Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+        Assert.Equal(303, await ReadAsync(false));
+        using (var final = new SqliteDownloadTaskStore(new SqliteDownloadTaskStoreOptions(migratedDb), _fixture.Clock))
+        {
+            var rows = (await final.GetHistoryPageAsync(null, 10, token)).Items;
+            Assert.Equal("recent", Assert.Single(rows).Id.Value);
+        }
+        SqliteConnection.ClearPool(pool);
+    }
+
     private static readonly string[] PagingTitles = ["alpha", "alpha", "\U00010000", "\uE000", "omega", "alpha"];
     private readonly SqliteDownloadStoreFixture _fixture = new();
 

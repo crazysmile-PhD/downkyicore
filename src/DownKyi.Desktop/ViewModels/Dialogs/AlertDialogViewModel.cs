@@ -2,6 +2,7 @@ using System;
 using CommunityToolkit.Mvvm.Input;
 using DownKyi.Application.Desktop;
 using DownKyi.Images;
+using DownKyi.Utils;
 
 namespace DownKyi.ViewModels.Dialogs;
 
@@ -27,6 +28,20 @@ internal class AlertDialogViewModel : BaseDialogViewModel
         set => SetProperty(ref _message, value);
     }
 
+    private string _confirmLabel = DictionaryResource.GetString("Allow", "OK");
+    private string _cancelLabel = DictionaryResource.GetString("Cancel", "Cancel");
+
+    public string ConfirmLabel
+    {
+        get => _confirmLabel;
+        private set => SetProperty(ref _confirmLabel, value);
+    }
+
+    public string CancelLabel
+    {
+        get => _cancelLabel;
+        private set => SetProperty(ref _cancelLabel, value);
+    }
 
     private bool _aloneButton;
 
@@ -72,6 +87,8 @@ internal class AlertDialogViewModel : BaseDialogViewModel
         Image = GetRequiredParameter<VectorImage>(request, "image");
         Title = GetRequiredParameter<string>(request, "title");
         Message = GetRequiredParameter<string>(request, "message");
+        ConfirmLabel = request.Parameters?.GetValueOrDefault("confirm_label") as string ?? DictionaryResource.GetString("Allow");
+        CancelLabel = request.Parameters?.GetValueOrDefault("cancel_label") as string ?? DictionaryResource.GetString("Cancel");
         var number = GetRequiredParameter<int>(request, "button_number");
 
         switch (number)

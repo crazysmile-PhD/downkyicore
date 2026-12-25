@@ -11,6 +11,37 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoFramePreviewPanTests
 {
     [AvaloniaFact]
+    public void ConsecutiveZoomCommandsBeforeRenderKeepTheSameVideoPixelAtTheCenter()
+    {
+        using var bitmap = new WriteableBitmap(new PixelSize(200, 100), new Vector(96, 96));
+        using var preview = new VideoFramePreview
+        {
+            Source = bitmap,
+            MaskSourceKey = "video",
+            IsZoomEnabled = true,
+            MaskPaintingEnabled = true,
+            MaskBrushSize = 4
+        };
+        var window = new Window { Width = 400, Height = 300, Content = preview };
+        try
+        {
+            Show(window);
+            preview.ChangeZoom(2);
+            preview.ChangeZoom(1.25);
+            Render();
+            var center = preview.TranslatePoint(new Point(preview.Bounds.Width / 2, preview.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            var result = Assert.IsType<PaintedMask>(preview.GetPaintedMask());
+            Assert.Equal(255, result.Pixels[50 * 200 + 100]);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void RightAndMiddleButtonsPanWhileBrushIsEnabled()
     {
         foreach (var (button, modifier) in new[]

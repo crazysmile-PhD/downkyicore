@@ -1,3 +1,4 @@
+using DownKyi.Application.Lifetime;
 using DownKyi.Application.Time;
 using DownKyi.Domain.Results;
 using Microsoft.Data.Sqlite;
@@ -29,9 +30,9 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
     private readonly ILogger _logger;
     private readonly Type _disposedObjectType;
     private readonly string _connectionString;
-    private readonly SemaphoreSlim _initializationGate = new(1, 1);
+    private readonly AsyncOperationGate _initializationGate = new(new SemaphoreSlim(1, 1));
     private volatile bool _initialized;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public SqliteDownloadStoreDatabase(
         SqliteDownloadTaskStoreOptions options,

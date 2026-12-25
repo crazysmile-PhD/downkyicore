@@ -7,6 +7,21 @@ namespace DownKyi.Tests;
 public sealed class CustomPagerViewModelTests
 {
     [Fact]
+    public void EmptyPagerCanRequestItsFirstLoadButCannotCommitAZeroOrOutOfRangePage()
+    {
+        var pager = new CustomPagerViewModel(1, 0);
+        var requests = new List<int>();
+        pager.CurrentChanging += (_, _) => requests.Add(pager.ProposedCurrent);
+        pager.Current = 1;
+        pager.JumpCommand.Execute("0");
+        pager.LastCommand.Execute(null);
+        pager.NextCommand.Execute(null);
+        pager.Current = -1;
+        Assert.Equal(1, pager.Current);
+        Assert.Equal([1], requests);
+    }
+
+    [Fact]
     public void ConstructorHonorsCurrentPageAndBuildsItsLayout()
     {
         var pager = new CustomPagerViewModel(5, 10);

@@ -12,6 +12,9 @@ internal static class OutputFileName
     public static int GetLength(ReadOnlySpan<char> text) =>
         UsesUtf16 ? text.Length : Encoding.UTF8.GetByteCount(text);
 
+    public static string AppendSuffix(string path, string suffix) =>
+        LimitStem(path, GetLength(suffix)) + suffix;
+
     public static string LimitStem(string path, int reservedLength)
     {
         var limit = MaximumLength - reservedLength;

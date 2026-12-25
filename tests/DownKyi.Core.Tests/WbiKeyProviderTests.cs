@@ -10,6 +10,27 @@ namespace DownKyi.Core.Tests;
 
 public sealed class WbiKeyProviderTests : IDisposable
 {
+    [Fact]
+    public async Task ExplicitRefreshBeforeFirstReadStillHonorsRuntimeExpiration()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = CreateStore();
+        var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        var calls = 0;
+        using var provider = new WbiKeyProvider(store, _ =>
+        {
+            calls++;
+            return Task.FromResult<UserInfoForNavigation?>(CreateNavigation());
+        }, clock, TimeSpan.FromHours(1));
+
+        await provider.RefreshAsync(token);
+        await provider.GetValidKeysAsync(token);
+        Assert.Equal(1, calls);
+        clock.Advance(TimeSpan.FromHours(1));
+        await provider.GetValidKeysAsync(token);
+        Assert.Equal(2, calls);
+    }
+
     private const string ImgKey = "7cd084941338484aae1ad9425b84077c";
     private const string SubKey = "4932caff0ff746eab6f01bf08b70ac45";
     private readonly List<string> _directories = [];

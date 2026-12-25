@@ -121,7 +121,7 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Orientation="Vertical"
-                IsVisible="{Binding LoadingVisibility}">
+                IsVisible="{Binding ContentLoadingVisibility}">
                 <custom:Loading Width="40" Height="40" Foreground="{DynamicResource SpaceAccent}" IsActive="{Binding ContentLoading}" />
                 <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource FollowingWait}" />
             </StackPanel>

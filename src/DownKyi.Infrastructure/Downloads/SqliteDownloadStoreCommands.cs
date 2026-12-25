@@ -124,14 +124,9 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
                         "has changed since it was loaded");
                 }
 
-                try
-                {
-                    await DownloadHistorySqlWriter
+                if (!await DownloadHistorySqlWriter
                         .InsertAsync(connection, transaction, history, token)
-                        .ConfigureAwait(false);
-                }
-                catch (Microsoft.Data.Sqlite.SqliteException exception)
-                    when (exception.SqliteErrorCode == 19)
+                        .ConfigureAwait(false))
                 {
                     return DownloadStoreOperationResults.Conflict(task.Id, "already has history");
                 }
@@ -195,18 +190,28 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
                     }
                 }
 
-                try
-                {
-                    await DownloadHistorySqlWriter
-                        .InsertAsync(connection, transaction, history, token)
-                        .ConfigureAwait(false);
-                    return OperationResult.Success();
-                }
-                catch (Microsoft.Data.Sqlite.SqliteException exception)
-                    when (exception.SqliteErrorCode == 19)
+                if (await DownloadHistorySqlWriter.InsertAsync(connection, transaction, history, token)
+                        .ConfigureAwait(false))
                 {
                     return OperationResult.Success();
                 }
+
+                using var existing = connection.CreateCommand();
+                existing.Transaction = transaction;
+                existing.CommandText = DownloadHistoryRecordMapper.SelectColumns + "\n" + $"""
+                    WHERE h.id = @id AND h.cid = @cid
+                      AND {SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql}
+                    """;
+                existing.Parameters.AddWithValue("@id", history.Id.Value);
+                existing.Parameters.AddWithValue("@cid", history.Cid);
+                using var reader = await existing.ExecuteReaderAsync(token).ConfigureAwait(false);
+                if (!await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    return DownloadStoreOperationResults.Conflict(history.Id, "has no matching readable history");
+                }
+
+                _ = DownloadHistoryRecordMapper.Read(reader);
+                return OperationResult.Success();
             },
             cancellationToken);
     }

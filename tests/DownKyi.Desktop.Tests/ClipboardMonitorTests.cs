@@ -7,6 +7,49 @@ namespace DownKyi.Desktop.Tests;
 public sealed class ClipboardMonitorTests
 {
     [AvaloniaFact]
+    public Task FirstTextAfterAnEmptyClipboardIsNotDropped() =>
+        CheckFirstTextAsync(removeUnknownHandler: false);
+
+    [AvaloniaFact]
+    public Task RemovingAnUnregisteredHandlerDoesNotStopAnotherSubscriber() =>
+        CheckFirstTextAsync(removeUnknownHandler: true);
+
+    private static async Task CheckFirstTextAsync(bool removeUnknownHandler)
+    {
+        var directory = Directory.CreateTempSubdirectory("downkyi-clipboard-");
+        try
+        {
+            var settings = new SettingsStore(Path.Combine(directory.FullName, "settings.json"));
+            await using var settingsLifetime = settings.ConfigureAwait(true);
+            var samples = new Queue<string?>([null, "new", "new", null, "next"]);
+            var observed = new List<string>();
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var monitor = new AvaloniaClipboardMonitor(settings, () =>
+            {
+                if (!samples.TryDequeue(out var text)) return Task.FromResult<string?>("next");
+                if (samples.Count == 0) finished.TrySetResult();
+                return Task.FromResult(text);
+            });
+            monitor.SetEnabled(true);
+            monitor.Changed += (_, args) => observed.Add(args.Text);
+            if (removeUnknownHandler)
+            {
+                monitor.Changed -= OnOtherWindowChanged;
+            }
+
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)
+                .ConfigureAwait(true);
+            Assert.Equal(["new", "next"], observed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+
+        static void OnOtherWindowChanged(object? sender, ClipboardTextChangedEventArgs args) { }
+    }
+
+    [AvaloniaFact]
     public async Task DisabledMonitoringDoesNotReadAndDropsAnInFlightResult()
     {
         var directory = Directory.CreateTempSubdirectory("downkyi-clipboard-");

@@ -38,6 +38,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ILegacyUpgradeCoordinator _legacyUpgradeCoordinator;
     private readonly IDownloadRuntimeAvailability _downloadRuntimeAvailability;
     private readonly DownloadStoreRecoveryPresenter? _downloadStoreRecoveryPresenter;
+    private readonly DatabaseBackupPresenter? _databaseBackups;
     private readonly ILogger<MainWindowViewModel> _logger;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private readonly CancellationToken _lifetimeToken;
@@ -108,7 +109,10 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _lifetimeCancellation.Cancel();
 
         _notificationService.NotificationRaised -= NotificationServiceOnNotificationRaised;
-        _clipboardMonitor.Changed -= ClipboardMonitorOnChanged;
+        if (_activated)
+        {
+            _clipboardMonitor.Changed -= ClipboardMonitorOnChanged;
+        }
         _navigationService.NavigationChanged -= NavigationServiceOnNavigationChanged;
 
         _clipboardDebounceCancellation?.Cancel();
@@ -146,7 +150,8 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         IDownloadRuntimeAvailability downloadRuntimeAvailability,
         ILogger<MainWindowViewModel> logger,
         DownloadStoreRecoveryPresenter? downloadStoreRecoveryPresenter = null,
-        ContentDownloadBatchOwner? downloadConfirmations = null)
+        ContentDownloadBatchOwner? downloadConfirmations = null,
+        DatabaseBackupPresenter? databaseBackups = null)
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
@@ -160,6 +165,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
         _downloadRuntimeAvailability = downloadRuntimeAvailability
             ?? throw new ArgumentNullException(nameof(downloadRuntimeAvailability));
         _downloadStoreRecoveryPresenter = downloadStoreRecoveryPresenter;
+        _databaseBackups = databaseBackups;
         DownloadConfirmations = downloadConfirmations;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _lifetimeToken = _lifetimeCancellation.Token;
@@ -202,6 +208,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_lifetimeToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             MessageVisibility = true;
 
             _oldMessage = Message;
@@ -243,8 +254,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ClipboardMonitorOnChanged(object? sender, ClipboardTextChangedEventArgs e)
     {
-        var isListenClipboard = _settingsStore.Current.Basic.IsListenClipboard;
-        if (isListenClipboard != AllowStatus.Yes)
+        if (_lifetimeToken.IsCancellationRequested || _settingsStore.Current.Basic.IsListenClipboard != AllowStatus.Yes)
         {
             return;
         }
@@ -269,19 +279,22 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (cancellationToken.IsCancellationRequested || _lifetimeToken.IsCancellationRequested ||
+                _settingsStore.Current.Basic.IsListenClipboard != AllowStatus.Yes)
+            {
+                return;
+            }
+
             if (MainContent is ToolboxViewModel &&
                 _navigationService.GetActiveView(AppNavigationRegion.Toolbox) is BiliHelperViewModel)
             {
                 return;
             }
 
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                _searchService.BiliInput(
-                    text,
-                    AppRoute.Index,
-                    suppressDuplicateVideoNavigation: true);
-            }
+            _searchService.BiliInput(
+                text,
+                AppRoute.Index,
+                suppressDuplicateVideoNavigation: true);
         });
     }
 
@@ -305,7 +318,7 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private void StartStartupDialogs()
     {
-        if (_startupDialogsTask != null)
+        if (_lifetimeToken.IsCancellationRequested || _startupDialogsTask != null)
         {
             return;
         }
@@ -341,6 +354,11 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (_databaseBackups != null && legacyDiagnostic == null && downloadDiagnostic?.AllowsDownloadStoreReset != true)
+        {
+            await _databaseBackups.ShowPendingAsync(_lifetimeToken).ConfigureAwait(true);
+            if (_lifetimeToken.IsCancellationRequested) return;
+        }
         await CheckForUpdatesAsync().ConfigureAwait(true);
     }
 

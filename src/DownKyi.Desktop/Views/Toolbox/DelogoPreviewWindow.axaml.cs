@@ -34,7 +34,7 @@ internal partial class DelogoPreviewWindow : Window
     private bool _started;
     private bool _starting;
     private bool _playing;
-    private bool _hasEnded;
+    private long? _restartPosition;
     private bool _updatingTimeline;
     private bool _closed;
     private bool _pointerOverPreview;
@@ -135,7 +135,7 @@ internal partial class DelogoPreviewWindow : Window
         _started = false;
         _starting = false;
         _playing = false;
-        _hasEnded = false;
+        _restartPosition = null;
         PlayPauseButton.IsEnabled = false;
         Timeline.IsEnabled = false;
         SetPosition(0);
@@ -225,10 +225,9 @@ internal partial class DelogoPreviewWindow : Window
             return;
         }
 
-        if (_hasEnded)
+        if (_restartPosition is { } restartAt)
         {
             _model?.CancelPreviewRequest();
-            var restartAt = _position >= _duration ? 0 : _position;
             LoadVideo(restartAt, startPlaying: true, resetZoom: false);
             return;
         }
@@ -287,6 +286,7 @@ internal partial class DelogoPreviewWindow : Window
         if (_updatingTimeline || _session == null) return;
         if (_playing) PausePlayback();
         _position = (long)Math.Clamp(e.NewValue, 0, _duration);
+        if (_restartPosition.HasValue) _restartPosition = _position >= _duration ? 0 : _position;
         _model?.SetPreviewPosition(TimeSpan.FromMilliseconds(_position));
         UpdateTimeText();
         SchedulePreviewSeek();
@@ -375,7 +375,8 @@ internal partial class DelogoPreviewWindow : Window
             if (_session.State == VLCState.Ended)
             {
                 _playing = false;
-                _hasEnded = true;
+                _session.SetRendering(false);
+                _restartPosition = 0;
                 SetPosition(_duration);
                 SetPlayButton();
                 SchedulePreviewSeek();
