@@ -56,7 +56,12 @@ public sealed record NetworkApplicationSettings(
     int MaxDownloadLimit,
     AllowStatus IsHttpProxy,
     string HttpProxy,
-    int HttpProxyListenPort);
+    int HttpProxyListenPort)
+{
+    public static bool IsCustomProxyAddressValid(string? address) =>
+        string.IsNullOrWhiteSpace(address) ||
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+}
 
 public sealed record VideoApplicationSettings(
     int VideoCodecs,

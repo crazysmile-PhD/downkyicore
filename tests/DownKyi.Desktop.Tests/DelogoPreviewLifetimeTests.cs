@@ -24,6 +24,54 @@ namespace DownKyi.Desktop.Tests;
 public sealed class DelogoPreviewLifetimeTests
 {
     [AvaloniaFact]
+    public async Task CancelingAReplacementPickerCannotLeaveTheOldPreviewPermanentlyLoading()
+    {
+        var fixture = new Fixture();
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        var model = fixture.Child;
+        var original = await fixture.LoadPreviewAsync(fixture.PathFor("original.mp4")).ConfigureAwait(true);
+        var previous = model.ProgressText;
+        var replacement = model.LoadDroppedVideoAsync(fixture.PathFor("pending.mp4"));
+        var frame = await fixture.Runner.NextFrameAsync().ConfigureAwait(true);
+        Assert.NotEqual(previous, model.ProgressText);
+
+        await fixture.Select(null).WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.True(frame.Token.IsCancellationRequested);
+        await frame.SucceedAsync().ConfigureAwait(true);
+        await replacement.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Same(original, model.Source);
+        Assert.Equal(previous, model.ProgressText);
+    }
+
+    [AvaloniaFact]
+    public async Task LateProgressFromThePrecedingExportCannotReplaceCurrentProgress()
+    {
+        var fixture = new Fixture();
+        fixture.Runner.FrameSize = 160;
+        await using var cleanup = fixture.ConfigureAwait(true);
+        await fixture.EnterDelogoAsync().ConfigureAwait(true);
+        var model = fixture.Child;
+        await fixture.LoadPreviewAsync(fixture.PathFor("source.webm")).ConfigureAwait(true);
+        var first = fixture.StartDelogo();
+        var preceding = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        await preceding.SucceedAsync().ConfigureAwait(true);
+        await first.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        var second = fixture.StartDelogo();
+        var current = await fixture.Runner.NextDelogoAsync().ConfigureAwait(true);
+        current.Append!("frame= 10 time=00:00:01.00 speed=1.5x");
+        await DrainAsync().ConfigureAwait(true);
+        preceding.Append!("frame= 50 time=00:00:05.00 speed=1.5x");
+        await DrainAsync().ConfigureAwait(true);
+        var progress = model.ProgressText;
+        await current.SucceedAsync().ConfigureAwait(true);
+        await second.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Contains("00:00:01.00", progress, StringComparison.Ordinal);
+        Assert.DoesNotContain("00:00:05.00", model.Status, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public async Task FailedOrCanceledSelectionKeepsTheCompletePreviewAndReplacementDisposesItsBitmap()
     {
         var fixture = new Fixture();

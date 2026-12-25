@@ -8,6 +8,32 @@ namespace DownKyi.Tests;
 public sealed class ExtractMediaViewModelTests
 {
     [Fact]
+    public async Task CancelingThePickerPreservesTheCurrentExtractionBatch()
+    {
+        using var settings = new TestSettingsStore();
+        using var viewModel = new ExtractMediaViewModel(
+            new TestDesktopInteractionContext(), new StubFilePickerService(),
+            new FfmpegProcessor(settings.Store, NullLoggerFactory.Instance),
+            NullLogger<ExtractMediaViewModel>.Instance)
+        {
+            VideoPaths = ["first.mp4", "second.mp4"]
+        };
+        var paths = viewModel.VideoPaths;
+        var text = viewModel.VideoPathsStr;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var command = viewModel.SelectVideoCommand;
+        command.CanExecuteChanged += (_, _) =>
+        {
+            if (command.CanExecute(null)) completed.TrySetResult();
+        };
+
+        command.Execute(null);
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Same(paths, viewModel.VideoPaths);
+        Assert.Equal(text, viewModel.VideoPathsStr);
+    }
+
+    [Fact]
     public void VideoPathsPreservesBindingNameAndDisplayText()
     {
         using var settings = new TestSettingsStore();

@@ -8,6 +8,7 @@ using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
+using DownKyi.Utils;
 
 namespace DownKyi.Services.Download;
 
@@ -35,7 +36,8 @@ internal sealed class InteractiveDownloadStage(
             return DownloadStageResult.Success(Name);
         }
 
-        var name = Path.GetFileName(context.Input.OutputBasePath) + " - 互动影片-" + context.Input.StagingToken[..8];
+        var name = OutputFileName.AppendSuffix(
+            Path.GetFileName(context.Input.OutputBasePath), " - 互动影片-" + context.Input.StagingToken[..8]);
         var package = Path.Combine(context.StagingDirectory, name);
         try
         {

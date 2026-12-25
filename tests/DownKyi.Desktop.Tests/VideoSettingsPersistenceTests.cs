@@ -14,6 +14,101 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoSettingsPersistenceTests
 {
     [AvaloniaFact]
+    public async Task CoverAndMetadataEditsKeepLegacySubtitleChoiceUntilExplicitOptIn()
+    {
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        DesktopTestResources.EnsureProductThemeResources();
+        var path = Path.Combine(Path.GetTempPath(), $"downkyi-legacy-subtitles-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var store = new SettingsStore(path);
+            store.Update(s => s with
+            {
+                Video = s.Video with
+                {
+                    ShowDownloadSettings = false,
+                    Content = s.Video.Content with
+                    {
+                        DownloadSubtitle = true,
+                        PreferredSubtitleLanguage = DownKyi.Domain.Downloads.SubtitleLanguagePreference.Unspecified,
+                        PreferredSubtitleType = DownKyi.Domain.Downloads.SubtitleTypePreference.Ai
+                    }
+                }
+            });
+            var original = store.Current.Video.Content;
+            using var navigation = new AvaloniaNavigationService(
+                _ => throw new InvalidOperationException("Unexpected navigation."), action => action());
+            using var vm = new VideoViewModel(
+                new DesktopInteractionContext(new RecordingNotificationService(), navigation, new DialogStub()),
+                new SelectedFolderFilePicker("D:/DownKyi"), store, NullLogger<VideoViewModel>.Instance);
+            vm.OnNavigatedTo(new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsVideo,
+                AppRoute.Settings, null, new AppNavigationParameters()));
+            var view = new ViewVideo { DataContext = vm };
+            Assert.False(vm.DownloadSubtitle);
+            vm.DownloadCover = !original.DownloadCover;
+            vm.ContentSelectionChangedCommand.Execute(null);
+            vm.GenerateMovieMetadata = !original.GenerateMovieMetadata;
+            vm.GenerateMovieMetadataCommand.Execute(null);
+            var expected = original with
+            {
+                DownloadCover = !original.DownloadCover,
+                GenerateMovieMetadata = !original.GenerateMovieMetadata
+            };
+            Assert.Equal(expected, store.Current.Video.Content);
+            await store.FlushAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using var reopened = new SettingsStore(path);
+            Assert.Equal(expected, reopened.Current.Video.Content);
+
+            vm.DownloadSubtitle = true;
+            vm.ContentSelectionChangedCommand.Execute(null);
+            Assert.True(store.Current.Video.Content.DownloadSubtitle);
+            Assert.NotEqual(original.PreferredSubtitleLanguage, store.Current.Video.Content.PreferredSubtitleLanguage);
+            vm.DownloadSubtitle = false;
+            vm.ContentSelectionChangedCommand.Execute(null);
+            Assert.False(store.Current.Video.Content.DownloadSubtitle);
+            view.DataContext = null;
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task RemovingTheLastFileNameFieldPreservesTheLastValidTemplate()
+    {
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var path = Path.Combine(Path.GetTempPath(), $"downkyi-template-review-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var store = new SettingsStore(path);
+            store.Update(s => s with { Video = s.Video with { FileNameParts = [FileNamePart.MainTitle] } });
+            using var navigation = new AvaloniaNavigationService(
+                _ => throw new InvalidOperationException("Unexpected navigation."), action => action());
+            using var vm = new VideoViewModel(
+                new DesktopInteractionContext(new RecordingNotificationService(), navigation, new DialogStub()),
+                new SelectedFolderFilePicker("D:/DownKyi"), store, NullLogger<VideoViewModel>.Instance);
+            var nav = new AppNavigationContext(AppNavigationRegion.Settings, AppRoute.SettingsVideo,
+                AppRoute.Settings, null, new AppNavigationParameters());
+            vm.OnNavigatedTo(nav);
+            var part = Assert.Single(vm.SelectedFileName);
+            Assert.Equal(FileNamePart.MainTitle, part.Id);
+            vm.SelectedFileNameRightCommand.Execute(part);
+            Assert.Equal(FileNamePart.MainTitle, Assert.Single(vm.SelectedFileName).Id);
+            Assert.Equal([FileNamePart.MainTitle], store.Current.Video.FileNameParts);
+            await store.FlushAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using var reopened = new SettingsStore(path);
+            Assert.Equal([FileNamePart.MainTitle], reopened.Current.Video.FileNameParts);
+            vm.OnNavigatedTo(nav);
+            Assert.Equal(FileNamePart.MainTitle, Assert.Single(vm.SelectedFileName).Id);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [AvaloniaFact]
     public void FileNameTemplateLoadsWithoutWritingAndSavesEachEditOnce()
     {
         DesktopTestResources.EnsureDownloadProjectionResources();

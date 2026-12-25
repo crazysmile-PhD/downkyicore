@@ -26,6 +26,135 @@ internal enum LegacyImportFixture
 
 public sealed class LegacyDatabaseImportTests : IDisposable
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACompletedUpgradeDoesNotBringTheSameInstallationDatabaseBack(bool encrypted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var seed = CreateDatabase(encrypted, missingTable: false);
+        var oldRoot = Directory.CreateDirectory(Path.Combine(_directory, "installation", "Storage")).FullName;
+        var newRoot = Path.Combine(_directory, "profile", "Storage");
+        var original = Path.Combine(oldRoot, "Download.db");
+        var migrated = Path.Combine(newRoot, "Download.db");
+        File.Copy(seed, original);
+        File.Copy(seed + "-wal", original + "-wal");
+        DownKyi.Infrastructure.Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+        var service = new HistoryService();
+        var result = await CreateCoordinator(service).UpgradeDatabaseAsync(migrated, new ProgressRecorder(), token);
+        Assert.Equal(LegacyUpgradeOutcome.Completed, result.Outcome);
+        Assert.False(File.Exists(migrated));
+        Assert.True(File.Exists(original));
+
+        var backups = new DatabaseBackupStore(migrated, new SystemClock());
+        var pending = await backups.ListAsync(token);
+        Assert.Single(pending);
+        await backups.AcknowledgeAsync(pending, token);
+        Assert.Equal(1, await backups.ClearAsync(await backups.ListAsync(token), token));
+        Assert.Empty(await backups.ListAsync(token));
+
+        DownKyi.Infrastructure.Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+        Assert.False(File.Exists(migrated));
+        Assert.False(File.Exists(migrated + "-wal"));
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = encrypted ? new Uri(original).AbsoluteUri + "?cipher=sqlcipher&legacy=4" : original,
+            Password = encrypted ? LegacyKey : string.Empty,
+            Pooling = false
+        }.ToString());
+        await writer.OpenAsync(token);
+        using var cmd = writer.CreateCommand();
+        cmd.CommandText = "INSERT INTO wal_evidence VALUES ('new activity')";
+        await cmd.ExecuteNonQueryAsync(token);
+        DownKyi.Infrastructure.Storage.ApplicationDataPaths.CopyDirectoryIfMissing(oldRoot, newRoot);
+        Assert.True(File.Exists(migrated));
+        using var copy = new SqliteDatabase(migrated, encrypted ? LegacyKey : null);
+        copy.ExecuteQuery(command => command.CommandText = "SELECT COUNT(*) FROM wal_evidence", reader =>
+        {
+            Assert.True(reader.Read());
+            Assert.Equal(2, reader.GetInt32(0));
+        });
+    }
+
+    [Theory]
+    [InlineData("clean")]
+    [InlineData("quarantined")]
+    [InlineData("rejected")]
+    public async Task MigrationOnlyReportsSuccessForReadableHistory(string mode)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var legacy = CreateDatabase(encrypted: false, missingTable: false);
+        var path = Path.Combine(_directory, "review-destination.db");
+        var options = new DownKyi.Infrastructure.Downloads.SqliteDownloadTaskStoreOptions(path);
+        using var pool = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+            DefaultTimeout = 5
+        }.ToString());
+        try
+        {
+            using var destination = new DownKyi.Infrastructure.Downloads.SqliteDownloadTaskStore(options, new SystemClock());
+            await destination.InitializeAsync(token);
+            var service = DownloadHistoryService.CreateForSharedStore(destination);
+            var importer = new LegacyUpgradeCoordinator(TestLoginCookieStore.Empty, service,
+                new SystemClock(), NullLogger<LegacyUpgradeCoordinator>.Instance);
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Pooling = false,
+                Mode = SqliteOpenMode.ReadWrite
+            }.ToString());
+            await db.OpenAsync(token);
+            using var cmd = db.CreateCommand();
+            if (mode == "quarantined")
+            {
+                var blocker = Path.Combine(_directory, "Backup");
+                await File.WriteAllTextAsync(blocker, "fixture", token);
+                var partial = await importer.UpgradeDatabaseAsync(legacy, new ProgressRecorder(), token);
+                Assert.Equal(LegacyUpgradeOutcome.Failed, partial.Outcome);
+                Assert.True(File.Exists(legacy));
+                Assert.Single((await service.GetPageAsync(null, 100, token)).Items);
+                File.Delete(blocker);
+                cmd.CommandText = "UPDATE download_history SET published_artifacts = '{' WHERE id='legacy-01'";
+                Assert.Equal(1, await cmd.ExecuteNonQueryAsync(token));
+                Assert.Empty((await service.GetPageAsync(null, 100, token)).Items);
+                Assert.Single(await destination.GetQuarantinedRecordsAsync(token));
+                Assert.True((await service.ClearAsync(token)).IsSuccess);
+            }
+            if (mode == "rejected")
+            {
+                cmd.CommandText = """
+                    CREATE TRIGGER reject_fixture BEFORE INSERT ON download_history
+                    BEGIN SELECT RAISE(ABORT, 'fixture constraint'); END;
+                    """;
+                await cmd.ExecuteNonQueryAsync(token);
+            }
+
+            var result = await importer.UpgradeDatabaseAsync(legacy, new ProgressRecorder(), token);
+            if (mode == "rejected")
+            {
+                Assert.Equal(LegacyUpgradeOutcome.Failed, result.Outcome);
+                Assert.True(File.Exists(legacy));
+            }
+            else
+            {
+                Assert.Equal(LegacyUpgradeOutcome.Completed, result.Outcome);
+                Assert.False(File.Exists(legacy));
+                Assert.Single(Directory.GetFiles(Path.Combine(_directory, "Backup"), "*.db"));
+            }
+            cmd.CommandText = "SELECT COUNT(*) FROM download_history WHERE id='legacy-01'";
+            Assert.Equal(mode == "rejected" ? 0L : 1L, await cmd.ExecuteScalarAsync(token));
+            Assert.Equal(mode == "rejected" ? 0 : 1, (await service.GetPageAsync(null, 100, token)).Items.Count);
+        }
+        finally
+        {
+            SqliteConnection.ClearPool(pool);
+        }
+    }
+
     private static readonly string LegacyKey = LegacyUpgradeCoordinator.GetLegacyDatabasePassword();
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "downkyi-legacy-import", Guid.NewGuid().ToString("N"));
 

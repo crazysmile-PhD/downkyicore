@@ -197,7 +197,7 @@ internal class MyHistoryViewModel : ViewModelBase
             return;
         }
 
-        IsSelectAll = selectedMedia.Count == Medias.Count;
+        IsSelectAll = Medias.Count > 0 && selectedMedia.Count == Medias.Count;
     }
 
     private DownKyiAsyncDelegateCommand? _addToDownloadCommand;
@@ -324,6 +324,7 @@ internal class MyHistoryViewModel : ViewModelBase
                 Medias.AddRange(result.Medias);
             }
 
+            IsSelectAll = Medias.Count > 0 && Medias.All(media => media.IsSelected);
             _nextMax = result.NextMax;
             _nextViewAt = result.NextViewAt;
             _hasLoadedPage = true;

@@ -123,8 +123,8 @@ internal partial class NetworkViewModel : ViewModelBase
     private void ExecuteCustomNetworkProxyCommand(string parameter)
     {
         ApplyNetwork(
-            settings => settings with { CustomNetworkProxy = parameter },
-            settings => settings.CustomNetworkProxy == parameter);
+            settings => settings with { NetworkProxy = NetworkProxy, CustomNetworkProxy = parameter },
+            settings => settings.NetworkProxy == NetworkProxy && settings.CustomNetworkProxy == parameter);
     }
 
 

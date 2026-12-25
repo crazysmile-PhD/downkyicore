@@ -1,5 +1,5 @@
-using System.Globalization;
 using DownKyi.Application.Time;
+using DownKyi.Infrastructure.Storage.Database;
 using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Downloads;
@@ -12,21 +12,28 @@ internal static class DownloadStoreBackup
         IClock clock,
         CancellationToken cancellationToken)
     {
-        var backupDirectory = Path.Combine(Path.GetDirectoryName(databasePath) ?? ".", "Backup");
-        Directory.CreateDirectory(backupDirectory);
-        var timestamp = clock.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
-        var backupPath = Path.Combine(
-            backupDirectory,
-            $"{Path.GetFileName(databasePath)}.schema-{timestamp}.bak");
-        var connectionString = new SqliteConnectionStringBuilder
+        var backups = new DatabaseBackupStore(databasePath, clock);
+        var backupPath = backups.GetSchemaBackupPath();
+        cancellationToken.ThrowIfCancellationRequested();
+        var staged = $"{databasePath}.{Guid.NewGuid():N}.tmp";
+        try
         {
-            DataSource = backupPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Pooling = false
-        }.ToString();
-
-        using var backup = new SqliteConnection(connectionString);
-        await backup.OpenAsync(cancellationToken).ConfigureAwait(false);
-        source.BackupDatabase(backup);
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = staged,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Pooling = false
+            }.ToString();
+            using (var backup = new SqliteConnection(connectionString))
+            {
+                await backup.OpenAsync(cancellationToken).ConfigureAwait(false);
+                source.BackupDatabase(backup);
+            }
+            backups.PublishSchemaBackup(staged, backupPath, cancellationToken);
+        }
+        finally
+        {
+            File.Delete(staged);
+        }
     }
 }

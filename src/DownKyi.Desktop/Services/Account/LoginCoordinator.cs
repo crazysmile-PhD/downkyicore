@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Bilibili;
 using DownKyi.Application.Diagnostics;
+using DownKyi.Application.Lifetime;
 using DownKyi.Core.BiliApi.Login;
 using DownKyi.Core.BiliApi.Login.Models;
 using DownKyi.Core.BiliApi.Users;
@@ -36,7 +37,7 @@ internal sealed class LoginCoordinator : ILoginCoordinator
     private readonly IBilibiliApiClient _client;
     private readonly IBilibiliLoginSessionFactory _sessionFactory;
     private readonly object _sessionLock = new();
-    private readonly SemaphoreSlim _commitGate = new(1, 1);
+    private readonly AsyncOperationGate _commitGate = new(new SemaphoreSlim(1, 1));
     private IBilibiliLoginSession? _session;
     private int _disposed;
 

@@ -1,3 +1,4 @@
+using DownKyi.Application.Lifetime;
 using DownKyi.Application.Time;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
@@ -10,8 +11,8 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
     private readonly IDownloadTaskStore _store;
     private readonly IDownloadHistoryService _history;
     private readonly IClock _clock;
-    private readonly SemaphoreSlim _mutationGate = new(1, 1);
-    private bool _disposed;
+    private readonly AsyncOperationGate _mutationGate = new(new SemaphoreSlim(1, 1));
+    private volatile bool _disposed;
 
     public DownloadTaskApplicationService(
         IDownloadTaskStore store,
@@ -419,8 +420,8 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
             return;
         }
 
-        _mutationGate.Dispose();
         _disposed = true;
+        _mutationGate.Dispose();
     }
 
     private Task<OperationResult<DownloadTask>> MutateAsync(

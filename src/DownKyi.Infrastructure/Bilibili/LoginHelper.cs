@@ -9,7 +9,9 @@ namespace DownKyi.Infrastructure.Bilibili;
 public sealed class LoginHelper : IDisposable
 {
     private readonly Lock _gate = new();
+    private readonly AsyncLocal<LoginValidation?> _validation = new();
     private readonly LoginCredentialPersistence _persistence;
+    private long _loginRevision;
     private readonly ILoginCredentialStore _store;
     private ImmutableArray<DownKyiCookie> _cachedCookies = [];
     private bool _initialized;
@@ -110,13 +112,20 @@ public sealed class LoginHelper : IDisposable
 
     public bool SaveLoginInfoCookies(Uri redirectUri) => SaveLoginInfoCookies(ParseCookie(redirectUri));
 
-    public bool SaveLoginInfoCookies(IReadOnlyList<DownKyiCookie> cookies, CancellationToken cancellationToken = default)
+    public bool SaveLoginInfoCookies(IReadOnlyList<DownKyiCookie> cookies, CancellationToken cancellationToken = default) =>
+        SaveLoginInfoCookies(cookies, expectedRevision: null, cancellationToken);
+
+    private bool SaveLoginInfoCookies(IReadOnlyList<DownKyiCookie> cookies, long? expectedRevision,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cookies);
         lock (_gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (expectedRevision.HasValue && expectedRevision.Value != _loginRevision) return false;
             if (!_persistence.Save(cookies, cancellationToken)) return false;
             SetCache(cookies, LoginPersistenceStatus.Available);
+            _loginRevision++;
             return true;
         }
     }
@@ -128,32 +137,26 @@ public sealed class LoginHelper : IDisposable
     {
         ArgumentNullException.ThrowIfNull(cookies);
         ArgumentNullException.ThrowIfNull(validateAsync);
+        cancellationToken.ThrowIfCancellationRequested();
+        long revision;
+        lock (_gate) revision = _loginRevision;
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        ImmutableArray<DownKyiCookie> previous;
-        ImmutableArray<DownKyiCookie> candidate;
-        LoginPersistenceStatus previousStatus;
-        lock (_gate)
-        {
-            previous = _cachedCookies;
-            previousStatus = _status;
-            SetCache(cookies, LoginPersistenceStatus.Available);
-            candidate = _cachedCookies;
-        }
-        var committed = false;
+        var candidate = NormalizeCookies(cookies);
+        var preceding = _validation.Value;
+        var validation = new LoginValidation(BuildCookieHeader(candidate));
+        _validation.Value = validation;
         try
         {
             if (!await validateAsync(cancellationToken).ConfigureAwait(false)) return false;
-            cancellationToken.ThrowIfCancellationRequested();
-            committed = await Task.Run(() => SaveLoginInfoCookies(candidate, cancellationToken), cancellationToken).ConfigureAwait(false);
-            return committed;
         }
         finally
         {
-            if (!committed)
-            {
-                lock (_gate) SetCache(previous, previousStatus);
-            }
+            validation.Header = null;
+            _validation.Value = preceding;
         }
+
+        return await Task.Run(() => SaveLoginInfoCookies(candidate, revision, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public IReadOnlyList<DownKyiCookie> GetLoginInfoCookies()
@@ -167,6 +170,7 @@ public sealed class LoginHelper : IDisposable
 
     public string GetLoginInfoCookiesString()
     {
+        if (_validation.Value?.Header is { } header) return header;
         lock (_gate)
         {
             EnsureInitialized();
@@ -180,6 +184,7 @@ public sealed class LoginHelper : IDisposable
         {
             if (!_persistence.Delete()) return false;
             SetCache([], LoginPersistenceStatus.Missing);
+            _loginRevision++;
             return true;
         }
     }
@@ -210,15 +215,23 @@ public sealed class LoginHelper : IDisposable
 
     private void SetCache(IEnumerable<DownKyiCookie> cookies, LoginPersistenceStatus status)
     {
-        _cachedCookies = cookies.Where(cookie => !string.IsNullOrWhiteSpace(cookie.Name))
-            .Select(cookie => new DownKyiCookie(cookie.Name.Trim(),
-                cookie.IsWireValue ? cookie.Value : HttpUtility.UrlEncode(cookie.Value),
-                cookie.Domain, isWireValue: true))
-            .ToImmutableArray();
+        _cachedCookies = NormalizeCookies(cookies);
         _cachedCookieString = BuildCookieHeader(_cachedCookies);
         _status = status;
         _initialized = true;
     }
+
+    private sealed class LoginValidation(string header)
+    {
+        public volatile string? Header = header;
+    }
+
+    private static ImmutableArray<DownKyiCookie> NormalizeCookies(IEnumerable<DownKyiCookie> cookies) =>
+        cookies.Where(cookie => !string.IsNullOrWhiteSpace(cookie.Name))
+            .Select(cookie => new DownKyiCookie(cookie.Name.Trim(),
+                cookie.IsWireValue ? cookie.Value : HttpUtility.UrlEncode(cookie.Value),
+                cookie.Domain, isWireValue: true))
+            .ToImmutableArray();
 
     private static DownKyiCookie CloneCookie(DownKyiCookie cookie) =>
         new(cookie.Name, cookie.Value, cookie.Domain, cookie.IsWireValue);

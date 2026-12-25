@@ -24,7 +24,7 @@ internal class AlertService
     {
         var image = SystemIcon.Current.Info;
         var title = DictionaryResource.GetString("Info");
-        return ShowMessage(image, title, message, buttonNumber, cancellationToken);
+        return ShowMessage(image, title, message, buttonNumber, cancellationToken: cancellationToken);
     }
 
     public Task<AppDialogOutcome> ShowWarning(
@@ -34,7 +34,7 @@ internal class AlertService
     {
         var image = SystemIcon.Current.Warning;
         var title = DictionaryResource.GetString("Warning");
-        return ShowMessage(image, title, message, buttonNumber, cancellationToken);
+        return ShowMessage(image, title, message, buttonNumber, cancellationToken: cancellationToken);
     }
 
     public Task<AppDialogOutcome> ShowError(
@@ -43,7 +43,7 @@ internal class AlertService
     {
         var image = SystemIcon.Current.Error;
         var title = DictionaryResource.GetString("Error");
-        return ShowMessage(image, title, message, 1, cancellationToken);
+        return ShowMessage(image, title, message, 1, cancellationToken: cancellationToken);
     }
 
     public async Task<AppDialogOutcome> ShowMessage(
@@ -51,6 +51,8 @@ internal class AlertService
         string title,
         string message,
         int buttonNumber,
+        string? confirmLabel = null,
+        string? cancelLabel = null,
         CancellationToken cancellationToken = default)
     {
         var parameters = new Dictionary<string, object?>
@@ -60,6 +62,8 @@ internal class AlertService
             ["message"] = message,
             ["button_number"] = buttonNumber
         };
+        if (confirmLabel != null) parameters["confirm_label"] = confirmLabel;
+        if (cancelLabel != null) parameters["cancel_label"] = cancelLabel;
         var result = await _dialogService.ShowAsync(
             new AppDialogRequest(AppDialog.Alert, parameters),
             cancellationToken).ConfigureAwait(true);

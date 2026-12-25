@@ -84,17 +84,22 @@ internal sealed class PersonalMediaCoordinator : IPersonalMediaCoordinator
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var response = await _client.GetHistoryAsync(
-            max,
-            viewAt,
-            pageSize,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        var medias = MapHistoryPage(response?.List, DictionaryResource.GetString, cancellationToken);
-        return new HistoryPageSnapshot(
-            medias,
-            response?.Cursor?.Max ?? max,
-            response?.Cursor?.ViewAt ?? viewAt,
-            medias.Count > 0);
+        var visited = new HashSet<(long Max, long ViewAt)> { (max, viewAt) };
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var response = await _client.GetHistoryAsync(
+                max, viewAt, pageSize, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var medias = MapHistoryPage(response?.List, DictionaryResource.GetString, cancellationToken);
+            var next = (Max: response?.Cursor?.Max ?? 0, ViewAt: response?.Cursor?.ViewAt ?? 0);
+            var hasMore = response?.List is { Count: > 0 } && next != default && visited.Add(next);
+            if (medias.Count > 0 || !hasMore)
+            {
+                return new HistoryPageSnapshot(medias, next.Max, next.ViewAt, hasMore);
+            }
+
+            (max, viewAt) = next;
+        }
     }
 
     internal IReadOnlyList<HistoryMedia> MapHistoryPage(

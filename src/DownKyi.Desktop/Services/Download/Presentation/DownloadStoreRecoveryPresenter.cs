@@ -17,17 +17,20 @@ internal sealed class DownloadStoreRecoveryPresenter
 {
     private readonly IAppDialogService _dialogs;
     private readonly IDownloadStoreRecovery _recovery;
+    private readonly DatabaseBackupPresenter _backups;
     private readonly IApplicationLifecycle _applicationLifecycle;
     private readonly ILogger<DownloadStoreRecoveryPresenter> _logger;
 
     public DownloadStoreRecoveryPresenter(
         IAppDialogService dialogs,
         IDownloadStoreRecovery recovery,
+        DatabaseBackupPresenter backups,
         IApplicationLifecycle applicationLifecycle,
         ILogger<DownloadStoreRecoveryPresenter> logger)
     {
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _recovery = recovery ?? throw new ArgumentNullException(nameof(recovery));
+        _backups = backups;
         _applicationLifecycle = applicationLifecycle
             ?? throw new ArgumentNullException(nameof(applicationLifecycle));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -90,6 +93,7 @@ internal sealed class DownloadStoreRecoveryPresenter
             return;
         }
 
+        await _backups.ShowPendingAsync(cancellationToken).ConfigureAwait(true);
         if (!await _applicationLifecycle.RestartAsync(CancellationToken.None).ConfigureAwait(true))
         {
             await alert.ShowError(

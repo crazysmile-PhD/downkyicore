@@ -27,6 +27,7 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
     private readonly ILogger<DownloadTaskProjectionStore> _logger;
     private readonly CancellationToken _shutdownToken;
     private readonly Lock _presentationGate = new();
+    private readonly AsyncOperationGate _historyMutation = new(new SemaphoreSlim(1, 1));
     private Task _presentationUpdates = Task.CompletedTask;
     private readonly Dictionary<DownloadTaskId, PendingLiveProgress> _pendingProgress = new();
     private readonly Dictionary<DownloadTaskId, TaskCompletionSource> _pauseSignals = new();
@@ -136,6 +137,21 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
         while (cursor != null);
 
         return items;
+    }
+
+    internal async Task ApplyHistoryMutationAsync(Func<Task> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _historyMutation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            await change().ConfigureAwait(true);
+        }
+        finally
+        {
+            _historyMutation.Release();
+        }
     }
 
     public async Task ClearDownloadedAsync(CancellationToken cancellationToken = default)
@@ -281,6 +297,7 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             _pauseSignals.Clear();
         }
         _tasks.TaskChanged -= OnTaskChanged;
+        _historyMutation.Dispose();
         _downloadingProjections.Clear();
         _snapshots.Clear();
     }

@@ -12,6 +12,28 @@ namespace DownKyi.Desktop.Tests;
 public sealed class PersonalMediaReturnTests
 {
     [AvaloniaFact]
+    public async Task AppendingUnselectedHistoryClearsSelectAllWithoutDroppingPreviousSelection()
+    {
+        using var fixture = new Fixture();
+        fixture.Enter(AppRoute.MyHistory);
+        fixture.CompleteHistory(0, 10, "selected");
+        await DrainAsync().ConfigureAwait(true);
+        var page = fixture.History;
+        page.IsSelectAll = true;
+        page.SelectAllCommand.Execute(null);
+
+        page.LoadMoreCommand.Execute(null);
+        fixture.CompleteHistory(1, 20, "new");
+        await DrainAsync().ConfigureAwait(true);
+
+        Assert.True(page.Medias[0].IsSelected);
+        Assert.False(page.Medias[1].IsSelected);
+        Assert.False(page.IsSelectAll);
+        page.AddToDownloadCommand.Execute(null);
+        Assert.Equal("selected", Assert.Single(fixture.Downloads.Items).DisplayName);
+    }
+
+    [AvaloniaFact]
     public async Task HistoryCommandsSelectFromAnEmptySelectionAndSubmitOnlyRequestedRows()
     {
         using var fixture = new Fixture();

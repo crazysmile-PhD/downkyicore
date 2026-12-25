@@ -29,6 +29,61 @@ namespace DownKyi.Tests;
 
 public sealed class DownloadManagerCoordinatorTests
 {
+    [Fact]
+    public async Task ClosingTheStoreCannotTurnACommittedClearIntoADisposalFailure()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var dispatcher = new BlockingUiDispatcher();
+        using var manager = new CoordinatorContext(uiDispatcher: dispatcher);
+        var clear = manager.Coordinator.ClearDownloadedAsync(token);
+        try
+        {
+            await dispatcher.Invoked.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await manager.Storage.DisposeAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            dispatcher.Release();
+        }
+
+        await clear.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.Empty(manager.State.Downloaded);
+    }
+
+    [Fact]
+    public async Task ClearAfterDurableCompletionCannotResurrectAHistoryItemWaitingForTheUi()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var manager = new CoordinatorContext(useStaging: true);
+        using var settings = new TestSettingsStore();
+        var (item, context, staged) = await PrepareInteractivePackageAsync(manager, settings, token);
+        manager.State.AddDownloading(item);
+        context.ValidatedOutput = DownloadActionExecutionSummary.InteractivePackage(staged, alreadyPublished: false);
+        var files = new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance,
+            manager.Staging, manager.StateWriter, DownloadHistoryService.CreateForSharedStore(manager.Store));
+        var ui = new BlockingUiDispatcher();
+        var stage = new FinalizeStage(manager.Storage, manager.StateWriter,
+            new DownloadCompletionProjector(manager.State, manager.Storage, ui),
+            files, TimeProvider.System, NullLogger<FinalizeStage>.Instance);
+        var finish = stage.ExecuteAsync(context, token);
+        Task clear;
+        try
+        {
+            await ui.Invoked.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Single((await manager.Store.GetHistoryPageAsync(null, 10, token)).Items);
+            clear = manager.Coordinator.ClearDownloadedAsync(token);
+        }
+        finally
+        {
+            ui.Release();
+        }
+        Assert.True((await finish.WaitAsync(TimeSpan.FromSeconds(10), token)).IsSuccess);
+        await clear.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.Empty((await manager.Store.GetHistoryPageAsync(null, 10, token)).Items);
+        Assert.Empty(manager.State.Downloading);
+        Assert.Empty(manager.State.Downloaded);
+    }
+
     [Theory]
     [InlineData(false, false, false, false, false)]
     [InlineData(true, false, false, false, false)]
@@ -36,13 +91,19 @@ public sealed class DownloadManagerCoordinatorTests
     [InlineData(false, false, true, false, false)]
     [InlineData(false, false, true, true, false)]
     [InlineData(false, false, true, false, true)]
+    [InlineData(false, false, false, false, false, true)]
     public async Task InteractiveTaskPublishesOnlyCompletePackage(
-        bool failSecondSegment, bool panoramic, bool sidecars, bool failSidecar, bool assOnly)
+        bool failSecondSegment, bool panoramic, bool sidecars, bool failSidecar, bool assOnly, bool longTitle = false)
     {
         var token = TestContext.Current.CancellationToken;
         using var manager = new CoordinatorContext(useStaging: true);
         using var settings = new TestSettingsStore();
         var item = manager.CreateDownloadingItem("story", DownloadStatus.WaitForDownload);
+        if (longTitle)
+        {
+            item.DownloadBase.FilePath = Path.Combine(manager.DirectoryPath, "story" + new string('x', 245));
+        }
+
         item.DownloadBase.Bvid = "BV1fixture";
         item.DownloadBase.Cid = 10;
         item.DownloadBase.Avid = 1;
@@ -82,7 +143,7 @@ public sealed class DownloadManagerCoordinatorTests
 
         await pipeline.ExecuteAsync(taskId, token);
 
-        var packages = Directory.GetDirectories(manager.DirectoryPath, "story - 互动影片-*");
+        var packages = Directory.GetDirectories(manager.DirectoryPath, longTitle ? "story* - 互动影片-*" : "story - 互动影片-*");
         if (failSecondSegment || failSidecar)
         {
             Assert.Empty(packages);

@@ -5,6 +5,11 @@ using DownKyi.Application.Settings;
 
 namespace DownKyi.Services;
 
+internal interface IVideoNavigationTarget
+{
+    bool ShouldSuppressNavigation(VideoNavigationPayload payload);
+}
+
 internal class SearchService
 {
     private readonly IAppNavigationService _navigationService;
@@ -40,6 +45,13 @@ internal class SearchService
         if (request == null)
         {
             return false;
+        }
+
+        if (request.Parameter is VideoNavigationPayload { SuppressDuplicate: true } video &&
+            _navigationService.GetActiveView(AppNavigationRegion.Main) is IVideoNavigationTarget target &&
+            target.ShouldSuppressNavigation(video))
+        {
+            return true;
         }
 
         _navigationService.Navigate(request);

@@ -8,6 +8,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
 using DownKyi.Application.Downloads;
+using DownKyi.Application.Lifetime;
 using DownKyi.Domain.Downloads;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
     private ResumeRequest? _pendingResume;
     private readonly Dictionary<DownloadTaskId, ActiveDownloadExecution> _activeExecutions = [];
     private readonly Lock _schedulerSync = new();
-    private readonly SemaphoreSlim _schedulerIntentGate = new(1, 1);
+    private readonly AsyncOperationGate _schedulerIntentGate = new(new SemaphoreSlim(1, 1));
     private readonly Dictionary<DownloadTaskId, Task?> _pauseOwnedTasks = [];
     private readonly Queue<DownloadTaskId> _resumePriority = [];
     private Channel<DownloadTaskId>? _admissionQueue;
@@ -96,6 +97,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         lock (_schedulerSync)
         {
             Schedule(taskId);
+            _pauseOwnedTasks.Remove(taskId);
         }
 
         return Task.CompletedTask;
@@ -190,6 +192,7 @@ internal sealed class DownloadOrchestrator : IDownloadRuntime
         ActiveDownloadExecution? execution;
         lock (_schedulerSync)
         {
+            _pauseOwnedTasks.Remove(taskId);
             if (_pendingResume?.Id == taskId)
             {
                 _pendingResume.Completion.TrySetCanceled();

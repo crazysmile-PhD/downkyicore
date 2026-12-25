@@ -14,6 +14,75 @@ namespace DownKyi.Tests;
 public sealed class DownloadOrchestratorTests
 {
     [Fact]
+    public async Task ClosingWhilePauseIsPersistedLetsTheWorkerFinishPausing()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var id = Assert.Single(await context.AddQueuedTasksAsync(1));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var runtime = context.CreateOrchestrator(new RecordingExecutor((_, cancellation) =>
+        {
+            started.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+        }), workerCount: 1);
+        context.Tasks.TaskChanged += (_, change) =>
+        {
+            if (change.Snapshot?.Phase == DownloadPhase.Pausing) runtime.Dispose();
+            if (change.Snapshot?.Phase == DownloadPhase.Paused) paused.TrySetResult();
+        };
+
+        await runtime.StartAsync(token);
+        await runtime.EnqueueAsync(id, token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        try
+        {
+            await runtime.PauseAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        finally
+        {
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, id)).Phase);
+    }
+
+    [Fact]
+    public async Task ManualPauseAfterRequeueSupersedesEarlierGroupPause()
+    {
+        using var context = new OrchestratorContext();
+        var token = TestContext.Current.CancellationToken;
+        var id = Assert.Single(await context.AddQueuedTasksAsync(1));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var runtime = context.CreateOrchestrator(new RecordingExecutor(async (_, cancellation) =>
+        {
+            if (started.TrySetResult())
+            {
+                await WaitForPhaseAsync(context, id, DownloadPhase.Pausing).ConfigureAwait(false);
+                return;
+            }
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation).ConfigureAwait(false);
+        }), workerCount: 1);
+        await runtime.StartAsync(token);
+        try
+        {
+            await runtime.EnqueueAsync(id, token);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            await runtime.PauseAllAsync(token).WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, id)).Phase);
+            Assert.True(await context.StateWriter.TryQueueResumeAsync(id, token));
+            await runtime.EnqueueAsync(id, token);
+            var manual = await context.StateWriter.PauseAsync(id, token);
+            Assert.Equal(DownloadPhase.Paused, manual.Phase);
+            await runtime.ResumeAllAsync(token);
+            Assert.Equal(DownloadPhase.Paused, (await GetTaskAsync(context, id)).Phase);
+        }
+        finally
+        {
+            await runtime.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task IdleWorkerResumesOnceAndOwnsTheExecutionAfterTheCallerCancels()
     {
         using var context = new OrchestratorContext();

@@ -129,6 +129,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         string? backupPath = null;
         try
         {
+            var receipt = SqliteDatabase.GetMigrationReceiptPath(databasePath);
             {
                 using var database = OpenLegacyDatabase(databasePath, progress, cancellationToken);
                 if (!HasLegacyDownloads(database))
@@ -143,6 +144,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            SqliteDatabase.RecordMigration(receipt);
             File.Delete(databasePath);
             File.Delete(databasePath + "-wal");
             File.Delete(databasePath + "-shm");
@@ -497,12 +499,18 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
 
     private string BackupMigratedDatabase(SqliteDatabase database, string databasePath)
     {
-        var backupDirectory = Path.Combine(Path.GetDirectoryName(databasePath) ?? ".", "Backup");
-        Directory.CreateDirectory(backupDirectory);
-        var backupPath = Path.Combine(
-            backupDirectory,
-            $"{Path.GetFileNameWithoutExtension(databasePath)}_migrated_{Guid.NewGuid():N}{Path.GetExtension(databasePath)}");
-        database.CreateBackup(backupPath);
+        var backups = new DatabaseBackupStore(databasePath, _clock);
+        var backupPath = backups.GetMigrationBackupPath();
+        var staged = $"{databasePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            database.CreateBackup(staged);
+            File.Move(staged, backupPath);
+        }
+        finally
+        {
+            File.Delete(staged);
+        }
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformationMessage($"Legacy database snapshot preserved as {Path.GetFileName(backupPath)}.");

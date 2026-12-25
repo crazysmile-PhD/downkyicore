@@ -717,7 +717,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         if (_panStartPoint is { } panStart)
         {
             _pan = _panStartOffset + (point - panStart);
-            ClampPan();
+            UpdateViewport();
             InvalidateVisual();
             e.Handled = true;
             return true;
@@ -882,13 +882,10 @@ internal sealed class VideoFramePreview : Control, IDisposable
         }
         var previous = _pan;
         _pan += _edgePanVelocity;
-        ClampPan();
+        UpdateViewport();
         if (_pan == previous) StopEdgePan();
         else
         {
-            var delta = _pan - previous;
-            _imageDestRect = new Rect(_imageDestRect.X + delta.X, _imageDestRect.Y + delta.Y,
-                _imageDestRect.Width, _imageDestRect.Height);
             InvalidateVisual();
         }
     }
@@ -914,11 +911,8 @@ internal sealed class VideoFramePreview : Control, IDisposable
         var speed = x != 0 && y != 0 ? 3.5355339059 : 5;
         var previous = _pan;
         _pan += new Vector(x * speed, y * speed);
-        ClampPan();
-        var delta = _pan - previous;
-        if (delta == default) return;
-        _imageDestRect = new Rect(_imageDestRect.X + delta.X, _imageDestRect.Y + delta.Y,
-            _imageDestRect.Width, _imageDestRect.Height);
+        UpdateViewport();
+        if (_pan == previous) return;
         InvalidateVisual();
     }
 
@@ -939,6 +933,7 @@ internal sealed class VideoFramePreview : Control, IDisposable
         StopKeyboardPan();
         ZoomFactor = 1;
         _pan = default;
+        UpdateViewport();
         InvalidateVisual();
     }
 
@@ -957,18 +952,33 @@ internal sealed class VideoFramePreview : Control, IDisposable
         var centeredY = (Bounds.Height - size.Height * nextScale) / 2;
         _pan = new Vector(anchor.X - imagePoint.X * nextScale - centeredX,
             anchor.Y - imagePoint.Y * nextScale - centeredY);
-        ClampPan();
+        UpdateViewport();
         InvalidateVisual();
     }
 
-    private void ClampPan()
+    private void UpdateViewport()
     {
-        if (Source == null) return;
+        if (Source == null)
+        {
+            _imageDestRect = default;
+            _transformedWatermarkRect = null;
+            return;
+        }
         var scale = GetCurrentScale();
         var size = ImagePixelSize(Source);
         var maxX = Math.Max(0, (size.Width * scale - Bounds.Width) / 2);
         var maxY = Math.Max(0, (size.Height * scale - Bounds.Height) / 2);
         _pan = new Vector(Math.Clamp(_pan.X, -maxX, maxX), Math.Clamp(_pan.Y, -maxY, maxY));
+        var scaledSize = size * scale;
+        _imageDestRect = new Rect(
+            (Bounds.Width - scaledSize.Width) / 2 + _pan.X,
+            (Bounds.Height - scaledSize.Height) / 2 + _pan.Y,
+            scaledSize.Width,
+            scaledSize.Height);
+        _transformedWatermarkRect = (_pendingWatermarkRect ?? WatermarkRect) is { } rectangle
+            ? new Rect(_imageDestRect.X + rectangle.X * scale, _imageDestRect.Y + rectangle.Y * scale,
+                rectangle.Width * scale, rectangle.Height * scale)
+            : null;
     }
 
     private Rect _imageDestRect;
@@ -978,19 +988,10 @@ internal sealed class VideoFramePreview : Control, IDisposable
         ArgumentNullException.ThrowIfNull(context);
         base.Render(context);
 
-        var bounds = new Rect(0, 0, Bounds.Width, Bounds.Height);
-        var tBrush = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
         if (Source != null)
         {
             var sourceSize = ImagePixelSize(Source);
-            ClampPan();
-            var scale = CalculateScale(bounds.Size, sourceSize) * ZoomFactor;
-            var scaledSize = sourceSize * scale;
-            _imageDestRect = new Rect(
-                (bounds.Width - scaledSize.Width) / 2 + _pan.X,
-                (bounds.Height - scaledSize.Height) / 2 + _pan.Y,
-                scaledSize.Width,
-                scaledSize.Height);
+            UpdateViewport();
 
             context.DrawImage(Source, new Rect(Source.Size), _imageDestRect);
 
@@ -1005,27 +1006,20 @@ internal sealed class VideoFramePreview : Control, IDisposable
                 context.DrawRectangle(null, new Pen(Brushes.White, 1, dashStyle: DashStyle.Dash), region);
             }
 
-            if (ShowWatermarkRect && (_pendingWatermarkRect ?? WatermarkRect) is { } watermarkRect)
+            if (ShowWatermarkRect && _transformedWatermarkRect is { } watermarkRect)
             {
-                var scale2 = GetCurrentScale();
-                _transformedWatermarkRect = new Rect(
-                    _imageDestRect.X + watermarkRect.X * scale2,
-                    _imageDestRect.Y + watermarkRect.Y * scale2,
-                    watermarkRect.Width * scale2,
-                    watermarkRect.Height * scale2);
-
                 var pen = new Pen(WatermarkBrush, WatermarkThickness, dashStyle: DashStyle.Dash);
-                context.DrawRectangle(null, pen, _transformedWatermarkRect.Value);
+                context.DrawRectangle(null, pen, watermarkRect);
 
                 if (IsWatermarkInteractive)
                 {
-                    DrawResizeHandles(context, _transformedWatermarkRect.Value);
+                    DrawResizeHandles(context, watermarkRect);
                 }
             }
 
             if (_brushCursorPoint is { } cursor && MaskPaintingEnabled && !IsPanMode && !_temporaryPan && _panStartPoint == null)
             {
-                var diameter = (double.IsFinite(MaskBrushSize) ? Math.Clamp(MaskBrushSize, 1, 200) : 12) * scale;
+                var diameter = (double.IsFinite(MaskBrushSize) ? Math.Clamp(MaskBrushSize, 1, 200) : 12) * GetCurrentScale();
                 var ring = new Rect(cursor.X - diameter / 2, cursor.Y - diameter / 2, diameter, diameter);
                 context.DrawEllipse(null, new Pen(Brushes.Black, 3), ring);
                 context.DrawEllipse(null, new Pen(Brushes.White, 1), ring);

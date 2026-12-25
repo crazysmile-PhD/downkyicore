@@ -1,3 +1,5 @@
+using DownKyi.Infrastructure.Storage.Database;
+
 namespace DownKyi.Infrastructure.Storage;
 
 public static class ApplicationStorage
@@ -139,13 +141,15 @@ public static class ApplicationStorage
         }
 
         var cutoff = DateTime.UtcNow - maxAge;
-        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".tmp", ".bak", ".old" };
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Select(path => new FileInfo(path)))
+        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".tmp", ".old" };
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (file.Exists
                 && file.LastWriteTimeUtc < cutoff
                 && extensions.Contains(file.Extension)
+                && !DatabaseBackupStore.IsBackupPath(Path.GetRelativePath(directory, file.FullName))
                 && IsUnderRoot(file.FullName))
             {
                 TryDelete(file.FullName);

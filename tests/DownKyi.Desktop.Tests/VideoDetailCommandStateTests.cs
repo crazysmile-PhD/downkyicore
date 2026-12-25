@@ -28,6 +28,56 @@ namespace DownKyi.Desktop.Tests;
 public sealed class VideoDetailCommandStateTests
 {
     [AvaloniaFact]
+    public async Task ClipboardDuplicateKeepsTheActiveVideoAndDoesNotGrowNavigationHistory()
+    {
+        EnsureProductLanguageResources();
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(Path.GetTempPath(), $"downkyi-video-navigation-{Guid.NewGuid():N}.json");
+        try
+        {
+            using var settings = new SettingsStore(path);
+            var loads = new List<Task>();
+            using var navigation = new AvaloniaNavigationService(route =>
+            {
+                Assert.Equal(AppRoute.VideoDetail, route);
+                var workflow = new VideoDetailWorkflowCoordinatorStub
+                {
+                    DetailResult = VideoDetailParseResult.From(new VideoInfoView(),
+                        [new VideoSection { VideoPages = [new VideoPage { Cid = 1 }] }])
+                };
+                var page = new VideoDetailViewModel(new DesktopInteractionContextStub(),
+                    new ClipboardServiceStub(), settings, workflow, new VideoDetailDownloadCoordinatorStub(),
+                    NullLogger<VideoDetailViewModel>.Instance);
+                loads.Add(WaitUntilExecutableAfterDisabled(page.InputCommand));
+                return page;
+            }, static action => action());
+            var search = new SearchService(settings, navigation);
+            const string input = "BV17x411w7KC";
+            Assert.True(search.BiliInput(input, AppRoute.Index));
+            await Assert.Single(loads).WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            var first = Assert.IsType<VideoDetailViewModel>(navigation.GetActiveView(AppNavigationRegion.Main));
+            Assert.NotNull(first.UiState.VideoInfoView);
+
+            Assert.True(search.BiliInput(input, AppRoute.Index, suppressDuplicateVideoNavigation: true));
+            Assert.Same(first, navigation.GetActiveView(AppNavigationRegion.Main));
+            Assert.False(navigation.CanGoBack(AppNavigationRegion.Main));
+            await Assert.Single(loads).ConfigureAwait(true);
+
+            Assert.True(search.BiliInput(input, AppRoute.Index));
+            await loads[1].WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            var manual = navigation.GetActiveView(AppNavigationRegion.Main);
+            Assert.NotSame(first, manual);
+            Assert.True(search.BiliInput("BV1G1421D7mL", AppRoute.Index, suppressDuplicateVideoNavigation: true));
+            await loads[2].WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            Assert.NotSame(manual, navigation.GetActiveView(AppNavigationRegion.Main));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SubmittedDownloadReleasesVideoPageForAnotherTask()
     {
         EnsureProductLanguageResources();

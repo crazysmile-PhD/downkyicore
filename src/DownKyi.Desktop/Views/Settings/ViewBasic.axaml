@@ -136,7 +136,23 @@
                 Content="{DynamicResource ListenClipboard}"
                 Foreground="{DynamicResource SpaceInk}"
                 IsChecked="{Binding ListenClipboard, Mode=TwoWay}" />
-            <StackPanel Margin="10" />
+            <TextBlock Height="1" Margin="0,20,0,0" Background="{DynamicResource SpaceRule}" />
+            <StackPanel Margin="0,20,0,0" Spacing="8">
+                <TextBlock FontSize="{DynamicResource DownKyiFontSizeBody}" Foreground="{DynamicResource SpaceInk}" Text="{DynamicResource DatabaseBackups}" />
+                <TextBlock Foreground="{DynamicResource SpaceMuted}" TextWrapping="Wrap" Text="{DynamicResource DatabaseBackupRetention}" />
+                <WrapPanel Margin="0,4,0,0">
+                    <Button
+                        Name="OpenDatabaseBackupFolderButton"
+                        Margin="0,0,12,8"
+                        Command="{Binding DatabaseBackups.OpenFolderCommand}"
+                        Content="{DynamicResource OpenDatabaseBackupFolder}" />
+                    <Button
+                        Name="ClearDatabaseBackupsButton"
+                        Margin="0,0,0,8"
+                        Command="{Binding DatabaseBackups.ClearCommand}"
+                        Content="{DynamicResource ClearDatabaseBackups}" />
+                </WrapPanel>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

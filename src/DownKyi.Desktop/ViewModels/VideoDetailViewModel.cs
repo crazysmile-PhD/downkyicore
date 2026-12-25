@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 
 namespace DownKyi.ViewModels;
 
-internal sealed class VideoDetailViewModel : ViewModelBase
+internal sealed class VideoDetailViewModel : ViewModelBase, IVideoNavigationTarget
 {
     public const string Tag = "PageVideoDetail";
 
@@ -356,12 +356,14 @@ internal sealed class VideoDetailViewModel : ViewModelBase
         return icon;
     }
 
+    public bool ShouldSuppressNavigation(VideoNavigationPayload payload) =>
+        payload.SuppressDuplicate && UiState.VideoInfoView != null && _workflow.CurrentInput == payload.Input;
+
     public override void OnNavigatedTo(AppNavigationContext navigationContext)
     {
         ArgumentNullException.ThrowIfNull(navigationContext);
         UiState.DownloadManage = CreateDownloadManageIcon();
-        if (navigationContext.Parameter is VideoNavigationPayload payload
-            && (!payload.SuppressDuplicate || UiState.VideoInfoView == null || _workflow.CurrentInput != payload.Input))
+        if (navigationContext.Parameter is VideoNavigationPayload payload && !ShouldSuppressNavigation(payload))
         {
             InputCommand.Execute(payload.Input);
         }

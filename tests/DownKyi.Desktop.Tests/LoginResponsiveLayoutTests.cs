@@ -17,6 +17,116 @@ namespace DownKyi.Desktop.Tests;
 public sealed class LoginResponsiveLayoutTests
 {
     [AvaloniaFact]
+    public async Task ExpiredScanCannotCoverAnUnscannedReplacementCode()
+    {
+        var app = DesktopTestResources.EnsureProductThemeResources();
+        var fluent = new FluentTheme();
+        app.Styles.Insert(0, fluent);
+        using var coordinator = new ExpirySequence();
+        var renderer = new CountingRenderer();
+        using var viewModel = new LoginViewModel(new LoginInteractions(), coordinator,
+            renderer, NullLogger<LoginViewModel>.Instance);
+        var context = new AppNavigationContext(AppNavigationRegion.Main, AppRoute.Login,
+            AppRoute.Index, null, new AppNavigationParameters());
+        var view = new ViewLogin { DataContext = viewModel };
+        var window = new Window { Content = view, Width = 800, Height = 550 };
+        window.Show();
+        var image = view.FindControl<Image>("NameLoginQrCode")!;
+        var scan = view.FindControl<Border>("NameLoginQrCodeStatus")!;
+        var message = view.FindControl<TextBlock>("LoginScannedMessage")!;
+        var scannedFirst = false;
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LoginViewModel.LoginQrCodeStatus) && viewModel.LoginQrCodeStatus)
+                scannedFirst = renderer.RenderCount == 1;
+            if (e.PropertyName == nameof(LoginViewModel.LoginQrCode) && renderer.RenderCount == 2)
+                second.TrySetResult();
+        };
+        viewModel.OnNavigatedTo(context);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(viewModel.LoginQrCode);
+            var first = viewModel.LoginQrCode;
+            Assert.False(scan.IsVisible);
+            Assert.False(message.IsVisible);
+            Assert.False(viewModel.LoginQrCodeStatus);
+            Assert.Equal(1.0, viewModel.LoginQrCodeOpacity);
+            await second.Task.WaitAsync(TimeSpan.FromSeconds(12), TestContext.Current.CancellationToken)
+                .ConfigureAwait(true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(viewModel.LoginQrCode);
+            await coordinator.FreshUnscanned.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)
+                .ConfigureAwait(true);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(scannedFirst);
+            Assert.NotSame(first, viewModel.LoginQrCode);
+            Assert.Same(viewModel.LoginQrCode, image.Source);
+            Assert.False(scan.IsVisible);
+            Assert.False(message.IsVisible);
+            Assert.Equal(1, image.Opacity);
+            Assert.False(viewModel.LoginQrCodeStatus);
+            Assert.Equal(1, viewModel.LoginQrCodeOpacity);
+        }
+        finally
+        {
+            viewModel.OnNavigatedFrom(context);
+            window.Close();
+            app.Styles.Remove(fluent);
+        }
+        Assert.False(viewModel.LoginQrCodeStatus);
+        Assert.Equal(1.0, viewModel.LoginQrCodeOpacity);
+    }
+
+    private sealed class LoginInteractions : IDesktopInteractionContext, IUserNotificationService
+    {
+        public IUserNotificationService Notifications => this;
+        public IAppNavigationService Navigation => null!;
+        public IAppDialogService Dialogs => null!;
+        public event EventHandler<UserNotificationEventArgs>? NotificationRaised;
+        public void Show(string message) => NotificationRaised?.Invoke(this, new UserNotificationEventArgs(message));
+    }
+
+    private sealed class ExpirySequence : ILoginCoordinator
+    {
+        public TaskCompletionSource FreshUnscanned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _generation;
+        private int _poll;
+        public Task<LoginUrlOrigin?> RequestLoginUrlAsync(CancellationToken cancellationToken)
+        {
+            var id = ++_generation;
+            return Task.FromResult<LoginUrlOrigin?>(new LoginUrlOrigin
+            {
+                Data = new LoginUrl { QrCodeAddress = $"https://example.invalid/q/{id}", QrcodeKey = $"test-{id}" }
+            });
+        }
+        public Task<LoginStatusResult?> GetLoginStatusAsync(string qrcodeKey, CancellationToken cancellationToken)
+        {
+            var code = ++_poll switch { 1 => 86090, 2 => 86038, _ => 86101 };
+            if (_generation == 2 && code == 86101) FreshUnscanned.TrySetResult();
+            return Task.FromResult<LoginStatusResult?>(new LoginStatusResult(
+                new LoginStatus { Data = new LoginStatusData { Code = code } }, []));
+        }
+        public Task<bool> SaveLoginCookiesAsync(LoginStatusResult loginStatus, Uri redirectUri,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool> CommitLoginCookiesAsync(IReadOnlyList<DownKyiCookie> cookies,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
+    private sealed class CountingRenderer : ILoginQrCodeRenderer
+    {
+        public int RenderCount { get; private set; }
+        public Avalonia.Media.Imaging.Bitmap Render(Uri loginUri)
+        {
+            RenderCount++;
+            return new LoginQrCodeRenderer().Render(loginUri);
+        }
+    }
+
+    [AvaloniaFact]
     public void ResizingPreservesMaskedInputAndKeepsQrCodeReadableAcrossThemes()
     {
         var application = DesktopTestResources.EnsureProductThemeResources();

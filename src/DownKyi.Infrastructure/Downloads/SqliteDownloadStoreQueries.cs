@@ -3,6 +3,7 @@ using DownKyi.Application.Downloads;
 using DownKyi.Application.Settings;
 using DownKyi.Application.Time;
 using DownKyi.Domain.Downloads;
+using DownKyi.Domain.Results;
 using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Downloads;
@@ -185,11 +186,7 @@ internal sealed class SqliteDownloadStoreQueries(
             cursorOrder.Value = scanCursor?.Order ?? 0;
             var remainingCount = targetCount - items.Count;
             limit.Value = remainingCount;
-            var batch = await ReadHistoryManyAsync(
-                    connection,
-                    command,
-                    _clock.UtcNow,
-                    cancellationToken)
+            var batch = await ReadHistoryManyAsync(command, cancellationToken)
                 .ConfigureAwait(false);
             items.AddRange(batch.Records);
             if (batch.RowsRead < remainingCount)
@@ -232,11 +229,7 @@ internal sealed class SqliteDownloadStoreQueries(
             ORDER BY h.finished_timestamp DESC, h.id DESC
             """;
         command.Parameters.AddWithValue("@cid", cid);
-        var result = await ReadHistoryManyAsync(
-            connection,
-            command,
-            _clock.UtcNow,
-            cancellationToken).ConfigureAwait(false);
+        var result = await ReadHistoryManyAsync(command, cancellationToken).ConfigureAwait(false);
         return result.Records;
     }
 
@@ -259,23 +252,16 @@ internal sealed class SqliteDownloadStoreQueries(
             ORDER BY h.finished_timestamp DESC, h.id DESC
             """;
         command.Parameters.AddWithValue("@cids", JsonSerializer.Serialize(distinctCids));
-        var result = await ReadHistoryManyAsync(
-            connection,
-            command,
-            _clock.UtcNow,
-            cancellationToken).ConfigureAwait(false);
+        var result = await ReadHistoryManyAsync(command, cancellationToken).ConfigureAwait(false);
         return result.Records;
     }
 
-    private static async Task<(IReadOnlyList<DownloadHistoryRecord> Records, int RowsRead)>
-        ReadHistoryManyAsync(
-        SqliteConnection connection,
+    private async Task<(IReadOnlyList<DownloadHistoryRecord> Records, int RowsRead)> ReadHistoryManyAsync(
         SqliteCommand command,
-        DateTimeOffset quarantinedAtUtc,
         CancellationToken cancellationToken)
     {
         var records = new List<DownloadHistoryRecord>();
-        var corrupt = new List<(string RecordId, DownloadRecordCorruptException Error)>();
+        var corrupt = new List<string>();
         var rowsRead = 0;
         using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -287,27 +273,55 @@ internal sealed class SqliteDownloadStoreQueries(
                 {
                     records.Add(DownloadHistoryRecordMapper.Read(reader));
                 }
-                catch (DownloadRecordCorruptException exception)
+                catch (DownloadRecordCorruptException)
                 {
-                    corrupt.Add((recordId, exception));
+                    corrupt.Add(recordId);
                 }
             }
         }
 
-        foreach (var item in corrupt)
+        if (corrupt.Count > 0)
         {
-            await SqliteDownloadStoreQuarantine
-                .RecordAsync(
-                    connection,
-                    "download_history",
-                    item.RecordId,
-                    item.Error,
-                    quarantinedAtUtc,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            await _database.ExecuteImmediateTransactionAsync(
+                (connection, transaction, token) =>
+                    QuarantineCorruptHistoryAsync(connection, transaction, corrupt, _clock.UtcNow, token),
+                cancellationToken).ConfigureAwait(false);
         }
 
         return (records, rowsRead);
+    }
+
+    private static async Task<OperationResult> QuarantineCorruptHistoryAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        List<string> ids,
+        DateTimeOffset quarantinedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        using var query = connection.CreateCommand();
+        query.Transaction = transaction;
+        query.CommandText = DownloadHistoryRecordMapper.SelectColumns + "\nWHERE h.id = @id";
+        var id = query.Parameters.Add("@id", SqliteType.Text);
+        foreach (var recordId in ids)
+        {
+            id.Value = recordId;
+            try
+            {
+                using var reader = await query.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    _ = DownloadHistoryRecordMapper.Read(reader);
+                }
+            }
+            catch (DownloadRecordCorruptException exception)
+            {
+                await SqliteDownloadStoreQuarantine.RecordAsync(
+                    connection, "download_history", recordId, exception, quarantinedAtUtc, cancellationToken, transaction)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return OperationResult.Success();
     }
 
     private static async Task<IReadOnlyList<DownloadTask>> ReadManyAsync(

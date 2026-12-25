@@ -49,9 +49,9 @@ internal static class ImageLoader
         CancelPendingImageOperation(sender);
         var url = args.GetNewValue<string?>();
         sender.SetValue(NeedsLoadProperty, url != null);
+        sender.Source = null;
         if (url == null)
         {
-            sender.Source = null;
             return;
         }
 

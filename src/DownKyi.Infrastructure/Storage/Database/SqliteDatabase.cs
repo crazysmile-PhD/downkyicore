@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Storage.Database;
@@ -40,6 +41,54 @@ public sealed class SqliteDatabase : IDisposable
 
         using var reader = command.ExecuteReader();
         readAction(reader);
+    }
+
+    internal static bool HasCompletedMigration(string source, string target)
+    {
+        var fingerprint = MigrationFingerprint(source);
+        var receipt = ReceiptPath(target, fingerprint);
+        if (File.Exists(receipt)) return true;
+        if (!DatabaseBackupStore.HasMigrationSnapshot(target, fingerprint)) return false;
+        RecordMigration(receipt);
+        return true;
+    }
+
+    public static string GetMigrationReceiptPath(string databasePath) =>
+        ReceiptPath(databasePath, MigrationFingerprint(databasePath));
+
+    private static string ReceiptPath(string path, string fingerprint) => $"{path}.migrated-{fingerprint}";
+
+    public static void RecordMigration(string receipt)
+    {
+        if (File.Exists(receipt)) return;
+        using var marker = File.Open(receipt, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    internal static bool HasSameContents(string source, string target) =>
+        File.Exists(source) && File.Exists(target) && new FileInfo(source).Length == new FileInfo(target).Length &&
+        ComputePartHash(source).AsSpan().SequenceEqual(ComputePartHash(target));
+
+    private static byte[] ComputePartHash(string path)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        return SHA256.HashData(stream);
+    }
+
+    private static string MigrationFingerprint(string path)
+    {
+        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var part in new[] { path, path + "-wal", path + "-journal" })
+        {
+            if (!File.Exists(part))
+            {
+                fingerprint.AppendData([0]);
+                continue;
+            }
+
+            fingerprint.AppendData([1]);
+            fingerprint.AppendData(ComputePartHash(part));
+        }
+        return Convert.ToHexString(fingerprint.GetHashAndReset());
     }
 
     public void CreateBackup(string backupPath)

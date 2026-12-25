@@ -87,7 +87,7 @@ public sealed class DelogoLibVlcPlaybackSmokeTests
         }
     }
 
-    private static async Task EncodeVideoAsync(string raw, string video, CancellationToken token)
+    internal static async Task EncodeVideoAsync(string raw, string video, CancellationToken token)
     {
         var configuredExecutable = Environment.GetEnvironmentVariable("DOWNKYI_FFMPEG_SMOKE_PATH");
         var executable = string.IsNullOrWhiteSpace(configuredExecutable) ? "ffmpeg" : configuredExecutable;

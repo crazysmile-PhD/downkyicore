@@ -69,9 +69,16 @@ internal sealed class NetworkSettingsCoordinator : INetworkSettingsCoordinator
         ArgumentNullException.ThrowIfNull(update);
         ArgumentNullException.ThrowIfNull(isApplied);
 
-        var network = _settingsStore.Update(settings => settings with
+        var network = _settingsStore.Update(settings =>
         {
-            Network = update(settings.Network)
+            var candidate = update(settings.Network);
+            if (candidate.NetworkProxy == NetworkProxy.Custom &&
+                !NetworkApplicationSettings.IsCustomProxyAddressValid(candidate.CustomNetworkProxy))
+            {
+                return settings;
+            }
+
+            return settings with { Network = candidate };
         }).Network;
         var succeeded = isApplied(network);
         if (showFeedback)

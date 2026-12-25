@@ -92,6 +92,7 @@ internal sealed class FfmpegConcatRuntime
                     var processResult = await _processRunner
                         .RunAsync(command, ConcatTimeout, cancellationToken)
                         .ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (!processResult.Succeeded)
                     {
                         _logger.LogErrorMessage(processResult.FormatFailureDiagnostic(command.Operation));
@@ -110,6 +111,7 @@ internal sealed class FfmpegConcatRuntime
                         return FfmpegOperationResult.Failure("FFmpeg did not produce a non-empty output.", FfmpegOperationFailureKind.OutputInvalid);
                     }
 
+                    cancellationToken.ThrowIfCancellationRequested();
                     File.Move(temporaryOutput, outputFile, overwrite: overwriteDestination);
                     return new FfmpegOperationResult(
                         true,
