@@ -122,15 +122,16 @@ internal class FollowerViewModel : ViewModelBase
 
         try
         {
-            var data = await _friendRelationCoordinator
-                .LoadFollowerPageAsync(_mid, current, NumberInPage, cancellationToken)
-                .ConfigureAwait(true);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_loadCancellation?.Token != cancellationToken)
-            {
-                return;
-            }
-
+            var (pager, data) = await Pager.LoadAvailablePageAsync(current,
+                (page, token) => _friendRelationCoordinator.LoadFollowerPageAsync(_mid, page, NumberInPage, token),
+                result =>
+                {
+                    var count = (int)Math.Ceiling((double)(result?.Total ?? 0) / NumberInPage);
+                    return _settingsStore.Current.User?.Mid == _mid ? count : Math.Min(5, count);
+                },
+                cancellationToken).ConfigureAwait(true);
+            if (_loadCancellation?.Token != cancellationToken) return;
+            if (!ReferenceEquals(Pager, pager)) ReplacePager(pager);
             if (data?.List is not { Count: > 0 }) return;
 
             Contents.AddRange(data.List.Select(item => new FriendInfo(
@@ -143,8 +144,6 @@ internal class FollowerViewModel : ViewModelBase
                 Sign = item.Sign
             }));
 
-            var pageCount = (int)Math.Ceiling((double)data.Total / NumberInPage);
-            Pager.Count = _settingsStore.Current.User?.Mid == _mid ? pageCount : Math.Min(5, pageCount);
             ContentVisibility = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
