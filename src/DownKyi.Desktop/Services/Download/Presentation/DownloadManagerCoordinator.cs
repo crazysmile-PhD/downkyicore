@@ -250,17 +250,18 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
     private static bool IsDeleteFailure(Exception exception) =>
         exception is InvalidOperationException or IOException or TimeoutException;
 
-    public async Task ClearDownloadedAsync(CancellationToken cancellationToken = default)
-    {
-        await _storage.ClearDownloadedAsync(cancellationToken).ConfigureAwait(true);
-        lock (_downloadedHistoryLoadGate)
+    public Task ClearDownloadedAsync(CancellationToken cancellationToken = default) =>
+        _storage.ApplyHistoryMutationAsync(async () =>
         {
-            _historyGeneration++;
-            _historyCursor = null;
-            _loadedHistorySort = _downloadLists.FinishedSort;
-        }
-        await _uiDispatcher.InvokeAsync(_downloadLists.ClearDownloaded).ConfigureAwait(true);
-    }
+            await _storage.ClearDownloadedAsync(cancellationToken).ConfigureAwait(true);
+            lock (_downloadedHistoryLoadGate)
+            {
+                _historyGeneration++;
+                _historyCursor = null;
+                _loadedHistorySort = _downloadLists.FinishedSort;
+            }
+            await _uiDispatcher.InvokeAsync(_downloadLists.ClearDownloaded).ConfigureAwait(true);
+        }, cancellationToken);
 
     public Task LoadDownloadedHistoryAsync() => LoadDownloadedPageAsync(loadMore: false);
 

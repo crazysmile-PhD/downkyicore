@@ -80,20 +80,25 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
                 .MaximumBytesPerSecond,
             _timeProvider);
 
-        var completedTask = await _stateWriter.CompleteAsync(
-            context.TaskId,
-            completion,
-            cancellationToken).ConfigureAwait(true);
-        _logger.LogInformationMessage(
-            $"event=download.task.completed; task={DownloadDiagnosticLogger.ShortId(completedTask.Id.Value)}; " +
-            $"attempt={DownloadDiagnosticLogger.ShortId(completedTask.Output.StagingToken)}");
+        DownloadTask? completedTask = null;
         try
         {
-            await _completionProjector.ProjectAsync(context, completedTask).ConfigureAwait(true);
+            await _projectionStore.ApplyHistoryMutationAsync(async () =>
+            {
+                completedTask = await _stateWriter.CompleteAsync(
+                    context.TaskId, completion, cancellationToken).ConfigureAwait(true);
+                _logger.LogInformationMessage(
+                    $"event=download.task.completed; task={DownloadDiagnosticLogger.ShortId(completedTask.Id.Value)}; " +
+                    $"attempt={DownloadDiagnosticLogger.ShortId(completedTask.Output.StagingToken)}");
+                await _completionProjector.ProjectAsync(context, completedTask).ConfigureAwait(true);
+            }, cancellationToken).ConfigureAwait(true);
         }
         finally
         {
-            await _fileService.CleanupStagingAsync(completedTask).ConfigureAwait(true);
+            if (completedTask != null)
+            {
+                await _fileService.CleanupStagingAsync(completedTask).ConfigureAwait(true);
+            }
         }
 
         return DownloadStageResult.Success(Name);
