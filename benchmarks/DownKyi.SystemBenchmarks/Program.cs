@@ -203,6 +203,14 @@ internal static class Program
                 cancellationToken).ConfigureAwait(false));
         }
 
+        if (IsSelected(selectedScenario, "adaptive"))
+        {
+            results.AddRange(await AdaptiveTransferScenario.RunAsync(
+                Path.Combine(dataRoot, "adaptive"),
+                quick ? 1 : 3,
+                cancellationToken).ConfigureAwait(false));
+        }
+
         if (IsSelected(selectedScenario, "ffmpeg"))
         {
             results.AddRange(await FfmpegConcurrencyScenario.RunAsync(
