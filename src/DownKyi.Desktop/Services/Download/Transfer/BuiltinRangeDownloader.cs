@@ -201,7 +201,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         await using var storageLifetime = storage.ConfigureAwait(false);
         var sparse = resume
             ? (File.GetAttributes(storage.SafeFileHandle) & FileAttributes.SparseFile) != 0
-            : WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: true);
+            : _adaptive == null && WindowsSparseFile.TrySet(storage.SafeFileHandle, enabled: true);
         var state = resume
             ? await LoadResumeStateAsync(storage, probe.TotalBytes, probe.SupportsRanges, probe.ResourceIdentity, cancellationToken)
                 .ConfigureAwait(false)

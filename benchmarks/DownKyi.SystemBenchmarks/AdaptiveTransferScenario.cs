@@ -114,6 +114,7 @@ internal static class AdaptiveTransferScenario
             "Sequential fixed versus concurrent adaptive transfers. Includes new connections and probes. " +
             "Data range counts exclude probes. Body overlap measures the intersection of first-to-last read intervals. " +
             "Static segment target is the ceiling before per-file sizing. Coverage and content verified outside timing. " +
+            "On Windows, adaptive downloads use ordinary files and fixed downloads request sparse files. " +
             "Shared rate is a ceiling. Host CPU, timers and storage may limit throughput.");
     }
 

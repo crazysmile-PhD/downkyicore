@@ -34,6 +34,11 @@ public sealed class BuiltinRangeDownloaderTests
                 downloader.DownloadAsync(target, payload.Length, stop.Token));
             Assert.False(File.Exists(target));
 
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Equal(0, (int)(File.GetAttributes(target + ".download") & FileAttributes.SparseFile));
+            }
+
             BuiltinRangeChunk[] chunks;
             await using (var stream = File.OpenRead(target + ".download"))
             {

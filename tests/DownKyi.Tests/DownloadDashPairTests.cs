@@ -21,7 +21,8 @@ public sealed class DownloadDashPairTests
                 if (progress.DownloadedBytes == 5) await release.Task.WaitAsync(cancellation).ConfigureAwait(true);
                 saved.Add(progress.DownloadedBytes);
             },
-            token) { ResumeLengthHint = 100 };
+            token)
+        { ResumeLengthHint = 100 };
         using var pair = new DashTransferPair(2, 10, 90, static () => throw new InvalidOperationException());
         var audio = pair.Bind(request, true);
         var video = pair.Bind(request, false);
