@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -16,7 +15,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
     private readonly byte[] _payloadBlock;
     private readonly long _payloadLength;
     private readonly SimulatedLink? _link;
-    private readonly ConcurrentQueue<(long Start, long Length, long First, long Last)> _ranges = new();
+    private readonly ConcurrentQueue<(long Start, long Length)> _ranges = new();
     private Task? _acceptTask;
     private long _nextHandlerId;
 
@@ -33,15 +32,10 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
     }
 
     public Uri Address { get; private set; } = null!;
-    public string StrongETag => FormattableString.Invariant($"\"payload-{_payloadLength}\"");
 
-    public (long Start, long Length, long First, long Last)[] SnapshotRanges() => _ranges.ToArray();
-
-    public async Task<long[]> VerifyRangesAsync(
-        string file, CancellationToken cancellationToken, params LoopbackRangeServer[] mirrors)
+    public async Task<long[]> VerifyRangesAsync(string file, CancellationToken cancellationToken)
     {
-        var ranges = _ranges.Concat(mirrors.SelectMany(static mirror => mirror._ranges))
-            .OrderBy(static item => item.Start).ToArray();
+        var ranges = _ranges.OrderBy(static item => item.Start).ToArray();
         long next = 0;
         foreach (var range in ranges)
         {
@@ -147,6 +141,11 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                 var isPartial = request.RangeStart.HasValue;
                 if (_link != null)
                 {
+                    if (isPartial && end > 0 && !request.IsHead)
+                    {
+                        _ranges.Enqueue((start, responseLength));
+                    }
+
                     await Task.Delay(SimulatedLink.HeaderLatency, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -154,7 +153,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                     .Append(isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n")
                     .Append(CultureInfo.InvariantCulture, $"Content-Length: {responseLength}\r\n")
                     .Append("Accept-Ranges: bytes\r\n")
-                    .Append("ETag: ").Append(StrongETag).Append("\r\n")
+                    .Append(CultureInfo.InvariantCulture, $"ETag: \"payload-{_payloadLength}\"\r\n")
                     .Append("Content-Type: application/octet-stream\r\n")
                     .Append("Connection: close\r\n");
                 if (isPartial)
@@ -170,8 +169,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                     cancellationToken).ConfigureAwait(false);
                 if (!request.IsHead)
                 {
-                    await WritePayloadAsync(stream, start, responseLength, isPartial && end > 0, cancellationToken)
-                        .ConfigureAwait(false);
+                    await WritePayloadAsync(stream, start, responseLength, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -190,11 +188,8 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
         NetworkStream stream,
         long start,
         long length,
-        bool dataRange,
         CancellationToken cancellationToken)
     {
-        var first = 0L;
-        var rangeStart = start;
         var remaining = length;
         while (remaining > 0)
         {
@@ -204,12 +199,6 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
             {
                 count = Math.Min(count, _link.MaximumBlockBytes);
                 await _link.PaceAsync(count, cancellationToken).ConfigureAwait(false);
-                if (dataRange)
-                {
-                    var now = Stopwatch.GetTimestamp();
-                    if (first == 0) first = now;
-                    if (count == remaining) _ranges.Enqueue((rangeStart, length, first, now));
-                }
             }
 
             await stream.WriteAsync(_payloadBlock.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
