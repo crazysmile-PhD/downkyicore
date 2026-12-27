@@ -144,7 +144,10 @@ public sealed class LoopbackHttpServer : IAsyncDisposable
             requestNumber,
             method,
             pathAndQuery,
-            rangeStart) { RangeEnd = rangeEnd };
+            rangeStart)
+        {
+            RangeEnd = rangeEnd
+        };
         _requests.Enqueue(request);
         _firstRequestReceived.TrySetResult();
         var response = _responseFactory(request);
