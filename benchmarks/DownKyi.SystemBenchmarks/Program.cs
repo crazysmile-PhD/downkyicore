@@ -211,6 +211,14 @@ internal static class Program
                 cancellationToken).ConfigureAwait(false));
         }
 
+        if (IsSelected(selectedScenario, "multisource"))
+        {
+            results.AddRange(await MultiSourceTransferScenario.RunAsync(
+                Path.Combine(dataRoot, "multisource"),
+                quick ? 1 : 3,
+                cancellationToken).ConfigureAwait(false));
+        }
+
         if (IsSelected(selectedScenario, "ffmpeg"))
         {
             results.AddRange(await FfmpegConcurrencyScenario.RunAsync(
