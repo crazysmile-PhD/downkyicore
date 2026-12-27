@@ -288,13 +288,13 @@
     <system:String x:Key="ZeroMeansUnlimited">単位：KB/秒。0 は速度制限なし。</system:String>
     <system:String x:Key="SelectDownloader">ダウンローダー（再起動後に反映）：</system:String>
     <system:String x:Key="BuiltinDownloader">内蔵ダウンローダー</system:String>
-    <system:String x:Key="HighSpeedDownloadMode">高速ダウンロードモード（推奨の分割数と接続数）</system:String>
-    <system:String x:Key="HighSpeedDownloadModeTip">有効にすると、タスクごとに 16 本の接続を並行して使用します。</system:String>
+    <system:String x:Key="HighSpeedDownloadMode">適応型高速ダウンロードモード</system:String>
+    <system:String x:Key="HighSpeedDownloadModeTip">有効にすると、タスクごとの最大並列数が 16 に設定されます。上限は後から変更できます。実際のダウンロード速度に応じて並列数と分割サイズを調整します。DASH の音声と映像はこの上限を共有し、同時にダウンロードできます。</system:String>
     <system:String x:Key="IsHttpProxy">HTTPプロキシを使用する</system:String>
     <system:String x:Key="HttpProxy">プロキシアドレス：</system:String>
     <system:String x:Key="HttpProxyPort">ポート：</system:String>
     <system:String x:Key="MaxCurrentDownloads">同時ダウンロード数:</system:String>
-    <system:String x:Key="Split">最大スレッド数:</system:String>
+    <system:String x:Key="Split">タスクごとの最大並列数:</system:String>
     <system:String x:Key="MaxOverallDownloadLimit">グローバルなダウンロード速度制限</system:String>
     <system:String x:Key="MaxOverallDownloadLimitDescription">すべてのダウンロードタスクの合計速度を制限します。</system:String>
     <system:String x:Key="MaxDownloadLimit">単一タスクのダウンロード速度制限</system:String>

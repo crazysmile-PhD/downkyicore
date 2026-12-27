@@ -7,6 +7,7 @@ namespace DownKyi.Services.Download;
 
 internal sealed class BuiltinRangeSchedulingPolicy
 {
+    private const long MaximumBackupBytes = 20L * 1024 * 1024;
     private const double MinimumBytesPerSecond = 16 * 1024;
     private const double EstimatedBackupRateFactor = 0.75;
     private const double RequiredDurationReduction = 0.25;
@@ -33,7 +34,7 @@ internal sealed class BuiltinRangeSchedulingPolicy
         ArgumentOutOfRangeException.ThrowIfNegative(remainingBytes);
         lock (_gate)
         {
-            _budget ??= Math.Min(remainingBytes, Math.Max(BuiltinRangeDownloader.DefaultSegmentSize, remainingBytes / 10));
+            _budget ??= Math.Min(remainingBytes, Math.Max(MaximumBackupBytes, remainingBytes / 10));
         }
     }
 
@@ -86,7 +87,7 @@ internal sealed class BuiltinRangeSchedulingPolicy
         foreach (var sample in samples)
         {
             if (sample.Finished || !sample.NetworkWaiting || sample.Age < warmup ||
-                sample.RemainingBytes <= 0 || sample.RemainingBytes > BuiltinRangeDownloader.DefaultSegmentSize ||
+                sample.RemainingBytes <= 0 || sample.RemainingBytes > MaximumBackupBytes ||
                 sample.RemainingBytes > availableBytes)
             {
                 continue;

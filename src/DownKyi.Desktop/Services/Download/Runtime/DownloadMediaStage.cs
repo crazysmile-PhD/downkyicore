@@ -110,6 +110,13 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
+        if (context.Input.AdaptiveWorkerLimit > 1 && context.NeedsPendingAudio && context.NeedsPendingVideo &&
+            SelectAudio(context) is { } pendingAudio && SelectVideo(context) is { } pendingVideo)
+        {
+            return await DownloadDashPairAsync(context, pendingAudio, pendingVideo, cancellationToken)
+                .ConfigureAwait(true);
+        }
+
         if (context.NeedsPendingAudio)
         {
             var audio = SelectAudio(context);
@@ -147,6 +154,63 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         context.EnsureActive(cancellationToken);
+        return DownloadStageResult.Success(Name);
+    }
+
+    private async Task<OperationResult<DownloadStageResult>> DownloadDashPairAsync(
+        DownloadExecutionContext context,
+        PlayUrlDashVideo audio,
+        PlayUrlDashVideo video,
+        CancellationToken cancellationToken)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var pair = new DashTransferPair(context.Input.AdaptiveWorkerLimit, audio.ExpectedSize, video.ExpectedSize,
+            () => RefreshPlaybackAsync(context, lifetime.Token));
+        return await RunDashPairAsync(context, audio, video, pair, lifetime, cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task<OperationResult<DownloadStageResult>> RunDashPairAsync(
+        DownloadExecutionContext context,
+        PlayUrlDashVideo audio,
+        PlayUrlDashVideo video,
+        DashTransferPair pair,
+        CancellationTokenSource lifetime,
+        CancellationToken cancellationToken)
+    {
+        _presenter.ShowTransferActivity(context, TransferKey(context, audio), isAudio: true, TransferKey(context, video));
+        var audioTask = DownloadMediaFileAsync(context, audio, true,
+            playUrl => SelectAudio(context, playUrl), lifetime.Token, pair);
+        var videoTask = DownloadMediaFileAsync(context, video, false,
+            playUrl => SelectVideo(context, playUrl), lifetime.Token, pair);
+        var first = await Task.WhenAny(audioTask, videoTask).ConfigureAwait(true);
+        if (!first.IsCompletedSuccessfully || !(await first.ConfigureAwait(true)).IsSuccess)
+        {
+            var stopped = Task.WhenAll(audioTask, videoTask, lifetime.CancelAsync());
+            try
+            {
+                await stopped.ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (stopped.IsCanceled && !cancellationToken.IsCancellationRequested)
+            {
+                await pair.PersistAsync(cancellationToken).ConfigureAwait(true);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var failed = await first.ConfigureAwait(true);
+            return OperationResult.Failure<DownloadStageResult>(failed.Error!);
+        }
+
+        var results = await Task.WhenAll(audioTask, videoTask).ConfigureAwait(true);
+        context.EnsureActive(cancellationToken);
+        if (!results[0].TryGetValue(out var audioTransfer) || !results[1].TryGetValue(out var videoTransfer))
+        {
+            return OperationResult.Failure<DownloadStageResult>(results[0].Error ?? results[1].Error!);
+        }
+
+        context.AudioFile = audioTransfer.FilePath;
+        context.AudioTransferKey = audioTransfer.Key;
+        context.VideoFile = videoTransfer.FilePath;
+        context.VideoTransferKey = videoTransfer.Key;
         return DownloadStageResult.Success(Name);
     }
 
@@ -199,7 +263,8 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         PlayUrlDashVideo? media,
         bool isAudio,
         Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DashTransferPair? pair = null)
     {
         if (media == null)
         {
@@ -226,7 +291,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         var fileName = Guid.NewGuid().ToString("N");
-        var key = context.TransferKeyPrefix + DownloadTransferKey.Create(media.Id, media.Codecs);
+        var key = TransferKey(context, media);
         var snapshot = _projectionStore.GetRequiredSnapshot(context.TaskId);
         if (snapshot.Plan.TransferFiles.TryGetValue(key, out var existingFileName))
         {
@@ -268,7 +333,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 cancellationToken).ConfigureAwait(true);
         }
 
-        _presenter.ShowTransferActivity(context, key, isAudio);
+        if (pair == null) _presenter.ShowTransferActivity(context, key, isAudio);
         var targetFile = Path.Combine(path, fileName);
         var transferRequest = DownloadTransferRequestFactory.Create(
                 context.TaskId,
@@ -281,11 +346,25 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                 _stateWriter,
                 () => context.EnsureActive(cancellationToken),
                 cancellationToken);
+        if (pair != null)
+        {
+            transferRequest = pair.Bind(transferRequest, isAudio);
+        }
+        else if (context.Input.AdaptiveWorkerLimit > 0)
+        {
+            transferRequest = transferRequest with
+            {
+                AdaptiveSession = new AdaptiveDownloadSession(context.Input.AdaptiveWorkerLimit, TimeProvider.System)
+            };
+        }
+
         var result = await _transferCoordinator.TransferAsync(transferRequest, cancellationToken, canRefreshPlayback: true)
             .ConfigureAwait(true);
         if (result.RefreshPlayback)
         {
-            var refresh = await RefreshMediaAsync(context, selectRefreshedMedia, cancellationToken).ConfigureAwait(true);
+            var playback = await (pair?.RefreshAsync() ?? RefreshPlaybackAsync(context, cancellationToken))
+                .ConfigureAwait(true);
+            var refresh = SelectRefreshedMedia(playback, selectRefreshedMedia);
             if (!refresh.TryGetValue(out var refreshedMedia))
             {
                 var error = refresh.Error!;
@@ -369,21 +448,30 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         PlayUrl? playUrl)
         => DownloadMediaContract.SelectVideo(context, playUrl);
 
-    private async Task<OperationResult<PlayUrlDashVideo>> RefreshMediaAsync(
+    private static string TransferKey(DownloadExecutionContext context, PlayUrlDashVideo media) =>
+        context.TransferKeyPrefix + DownloadTransferKey.Create(media.Id, media.Codecs);
+
+    private async Task<OperationResult<PlayUrl>> RefreshPlaybackAsync(
         DownloadExecutionContext context,
-        Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia,
         CancellationToken cancellationToken)
     {
         _logger.LogInformationMessage(
             $"event=download.playback.refresh; task={DownloadDiagnosticLogger.ShortId(context.TaskId.Value)}; " +
             $"attempt={DownloadDiagnosticLogger.ShortId(context.Input.StagingToken)}");
         var playback = await _playbackResolver.ResolveAsync(context, cancellationToken).ConfigureAwait(true);
+        if (playback.TryGetValue(out var refreshed)) context.PlayUrl = refreshed;
+        return playback;
+    }
+
+    private static OperationResult<PlayUrlDashVideo> SelectRefreshedMedia(
+        OperationResult<PlayUrl> playback,
+        Func<PlayUrl, PlayUrlDashVideo?> selectRefreshedMedia)
+    {
         if (!playback.TryGetValue(out var playUrl))
         {
             return OperationResult.Failure<PlayUrlDashVideo>(playback.Error!);
         }
 
-        context.PlayUrl = playUrl;
         var media = selectRefreshedMedia(playUrl);
         if (media == null)
         {

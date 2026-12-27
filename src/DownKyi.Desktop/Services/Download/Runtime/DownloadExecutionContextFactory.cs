@@ -115,7 +115,8 @@ internal sealed class DownloadExecutionContextFactory
             (Core.BiliApi.VideoStream.PlayStreamType)task.Plan.StreamType,
             task.Plan.NfoRequest,
             settings.Video,
-            danmakuSettings);
+            danmakuSettings,
+            settings.Network.HighSpeedDownloadMode == AllowStatus.Yes ? settings.Network.Split : 0);
     }
 
     private static DanmakuOutputFormat ResolveDanmakuOutputFormat(

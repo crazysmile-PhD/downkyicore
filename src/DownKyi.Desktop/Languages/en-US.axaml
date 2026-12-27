@@ -288,13 +288,13 @@
     <system:String x:Key="ZeroMeansUnlimited">Unit: KB/s; 0 means no limit</system:String>
     <system:String x:Key="SelectDownloader">Downloader (requires restart):</system:String>
     <system:String x:Key="BuiltinDownloader">Built-in downloader</system:String>
-    <system:String x:Key="HighSpeedDownloadMode">High-speed mode (recommended segments and connections)</system:String>
-    <system:String x:Key="HighSpeedDownloadModeTip">Uses 16 parallel connections per task when enabled.</system:String>
+    <system:String x:Key="HighSpeedDownloadMode">Adaptive high-speed downloads</system:String>
+    <system:String x:Key="HighSpeedDownloadModeTip">Turning this on sets the limit to 16 parallel segments per task. You can change it later. The downloader adjusts the number and size of parallel segments based on download speed. DASH audio and video can download together and share the limit.</system:String>
     <system:String x:Key="IsHttpProxy">Use HTTP proxy</system:String>
     <system:String x:Key="HttpProxy">Proxy address:</system:String>
     <system:String x:Key="HttpProxyPort">Port:</system:String>
     <system:String x:Key="MaxCurrentDownloads">Number of simultaneous downloads:</system:String>
-    <system:String x:Key="Split">Maximum number of threads:</system:String>
+    <system:String x:Key="Split">Max. parallel segments per task:</system:String>
     <system:String x:Key="MaxOverallDownloadLimit">Global download speed limit</system:String>
     <system:String x:Key="MaxOverallDownloadLimitDescription">Limit the combined speed of all download tasks</system:String>
     <system:String x:Key="MaxDownloadLimit">Single task download speed limit</system:String>

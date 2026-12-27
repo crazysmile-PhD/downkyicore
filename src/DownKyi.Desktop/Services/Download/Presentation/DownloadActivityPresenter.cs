@@ -347,15 +347,18 @@ internal sealed class DownloadActivityPresenter
     public void ShowTransferActivity(
         DownloadExecutionContext context,
         string transferKey,
-        bool isAudio)
+        bool isAudio,
+        string? pairedTransferKey = null)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var resuming = context.Input.TransferFiles.ContainsKey(transferKey) &&
-            !context.Input.CompletedTransferKeys.Contains(transferKey, StringComparer.Ordinal);
+        bool IsResuming(string key) => context.Input.TransferFiles.ContainsKey(key) &&
+            !context.Input.CompletedTransferKeys.Contains(key, StringComparer.Ordinal);
+        var resuming = IsResuming(transferKey) || pairedTransferKey != null && IsResuming(pairedTransferKey);
         _projectionStore.UpdatePresentation(context.TaskId, downloading =>
         {
             downloading.DownloadStatusTitle = DictionaryResource.GetString("WhileDownloading");
-            downloading.DownloadContent = DictionaryResource.GetString(isAudio ? "DownloadingAudio" : "DownloadingVideo");
+            downloading.DownloadContent = DictionaryResource.GetString(pairedTransferKey != null
+                ? "DownloadAudioAndVideo" : isAudio ? "DownloadingAudio" : "DownloadingVideo");
             if (!resuming)
             {
                 downloading.DownloadingFileSize = string.Empty;

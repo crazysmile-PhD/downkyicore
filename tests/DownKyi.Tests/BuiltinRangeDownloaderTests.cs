@@ -13,6 +13,99 @@ namespace DownKyi.Tests;
 
 public sealed class BuiltinRangeDownloaderTests
 {
+    [Fact]
+    public async Task AdaptiveCancellationResumesOnlyMissingBytesWithDifferentConcurrency()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var payload = new byte[8 * 1024 * 1024 + 119];
+        RandomNumberGenerator.Fill(payload);
+        var directory = CreateTemporaryDirectory("adaptive-resume");
+        var target = Path.Combine(directory, "media.bin");
+        try
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var first = new RangePayloadHandler(payload, requiredConcurrentReads: 2);
+            using var downloader = CreateDownloader(first, 4, BuiltinRangeDownloader.DefaultSegmentSize,
+                progress: (bytes, _) =>
+                {
+                    if (bytes >= 1024 * 1024) stop.Cancel();
+                }, adaptiveSession: new AdaptiveDownloadSession(4, TimeProvider.System));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                downloader.DownloadAsync(target, payload.Length, stop.Token));
+            Assert.False(File.Exists(target));
+
+            BuiltinRangeChunk[] chunks;
+            await using (var stream = File.OpenRead(target + ".download"))
+            {
+                (chunks, _) = await BuiltinRangeCheckpoint.ReadAsync(stream, payload.Length, token);
+            }
+            var retained = chunks.Sum(static chunk => chunk.Position);
+            Assert.InRange(retained, 1024 * 1024, payload.LongLength - 1);
+            using var second = new RangePayloadHandler(payload);
+            using var resumed = CreateDownloader(second, 2, BuiltinRangeDownloader.DefaultSegmentSize,
+                adaptiveSession: new AdaptiveDownloadSession(2, TimeProvider.System));
+            await resumed.DownloadAsync(target, payload.Length, token);
+            Assert.Equal(payload.Length - retained, second.ChunkRanges.Sum(static range => range.End - range.Start + 1));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ResumeDoesNotPreopenTheEntireUnassignedTail()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var payload = new byte[4 * 1024 * 1024 + 5];
+        RandomNumberGenerator.Fill(payload);
+        var directory = CreateTemporaryDirectory("adaptive-open");
+        var target = Path.Combine(directory, "media.bin");
+        try
+        {
+            await WriteSingleChunkPartialAsync(target, payload, ResourceIdentity("\"resource-v1\""), 8192);
+            var session = new AdaptiveDownloadSession(4, TimeProvider.System);
+            var opening = await BuiltinRangeOpening.PrepareAsync(target, MediaAddress.AbsoluteUri,
+                payload.LongLength, 4, token, initialSegmentBytes: session.SegmentBytes);
+            await using var lifetime = opening.ConfigureAwait(true);
+            Assert.Null(opening.Range);
+            using var source = new RangePayloadHandler(payload, requiredConcurrentReads: 2);
+            using var downloader = CreateDownloader(source, 4, BuiltinRangeDownloader.DefaultSegmentSize,
+                opening: opening, adaptiveSession: session);
+            await downloader.DownloadAsync(target, payload.Length, token);
+            Assert.True(source.MaximumConcurrentReads >= 2);
+            Assert.Equal(payload.Length - 8192L, source.ChunkRanges.Sum(static r => r.End - r.Start + 1));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AdaptiveDownloadWithoutValidatorNeverSplitsTheResource()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var payload = new byte[3 * 1024 * 1024];
+        var directory = CreateTemporaryDirectory("adaptive-single");
+        var target = Path.Combine(directory, "media.bin");
+        try
+        {
+            using var source = new RangePayloadHandler(payload, entityTag: null);
+            using var downloader = CreateDownloader(source, 16, BuiltinRangeDownloader.DefaultSegmentSize,
+                adaptiveSession: new AdaptiveDownloadSession(16, TimeProvider.System));
+            await downloader.DownloadAsync(target, payload.Length, token);
+            Assert.Equal([(0L, payload.LongLength - 1)], source.ChunkRanges);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(0, 1, 0)]
     [InlineData(0, 3, 0)]
@@ -1627,7 +1720,8 @@ public sealed class BuiltinRangeDownloaderTests
         Action<int>? planCreated = null,
         ILogger? logger = null,
         Action<long, long>? progress = null,
-        BuiltinRangeOpening? opening = null)
+        BuiltinRangeOpening? opening = null,
+        AdaptiveDownloadSession? adaptiveSession = null)
     {
         return new BuiltinRangeDownloader(
             handler,
@@ -1644,7 +1738,8 @@ public sealed class BuiltinRangeDownloaderTests
             disposeHandler: false,
             bandwidthLimiter: bandwidthLimiter,
             planCreated: planCreated,
-            opening: opening);
+            opening: opening,
+            adaptiveSession: adaptiveSession);
     }
 
     private static byte[] CreatePayload(int length) =>

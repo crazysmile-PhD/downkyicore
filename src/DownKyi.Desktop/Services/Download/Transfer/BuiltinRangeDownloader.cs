@@ -40,6 +40,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     private readonly long _segmentSize;
     private readonly DownloadBandwidthLimiter.TransferLease? _bandwidthLimiter;
     private readonly BuiltinRangeSchedulingPolicy _schedulingPolicy;
+    private readonly AdaptiveDownloadSession? _adaptive;
     private TimeProvider Clock => _schedulingPolicy.Clock;
     private bool _disposed;
 
@@ -58,10 +59,12 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         Action<bool>? networkReadStateChanged = null,
         Action<int>? networkBytesReceived = null,
         BuiltinRangeSchedulingPolicy? schedulingPolicy = null,
-        BuiltinRangeOpening? opening = null)
+        BuiltinRangeOpening? opening = null,
+        AdaptiveDownloadSession? adaptiveSession = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         _opening = opening;
+        _adaptive = adaptiveSession;
         _address = address ?? throw new ArgumentNullException(nameof(address));
         _headers = headers ?? throw new ArgumentNullException(nameof(headers));
         ArgumentOutOfRangeException.ThrowIfLessThan(parallelCount, 1);
@@ -116,10 +119,18 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                 $"Built-in range transfer was rejected by the media server; " +
                 $"fallback=sequential; {(diagnosticContext == null ? string.Empty : diagnosticContext + "; ")}{exception.FormatDiagnostic()}");
             if (_opening != null) await _opening.DisposeAsync().ConfigureAwait(false);
-            return await DownloadSequentialAsync(
-                targetFile,
-                sequentialExpectedBytes,
-                cancellationToken).ConfigureAwait(false);
+            if (_adaptive != null) await _adaptive.EnterSequentialAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await DownloadSequentialAsync(
+                    targetFile,
+                    sequentialExpectedBytes,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _adaptive?.Release(null);
+            }
         }
     }
 
@@ -200,7 +211,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         _logger.LogInformationMessage(
             $"Built-in range plan; ranges={probe.SupportsRanges}; " +
             $"validator={probe.ResourceIdentity.HasContinuityValidator}; " +
-            $"workers={Math.Min(_parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
+            $"adaptive={_adaptive != null}; " +
+            $"workers={Math.Min(_adaptive?.TargetWorkers ?? _parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
             $"retainedBytes={receivedBytes}.");
         _progress(receivedBytes, probe.TotalBytes);
 
@@ -329,6 +341,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                         buffer.AsMemory(0, read),
                         cancellationToken).ConfigureAwait(false);
                     receivedBytes += read;
+                    _adaptive?.RecordBytes(read);
                     _progress(receivedBytes, totalBytes);
                 }
 
@@ -514,10 +527,43 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             }
         }
 
+        if (_adaptive != null && !resourceIdentity.HasContinuityValidator &&
+            chunks.Count(static chunk => !chunk.IsComplete) > 1)
+        {
+            throw new BuiltinRangeProtocolException(
+                "Cannot fill scattered ranges without a stable media version.",
+                new BuiltinResumeRejectionDiagnostic(BuiltinResumeValidation.ChunkIdentityUnconfirmed));
+        }
+
+        if (supportsRanges && resourceIdentity.HasContinuityValidator && _adaptive == null &&
+            chunks.Any(static chunk => !chunk.IsComplete && chunk.End - chunk.Start - chunk.Position + 1 > DefaultSegmentSize))
+        {
+            chunks = chunks.SelectMany(SplitAdaptiveRemainder).ToArray();
+        }
+
         return new BuiltinRangeResumeState(
             totalBytes,
             chunks,
             resourceIdentity);
+    }
+
+    private static IEnumerable<BuiltinRangeChunk> SplitAdaptiveRemainder(BuiltinRangeChunk chunk)
+    {
+        var start = chunk.Start + chunk.Position;
+        if (chunk.End - start + 1 <= DefaultSegmentSize)
+        {
+            yield return chunk;
+            yield break;
+        }
+
+        if (chunk.Position > 0)
+            yield return new BuiltinRangeChunk(chunk.Start, start - 1, chunk.Position);
+        while (start <= chunk.End)
+        {
+            var end = start + Math.Min(DefaultSegmentSize, chunk.End - start + 1) - 1;
+            yield return new BuiltinRangeChunk(start, end, 0);
+            start = end + 1;
+        }
     }
 
     private BuiltinRangeResumeState CreateFreshState(FileStream storage, BuiltinRangeProbe probe)
@@ -678,23 +724,31 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         long initialReceivedBytes,
         CancellationToken cancellationToken)
     {
-        var queue = new ConcurrentQueue<BuiltinRangeChunk>(
-            state.Chunks.Where(static chunk => !chunk.IsComplete));
-        if (queue.IsEmpty)
+        var pending = state.Chunks.Where(static chunk => !chunk.IsComplete).ToArray();
+        if (pending.Length == 0)
         {
             return initialReceivedBytes;
         }
+
+        var queue = new ConcurrentQueue<BuiltinRangeChunk>(pending);
+        var canSplit = supportsRanges && state.ResourceIdentity.HasContinuityValidator;
+        var adaptiveQueue = _adaptive == null ? null : state.EnableAdaptiveRanges(
+            canSplit, _opening?.Range is { Response: not null } first ? first.End : null);
+
+        ValueTask<BuiltinRangeChunk?> NextAsync(CancellationToken token) =>
+            adaptiveQueue != null ? _adaptive!.TakeAsync(adaptiveQueue, token) :
+            ValueTask.FromResult(queue.TryDequeue(out var item) ? item : null);
 
         var workersCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
         ExceptionDispatchInfo? firstFailure = null;
         var receivedBytes = initialReceivedBytes;
         _schedulingPolicy.InitializeBudget(state.TotalBytes - initialReceivedBytes);
-        var workerCount = Math.Min(_parallelCount, queue.Count);
+        var workerCount = adaptiveQueue != null && canSplit ? _parallelCount : Math.Min(_parallelCount, queue.Count);
         var workers = Enumerable.Range(0, workerCount)
             .Select(async _ =>
             {
-                while (queue.TryDequeue(out var chunk))
+                while (await NextAsync(workersCancellation.Token).ConfigureAwait(false) is { } chunk)
                 {
                     try
                     {
@@ -706,6 +760,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                             bytesReceived =>
                             {
                                 var total = Interlocked.Add(ref receivedBytes, bytesReceived);
+                                _adaptive?.RecordBytes(bytesReceived);
                                 _progress(total, state.TotalBytes);
                             },
                             workersCancellation.Token).ConfigureAwait(false);
@@ -718,6 +773,10 @@ internal sealed class BuiltinRangeDownloader : IDisposable
                             null);
                         await workersCancellation.CancelAsync().ConfigureAwait(false);
                         throw;
+                    }
+                    finally
+                    {
+                        if (adaptiveQueue != null) _adaptive!.Release(adaptiveQueue);
                     }
                 }
             })
@@ -743,6 +802,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             }
             finally
             {
+                if (adaptiveQueue != null) _adaptive!.Detach(adaptiveQueue);
                 workersCancellation.Dispose();
             }
         }
@@ -802,8 +862,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         Action<int> reportBytes,
         CancellationToken cancellationToken)
     {
-        if (!supportsRanges || !state.ResourceIdentity.HasContinuityValidator ||
-            chunk.End - chunk.Start + 1 > DefaultSegmentSize)
+        if (!supportsRanges || !state.ResourceIdentity.HasContinuityValidator)
         {
             await DownloadChunkBodyAsync(storage, state, chunk, supportsRanges,
                 reportBytes, cancellationToken).ConfigureAwait(false);
@@ -1013,14 +1072,25 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         {
             while (remaining > 0)
             {
-                var read = await ReadWithBandwidthLimitAsync(source,
-                    buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)),
+                var capacity = (int)Math.Min(buffer.Length, remaining);
+                var read = await ReadWithBandwidthLimitAsync(source, buffer.AsMemory(0, capacity),
                     cancellationToken, activity).ConfigureAwait(false);
                 if (read == 0)
                 {
                     throw new HttpIOException(
                         HttpRequestError.ResponseEnded,
                         "The media response ended before the requested range completed.");
+                }
+
+                if (_adaptive?.SegmentBytes >= 2 * 1024 * 1024 && _bandwidthLimiter?.IsLimited != true)
+                {
+                    while (read >= 16 * 1024 && read < capacity)
+                    {
+                        var extra = await ReadWithBandwidthLimitAsync(source, buffer.AsMemory(read, capacity - read),
+                            cancellationToken, activity).ConfigureAwait(false);
+                        if (extra == 0) break;
+                        read += extra;
+                    }
                 }
 
                 var fileOffset = checked(chunk.Start + chunk.Position);
@@ -1344,10 +1414,19 @@ internal sealed record BuiltinRangeProbe(
     bool SupportsRanges,
     BuiltinRangeResourceIdentity ResourceIdentity);
 
-internal sealed record BuiltinRangeResumeState(
-    long TotalBytes,
-    BuiltinRangeChunk[] Chunks,
-    BuiltinRangeResourceIdentity ResourceIdentity);
+internal sealed class BuiltinRangeResumeState(
+    long totalBytes,
+    BuiltinRangeChunk[] chunks,
+    BuiltinRangeResourceIdentity resourceIdentity)
+{
+    private AdaptiveRangeQueue? _ranges;
+    public long TotalBytes { get; } = totalBytes;
+    public BuiltinRangeResourceIdentity ResourceIdentity { get; } = resourceIdentity;
+    public BuiltinRangeChunk[] Chunks => _ranges?.Snapshot() ?? chunks;
+
+    public AdaptiveRangeQueue EnableAdaptiveRanges(bool canSplit, long? openingEnd) =>
+        _ranges = new AdaptiveRangeQueue(chunks, canSplit, openingEnd);
+}
 
 internal sealed record BuiltinRangeResourceIdentity(
     string? AddressHash,

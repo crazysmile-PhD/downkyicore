@@ -82,6 +82,8 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
         }
 
         var network = _settingsStore.Current.Network;
+        var adaptive = request.AdaptiveSession;
+        if (adaptive != null) network = network with { Split = adaptive.MaximumWorkers };
         var targetFile = Path.Combine(request.Directory, request.FileName);
         var diagnosticContext = request.DiagnosticContext(request.Urls[0]);
         var progressUpdater = new DownloadProgressUiUpdater(
@@ -134,7 +136,8 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 ?? throw new InvalidOperationException(
                     "The download address resolver factory returned no resolver.");
             var opening = await BuiltinRangeOpening.PrepareAsync(
-                targetFile, request.Urls[0], request.ExpectedBytes, network.Split, request.CancellationToken, request.ResumeLengthHint)
+                targetFile, request.Urls[0], request.ExpectedBytes, network.Split, request.CancellationToken,
+                request.ResumeLengthHint, adaptive?.SegmentBytes)
                 .ConfigureAwait(false);
             await using var openingLifetime = opening.ConfigureAwait(false);
             var resolution = await ResolveAddressAsync(
@@ -160,7 +163,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var resolvedAddress = accepted.Address;
             var headers = accepted.Headers;
             using var handler = CreateHttpHandler(network, proxyAddress);
-            var bandwidthLease = _bandwidthLimiter.CreateTransferLease();
+            var bandwidthLease = adaptive?.GetLease(_bandwidthLimiter) ?? _bandwidthLimiter.CreateTransferLease();
             using var downloader = new BuiltinRangeDownloader(
                 handler,
                 resolvedAddress,
@@ -174,6 +177,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 disposeHandler: false,
                 bandwidthLimiter: bandwidthLease,
                 opening: opening,
+                adaptiveSession: adaptive,
                 planCreated: chunkCount => _diagnosticLogger.LogBuiltInTaskStart(
                     Name,
                     request.TaskId.Value,
@@ -202,6 +206,8 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
         {
             var rejection = FindException<BuiltinResumeRejectedException>(exception);
             var failure = ClassifyFailure(exception, reportedCanceled: false);
+            if (failure.FailureKind is DownloadTransferFailureKind.TransientNetwork or DownloadTransferFailureKind.RateLimited)
+                adaptive?.BackOff();
             _logger.LogWarningMessage(
                 $"Built-in transfer failed; type={exception.GetType().Name}; {diagnosticContext}; reason={failure.Detail ?? failure.ErrorCode}" +
                 (rejection == null ? "." : $"; {rejection.FormatDiagnostic()}"),

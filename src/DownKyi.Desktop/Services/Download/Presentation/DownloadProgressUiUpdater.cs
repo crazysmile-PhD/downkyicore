@@ -43,17 +43,22 @@ internal sealed class DownloadProgressUiUpdater
             _lastPublishedAtUtc = nowUtc;
         }
 
-        var downloadedBytes = NormalizeByteCount(receivedBytes);
-        var totalByteCount = NormalizeByteCount(totalBytes);
-        progress = new DownloadProgress(
-            Math.Clamp(progressPercentage, 0, 100),
-            downloadedBytes,
-            Math.Max(downloadedBytes, totalByteCount),
-            bytesPerSecond,
-            $"{Format.FormatFileSize(downloadedBytes)}/{Format.FormatFileSize(totalByteCount)}",
-            Format.FormatSpeedWithBandwidth(bytesPerSecond));
+        progress = CreateProgress(progressPercentage, NormalizeByteCount(receivedBytes),
+            NormalizeByteCount(totalBytes), bytesPerSecond);
         return true;
     }
+
+    internal static DownloadProgress CreateProgress(
+        double progressPercentage, long downloadedBytes, long? totalByteCount, long bytesPerSecond) =>
+        new(
+            Math.Clamp(progressPercentage, 0, 100),
+            downloadedBytes,
+            totalByteCount is { } total ? Math.Max(downloadedBytes, total) : null,
+            bytesPerSecond,
+            totalByteCount is { } size
+                ? $"{Format.FormatFileSize(downloadedBytes)}/{Format.FormatFileSize(size)}"
+                : Format.FormatFileSize(downloadedBytes),
+            Format.FormatSpeedWithBandwidth(bytesPerSecond));
 
     private static long NormalizeByteCount(double value)
     {
