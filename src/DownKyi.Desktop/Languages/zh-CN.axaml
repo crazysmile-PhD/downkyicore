@@ -288,13 +288,13 @@
     <system:String x:Key="ZeroMeansUnlimited">单位：KB/s；0 表示不限制</system:String>
     <system:String x:Key="SelectDownloader">选择下载器（重启生效）：</system:String>
     <system:String x:Key="BuiltinDownloader">内建下载器</system:String>
-    <system:String x:Key="HighSpeedDownloadMode">高速下载模式（套用推荐分片/连接参数）</system:String>
-    <system:String x:Key="HighSpeedDownloadModeTip">开启时会将单任务并行连接数设为16。</system:String>
+    <system:String x:Key="HighSpeedDownloadMode">自适应高速下载模式</system:String>
+    <system:String x:Key="HighSpeedDownloadModeTip">开启时会将每个任务的并行分片上限设为 16，之后可自行调整。下载器会根据实际下载速度调整并行数和分片大小。DASH 音频和视频可同时下载，共用此上限。</system:String>
     <system:String x:Key="IsHttpProxy">使用Http代理</system:String>
     <system:String x:Key="HttpProxy">代理地址：</system:String>
     <system:String x:Key="HttpProxyPort">端口：</system:String>
     <system:String x:Key="MaxCurrentDownloads">同时下载数：</system:String>
-    <system:String x:Key="Split">最大线程数：</system:String>
+    <system:String x:Key="Split">每个任务的并行分片上限：</system:String>
     <system:String x:Key="MaxOverallDownloadLimit">全局下载速度限制</system:String>
     <system:String x:Key="MaxOverallDownloadLimitDescription">限制所有下载任务的合计速度</system:String>
     <system:String x:Key="MaxDownloadLimit">单任务下载速度限制</system:String>

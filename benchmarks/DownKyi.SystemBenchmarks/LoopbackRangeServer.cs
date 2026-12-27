@@ -12,15 +12,19 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ConcurrentDictionary<long, Task> _handlers = new();
-    private readonly byte[] _payloadBlock = new byte[64 * 1024];
+    private readonly byte[] _payloadBlock;
     private readonly long _payloadLength;
+    private readonly SimulatedLink? _link;
+    private readonly ConcurrentQueue<(long Start, long Length)> _ranges = new();
     private Task? _acceptTask;
     private long _nextHandlerId;
 
-    public LoopbackRangeServer(long payloadLength)
+    public LoopbackRangeServer(long payloadLength, SimulatedLink? link = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(payloadLength);
         _payloadLength = payloadLength;
+        _link = link;
+        _payloadBlock = new byte[link == null ? 64 * 1024 : 64 * 1024 - 3];
         for (var index = 0; index < _payloadBlock.Length; index++)
         {
             _payloadBlock[index] = checked((byte)(index % 251));
@@ -28,6 +32,41 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
     }
 
     public Uri Address { get; private set; } = null!;
+
+    public async Task<long[]> VerifyRangesAsync(string file, CancellationToken cancellationToken)
+    {
+        var ranges = _ranges.OrderBy(static item => item.Start).ToArray();
+        long next = 0;
+        foreach (var range in ranges)
+        {
+            if (range.Start != next)
+            {
+                throw new InvalidOperationException("Gap or duplicate in the simulated media ranges.");
+            }
+
+            next += range.Length;
+        }
+
+        var stream = File.OpenRead(file);
+        await using var streamScope = stream.ConfigureAwait(false);
+        if (next != _payloadLength || stream.Length != _payloadLength)
+        {
+            throw new InvalidOperationException("Incomplete simulated media transfer.");
+        }
+
+        var buffer = new byte[_payloadBlock.Length];
+        while (stream.Position < stream.Length)
+        {
+            var count = (int)Math.Min(stream.Length - stream.Position, buffer.Length);
+            await stream.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            if (!buffer.AsSpan(0, count).SequenceEqual(_payloadBlock.AsSpan(0, count)))
+            {
+                throw new InvalidOperationException("Simulated media content mismatch.");
+            }
+        }
+
+        return ranges.Select(static range => range.Length).ToArray();
+    }
 
     public void Start()
     {
@@ -100,10 +139,21 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                 end = Math.Clamp(end, start, _payloadLength - 1);
                 var responseLength = checked(end - start + 1);
                 var isPartial = request.RangeStart.HasValue;
+                if (_link != null)
+                {
+                    if (isPartial && end > 0 && !request.IsHead)
+                    {
+                        _ranges.Enqueue((start, responseLength));
+                    }
+
+                    await Task.Delay(SimulatedLink.HeaderLatency, cancellationToken).ConfigureAwait(false);
+                }
+
                 var response = new StringBuilder()
                     .Append(isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n")
                     .Append(CultureInfo.InvariantCulture, $"Content-Length: {responseLength}\r\n")
                     .Append("Accept-Ranges: bytes\r\n")
+                    .Append(CultureInfo.InvariantCulture, $"ETag: \"payload-{_payloadLength}\"\r\n")
                     .Append("Content-Type: application/octet-stream\r\n")
                     .Append("Connection: close\r\n");
                 if (isPartial)
@@ -119,7 +169,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                     cancellationToken).ConfigureAwait(false);
                 if (!request.IsHead)
                 {
-                    await WritePayloadAsync(stream, responseLength, cancellationToken).ConfigureAwait(false);
+                    await WritePayloadAsync(stream, start, responseLength, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -136,14 +186,23 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
 
     private async Task WritePayloadAsync(
         NetworkStream stream,
+        long start,
         long length,
         CancellationToken cancellationToken)
     {
         var remaining = length;
         while (remaining > 0)
         {
-            var count = checked((int)Math.Min(_payloadBlock.Length, remaining));
-            await stream.WriteAsync(_payloadBlock.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            var offset = (int)(start % _payloadBlock.Length);
+            var count = checked((int)Math.Min(_payloadBlock.Length - offset, remaining));
+            if (_link != null)
+            {
+                count = Math.Min(count, _link.MaximumBlockBytes);
+                await _link.PaceAsync(count, cancellationToken).ConfigureAwait(false);
+            }
+
+            await stream.WriteAsync(_payloadBlock.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+            start += count;
             remaining -= count;
         }
     }

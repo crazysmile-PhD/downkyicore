@@ -23,6 +23,17 @@ internal sealed class BuiltinRangeActivity(BuiltinRangeChunk chunk, TimeProvider
 
     public TaskCompletionSource<BuiltinRangeHedge> HedgeRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    public bool IsExpired
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _finished is { } finished && clock.GetElapsedTime(finished) > smoothingWindow * 6;
+            }
+        }
+    }
+
     public void SetWaiting(bool waiting)
     {
         lock (_gate)

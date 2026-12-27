@@ -16,7 +16,8 @@ internal sealed class BuiltinRangeOpening : IAsyncDisposable
     public (BuiltinRangeChunk[] Chunks, BuiltinRangeResourceIdentity? Identity)? Checkpoint { get; private init; }
 
     public static async ValueTask<BuiltinRangeOpening> PrepareAsync(
-        string targetFile, string address, long length, int parallelCount, CancellationToken token, long? resumeLengthHint = null)
+        string targetFile, string address, long length, int parallelCount, CancellationToken token,
+        long? resumeLengthHint = null, long? initialSegmentBytes = null)
     {
         if (length == 1 || (length == 0 && File.Exists(targetFile))) return new BuiltinRangeOpening(null);
         token.ThrowIfCancellationRequested();
@@ -27,6 +28,7 @@ internal sealed class BuiltinRangeOpening : IAsyncDisposable
                 ? (parallelCount == 1 ? BuiltinRangeDownloader.DefaultSegmentSize : 256 * 1024)
                 : BuiltinRangeDownloader.CalculateAdaptiveSegmentSize(
                     length, parallelCount, BuiltinRangeDownloader.DefaultSegmentSize);
+            if (initialSegmentBytes.HasValue) size = Math.Min(initialSegmentBytes.Value, size);
             return new BuiltinRangeOpening(size <= 1 ? null : new DownloadOpeningRange(0, size - 1, length, null));
         }
 
@@ -42,6 +44,7 @@ internal sealed class BuiltinRangeOpening : IAsyncDisposable
             var identity = checkpoint.Identity;
             DownloadOpeningRange? range = null;
             if (chunk != null && chunk.End > chunk.Start + chunk.Position &&
+                chunk.End - chunk.Start - chunk.Position + 1 <= (initialSegmentBytes ?? BuiltinRangeDownloader.DefaultSegmentSize) &&
                 identity?.StrongETag is { } tag &&
                 EntityTagHeaderValue.TryParse(tag, out var validator) &&
                 !validator.IsWeak && validator.Tag != "*" && validator.Tag == tag &&

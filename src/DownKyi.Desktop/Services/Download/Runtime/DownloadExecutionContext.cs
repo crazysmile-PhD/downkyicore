@@ -299,7 +299,8 @@ internal sealed record DownloadExecutionInput(
     PlayStreamType StreamType,
     DownloadNfoRequest? NfoRequest,
     VideoApplicationSettings VideoSettings,
-    DanmakuApplicationSettings DanmakuSettings);
+    DanmakuApplicationSettings DanmakuSettings,
+    int AdaptiveWorkerLimit);
 
 internal sealed record DurlDownloadResult(
     PlayUrlDurl Durl,

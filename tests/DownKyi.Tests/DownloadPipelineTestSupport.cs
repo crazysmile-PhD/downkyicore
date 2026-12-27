@@ -168,6 +168,9 @@ internal static class DownloadPipelineTestSupport
 
         public DownloadActivityPresenter Presenter { get; }
 
+        public Task<OperationResult<DownloadTask>> PauseAsync() =>
+            _tasks.PauseAsync(Context.TaskId, TestContext.Current.CancellationToken);
+
         public Task<(string Key, string FilePath)> AddCompletedAudioTransferAsync() =>
             AddAudioTransferAsync(markCompleted: true, writeUsableFile: true);
 
@@ -262,6 +265,7 @@ internal static class DownloadPipelineTestSupport
             TestBilibiliApiClient? apiClient = null,
             DownloadMediaKind? finalizedMediaKindOverride = null,
             PlayStreamType streamType = PlayStreamType.Video,
+            int? highSpeedSplit = null,
             params DownloadTransferResult[] backendResults)
         {
             if (playUrl.Durl.Count > 0)
@@ -285,6 +289,13 @@ internal static class DownloadPipelineTestSupport
                 historyService,
                 new SystemClock());
             var settings = new TestSettingsStore();
+            if (highSpeedSplit is { } split)
+            {
+                settings.Store.Update(current => current with
+                {
+                    Network = current.Network with { HighSpeedDownloadMode = AllowStatus.Yes, Split = split }
+                });
+            }
             var stateWriter = new DownloadTaskStateWriter(tasks);
             var taskId = new DownloadTaskId($"media-stage-{Guid.NewGuid():N}");
             var downloadBase = new DownloadBase
@@ -496,14 +507,25 @@ internal static class DownloadPipelineTestSupport
 
         public List<DownloadTransferRequest> Requests { get; } = [];
 
+        public Func<DownloadTransferRequest, Task<DownloadTransferResult>>? OnTransferAsync { get; set; }
+
         public string Name => "recording-media";
 
         public async Task<DownloadTransferResult> TransferAsync(DownloadTransferRequest request)
         {
-            Requests.Add(request);
-            var result = _results.Count > 0
-                ? _results.Dequeue()
-                : DownloadTransferResult.Succeeded();
+            DownloadTransferResult result;
+            lock (_results)
+            {
+                Requests.Add(request);
+                result = _results.Count > 0
+                    ? _results.Dequeue()
+                    : DownloadTransferResult.Succeeded();
+            }
+            if (OnTransferAsync != null)
+            {
+                result = await OnTransferAsync(request).ConfigureAwait(true);
+            }
+
             if (result.Outcome != DownloadTransferOutcome.Succeeded)
             {
                 return result;

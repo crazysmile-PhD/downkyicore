@@ -8,6 +8,33 @@ namespace DownKyi.Tests;
 public sealed class NetworkViewModelTests
 {
     [Fact]
+    public void HighSpeedModeAppliesThePresetOnEnableAndKeepsTheEditedLimitOnDisable()
+    {
+        var coordinator = new RecordingNetworkSettingsCoordinator();
+        using var viewModel = new NetworkViewModel(
+            new TestDesktopInteractionContext(),
+            coordinator,
+            NullLogger<NetworkViewModel>.Instance)
+        {
+            HighSpeedDownloadMode = true
+        };
+
+        viewModel.HighSpeedDownloadModeCommand.Execute(null);
+        Assert.Equal(AllowStatus.Yes, coordinator.Current.HighSpeedDownloadMode);
+        Assert.Equal(ApplicationSettingsDefaults.HighSpeedBuiltInSplit, coordinator.Current.Split);
+
+        viewModel.SelectedSplit = 6;
+        viewModel.SplitsCommand.Execute(viewModel.SelectedSplit);
+        Assert.Equal(AllowStatus.Yes, coordinator.Current.HighSpeedDownloadMode);
+        Assert.Equal(6, coordinator.Current.Split);
+
+        viewModel.HighSpeedDownloadMode = false;
+        viewModel.HighSpeedDownloadModeCommand.Execute(null);
+        Assert.Equal(AllowStatus.No, coordinator.Current.HighSpeedDownloadMode);
+        Assert.Equal(6, coordinator.Current.Split);
+    }
+
+    [Fact]
     public void DownloadLimitsSaturatePositiveValuesLargerThanInt64()
     {
         var coordinator = new RecordingNetworkSettingsCoordinator();

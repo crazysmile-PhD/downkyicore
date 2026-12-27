@@ -33,7 +33,7 @@ internal static class TransferThroughputScenario
                     bytesPerTask,
                     cancellationToken))
                 .ToArray();
-            await Task.WhenAll(downloads).ConfigureAwait(false);
+            var peaks = await Task.WhenAll(downloads).ConfigureAwait(false);
             stopwatch.Stop();
 
             var totalBytes = checked(bytesPerTask * taskCount);
@@ -47,6 +47,8 @@ internal static class TransferThroughputScenario
 
             var bytesPerSecond = totalBytes / stopwatch.Elapsed.TotalSeconds;
             var prefix = $"tasks_{taskCount}";
+            metrics[$"{prefix}_min_peak_readers_per_task"] = peaks.Min();
+            units[$"{prefix}_min_peak_readers_per_task"] = "readers";
             metrics[$"{prefix}_elapsed_milliseconds"] = stopwatch.Elapsed.TotalMilliseconds;
             metrics[$"{prefix}_megabytes_per_second"] = bytesPerSecond / 1_000_000d;
             metrics[$"{prefix}_megabits_per_second"] = bytesPerSecond * 8 / 1_000_000d;
@@ -65,7 +67,7 @@ internal static class TransferThroughputScenario
             "The source is an in-process loopback Range server, so this isolates the built-in downloader and local scheduler from Bilibili/CDN/network limits; results remain non-gating until runner variance is characterized.");
     }
 
-    private static async Task DownloadAsync(
+    private static async Task<int> DownloadAsync(
         Uri source,
         string destination,
         long expectedBytes,
@@ -79,6 +81,10 @@ internal static class TransferThroughputScenario
             UseCookies = false,
             UseProxy = false
         };
+        var gate = new Lock();
+        var readers = 0;
+        var peak = 0;
+        var chunks = 0;
         using var downloader = new BuiltinRangeDownloader(
             handler,
             source,
@@ -86,8 +92,23 @@ internal static class TransferThroughputScenario
             parallelCount: 8,
             static (_, _) => { },
             NullLogger.Instance,
-            disposeHandler: false);
+            disposeHandler: false,
+            planCreated: count => chunks = count,
+            networkReadStateChanged: waiting =>
+            {
+                lock (gate)
+                {
+                    readers += waiting ? 1 : -1;
+                    peak = Math.Max(peak, readers);
+                }
+            });
         await downloader.DownloadAsync(destination, expectedBytes, cancellationToken)
             .ConfigureAwait(false);
+        if (chunks < 2 || peak < 2 || peak > 8)
+        {
+            throw new InvalidOperationException($"Expected concurrent ranges, got {chunks} chunks, {peak} peak readers.");
+        }
+
+        return peak;
     }
 }
