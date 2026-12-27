@@ -104,6 +104,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                     .Append(isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n")
                     .Append(CultureInfo.InvariantCulture, $"Content-Length: {responseLength}\r\n")
                     .Append("Accept-Ranges: bytes\r\n")
+                    .Append(CultureInfo.InvariantCulture, $"ETag: \"payload-{_payloadLength}\"\r\n")
                     .Append("Content-Type: application/octet-stream\r\n")
                     .Append("Connection: close\r\n");
                 if (isPartial)
@@ -119,7 +120,7 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
                     cancellationToken).ConfigureAwait(false);
                 if (!request.IsHead)
                 {
-                    await WritePayloadAsync(stream, responseLength, cancellationToken).ConfigureAwait(false);
+                    await WritePayloadAsync(stream, start, responseLength, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -136,14 +137,17 @@ internal sealed class LoopbackRangeServer : IAsyncDisposable
 
     private async Task WritePayloadAsync(
         NetworkStream stream,
+        long start,
         long length,
         CancellationToken cancellationToken)
     {
         var remaining = length;
         while (remaining > 0)
         {
-            var count = checked((int)Math.Min(_payloadBlock.Length, remaining));
-            await stream.WriteAsync(_payloadBlock.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            var offset = (int)(start % _payloadBlock.Length);
+            var count = checked((int)Math.Min(_payloadBlock.Length - offset, remaining));
+            await stream.WriteAsync(_payloadBlock.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+            start += count;
             remaining -= count;
         }
     }
