@@ -152,9 +152,12 @@ flowchart LR
 - ASS、SRT 在任務私有目錄內使用短暫存檔名，寫完並移動後才登記完成鍵。續傳時只重用有完成鍵且路徑相符，或經未決交付指紋確認的暫存文字檔。彈幕 XML 仍須驗證完整結構，單次執行內相同路徑、長度及最後寫入時間的檔案可沿用結果。
 - `ValidateStage` 由實際 published／staged file 證據推導 requested media／subtitle／danmaku／cover 的 `Succeeded`、`NoResource` 或 `Failed`；未 requested 的 action 不建立 result entry，planning 中由使用者跳過的 page 不進入 execution。至少一個 requested action 成功才可進入 finalize。單一 action 無資源不等於 transport／解析／寫入失敗，所有 action 都沒有輸出則以 typed not-found failure 結束，不得寫入成功歷史。
 - `ValidateStage` 通過後保存不可變的動作結果與待交付清單。登記新附檔、更換主媒體或重新驗證時，先前的結果失效。`FinalizeStage` 確認至少一項已成功的動作仍有成品，再由 `DownloadTaskFileService` 依清單先交付附檔、最後交付主媒體。若恢復時有已核對指紋但尚未移動的檔案，先完成這筆未決交付，再補交其他檔案。每次移動前檢查暫存檔，完成交易前核對所有已登記的成品。
-- Retry 只有一個預算 owner：coordinator 決定 typed retry／refresh／source switch，backend 每次只嘗試一個 URL。不得在 backend、RPC caller 或外層另加 retry，否則預算會相乘。
+- Coordinator 統一管理 typed retry／refresh／source switch，每次嘗試指定一個主來源。自適應模式可將不同分片派給已驗證的備援來源。失敗來源會退出本次分片排程，不在 backend、RPC caller 或外層另開整檔重試預算。
 - `DownloadTransferCoordinator` 建立每次傳輸的 `DownloadTransferAttempt` lease，統一處理 pause、active guard、progress persistence 與 throughput watchdog。Lease 結束先撤銷 callbacks，再取消並 await worker；舊 lease 的 progress 不得更新後繼 attempt，任何錯誤路徑都不得留下 writer。一般退出與 pause（包含 active guard 觀察到的 pause）都必須在 worker 停止後提交最後接受的 progress，才能確認 Paused；caller cancellation 不得提交舊 progress。Domain Cancel 重播不產生第二次 transition；Application 在 mutation gate 內拒收 terminal task 的遲到 progress。
-- 無 checkpoint 的新傳輸會並行探測最多三個主／備來源，每個來源最多三秒、64 KiB，依實際 body 吞吐排序。已有 partial 或完成檔時保留來源 affinity，不為測速丟棄恢復證據。探測結果只用於效能排序，不是跨來源的內容一致性證據；不保存完整 URL 或 headers。
+- 無 checkpoint 且未設定限速的新傳輸會並行探測最多三個主／備來源，每個來源最多三秒、64 KiB，依實際 body 吞吐排序。已有 partial 或完成檔時保留來源 affinity，不為測速丟棄恢復證據。第一個可用來源若具有自適應多來源所需的驗證資訊，最多再等 200 ms 收集其餘結果。暫停與取消會中止等待。
+- 自適應模式下，只有同一媒體軌首次嘗試且並行上限至少為 2 時，才可合併不同 authority 的來源。須同時確認有效的 206 位元組範圍、相同總長度、相同強 ETag 及相同開頭 64 KiB（較短者為完整內容）的 SHA-256。這些檢查依賴可信任的 CDN 正確標示版本，無法證明未取樣的所有內容都相同。主來源正式解析的位址、長度或強 ETag 若與探測不符，改用原有單來源路徑。各來源使用各自解析後的請求標頭，探測樣本、額外 URL 和標頭只留在本次嘗試的記憶體中。
+- `AdaptiveSourcePool` 先量測主來源 250 ms 或 4 MiB 的實際回應資料，再以共用的分片佇列試用其他來源。收到首筆備援資料後至少觀察 600 ms，尚有來源未取樣時延至最多約 2 秒。總吞吐量增幅若低於 15%，新分片回到主來源，已分配的區間繼續完成。有可比較的來源時約每 20 秒重新評估。依各來源的忙碌讀取數與平滑速率分派 Worker，並按單一讀取的實測速度限制下一片的大小，所有來源仍共用原任務的並行和限速預算。
+- 多來源模式下每次寫入前先核對回應的強 ETag、位元組範圍、總長度和編碼。備援來源版本不符或來源傳輸失敗時，在本次嘗試中排除該來源，原 Worker 接手該片尚未寫入的區間。取消、磁碟錯誤、主來源版本變更及所有來源都失敗時仍交給既有傳輸流程處理。續傳紀錄維持主來源身分和已提交的區間，格式不變。
 - 在設定頁啟用自適應高速下載模式（`HighSpeedDownloadMode`）時，會將每項任務的並行分片上限（`Split`）設為 16，使用者之後可自行調整。支援 Range 且可確認資源版本時，下載器依實測吞吐量調整同時工作的 worker 數及後續分片大小。關閉此模式會保留目前的 `Split`，沿用依檔案大小與 `Split` 預先分片的排程。
 - 自適應高速下載模式下，若 `Split` 至少為 2，且同一任務的 DASH 音訊與影片都需要下載，兩者可並行傳輸，共用任務的並行分片上限與單一任務限速。兩個檔案各自驗證資源版本、記錄續傳位置，進度按任務彙總。關閉模式或 `Split` 為 1 時，音訊與影片依序下載。
 - Windows 上自適應模式的新下載使用一般檔案，避免完成時將稀疏檔案轉回一般檔案造成額外等待。這會提早占用磁碟空間。既有續傳檔沿用原本的檔案屬性和檢查點格式。

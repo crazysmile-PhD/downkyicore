@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -164,6 +165,7 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
             var headers = accepted.Headers;
             using var handler = CreateHttpHandler(network, proxyAddress);
             var bandwidthLease = adaptive?.GetLease(_bandwidthLimiter) ?? _bandwidthLimiter.CreateTransferLease();
+            var (mirrors, mirrorProbe) = ConfirmSources(request, resolvedAddress, bandwidthLease, opening);
             using var downloader = new BuiltinRangeDownloader(
                 handler,
                 resolvedAddress,
@@ -178,6 +180,8 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 bandwidthLimiter: bandwidthLease,
                 opening: opening,
                 adaptiveSession: adaptive,
+                mirrors: mirrors,
+                mirrorProbe: mirrorProbe,
                 planCreated: chunkCount => _diagnosticLogger.LogBuiltInTaskStart(
                     Name,
                     request.TaskId.Value,
@@ -214,6 +218,17 @@ internal sealed partial class BuiltinTransferBackend : ITransferBackend, IDownlo
                 rejection == null ? exception : null);
             return failure;
         }
+    }
+
+    private static (BuiltinRangeSource[]? Mirrors, DownloadRangeProbe? Probe) ConfirmSources(
+        DownloadTransferRequest request, Uri resolved, DownloadBandwidthLimiter.TransferLease lease,
+        BuiltinRangeOpening opening)
+    {
+        var samples = request.SourceSamples;
+        if (samples.Count < 2 || samples[0].Source.Address != resolved ||
+            request.AdaptiveSession is not { MaximumWorkers: > 1 } || lease.IsLimited || opening.Storage != null)
+            return (null, null);
+        return (samples.Skip(1).Select(static sample => sample.Source).ToArray(), samples[0].Probe);
     }
 
     private async Task<DownloadAddressResolution> ResolveAddressAsync(

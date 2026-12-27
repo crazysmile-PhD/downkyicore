@@ -26,6 +26,7 @@ internal sealed record DownloadTransferRequest(
     public Task? PauseSignal { get; init; }
     public long? ResumeLengthHint { get; init; }
     public AdaptiveDownloadSession? AdaptiveSession { get; init; }
+    public IReadOnlyList<DownloadSourceSample> SourceSamples { get; init; } = [];
 
     public string DiagnosticContext(string address) =>
         $"task={DownloadDiagnosticLogger.ShortId(TaskId.Value)}; transfer={DownloadDiagnosticLogger.ShortId(FileName)}; source={DownloadDiagnosticLogger.ShortId(address)}";

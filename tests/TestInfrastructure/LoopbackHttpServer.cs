@@ -19,7 +19,10 @@ public sealed record LoopbackHttpRequest(
     int RequestNumber,
     string Method,
     string PathAndQuery,
-    long? RangeStart);
+    long? RangeStart)
+{
+    public long? RangeEnd { get; init; }
+}
 
 [SuppressMessage(
     "Usage",
@@ -116,6 +119,7 @@ public sealed class LoopbackHttpServer : IAsyncDisposable
         var method = requestParts.Length > 0 ? requestParts[0] : string.Empty;
         var pathAndQuery = requestParts.Length > 1 ? requestParts[1] : string.Empty;
         long? rangeStart = null;
+        long? rangeEnd = null;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { Length: > 0 } line)
         {
             const string rangePrefix = "Range: bytes=";
@@ -128,6 +132,10 @@ public sealed class LoopbackHttpServer : IAsyncDisposable
                 {
                     rangeStart = parsedRangeStart;
                 }
+                if (separator >= 0 && long.TryParse(rangeValue.AsSpan(separator + 1), out var parsedRangeEnd))
+                {
+                    rangeEnd = parsedRangeEnd;
+                }
             }
         }
 
@@ -136,7 +144,7 @@ public sealed class LoopbackHttpServer : IAsyncDisposable
             requestNumber,
             method,
             pathAndQuery,
-            rangeStart);
+            rangeStart) { RangeEnd = rangeEnd };
         _requests.Enqueue(request);
         _firstRequestReceived.TrySetResult();
         var response = _responseFactory(request);

@@ -9,11 +9,13 @@ internal sealed class AdaptiveRangeQueue
     private readonly LinkedList<BuiltinRangeChunk> _chunks = [];
     private readonly bool _canSplit;
     private readonly BuiltinRangeChunk? _opening;
+    private readonly AdaptiveSourcePool? _sources;
     private LinkedListNode<BuiltinRangeChunk>? _next;
     private long? _tailSize;
 
-    public AdaptiveRangeQueue(BuiltinRangeChunk[] chunks, bool canSplit, long? openingEnd)
+    public AdaptiveRangeQueue(BuiltinRangeChunk[] chunks, bool canSplit, long? openingEnd, AdaptiveSourcePool? sources = null)
     {
+        _sources = sources;
         _canSplit = canSplit;
         foreach (var chunk in chunks)
         {
@@ -42,6 +44,8 @@ internal sealed class AdaptiveRangeQueue
         {
             var node = _next ?? throw new InvalidOperationException("All ranges have already been assigned.");
             var chunk = node.Value;
+            var assignment = _sources?.Assign(chunk == _opening, segmentBytes);
+            if (assignment != null) segmentBytes = assignment.SegmentBytes;
             if (_canSplit && chunk != _opening)
             {
                 var start = chunk.Start + chunk.Position;
@@ -65,6 +69,7 @@ internal sealed class AdaptiveRangeQueue
             }
 
             _next = FindPending(node.Next);
+            node.Value.Assignment = assignment;
             return node.Value;
         }
     }

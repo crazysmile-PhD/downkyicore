@@ -56,13 +56,15 @@ internal sealed class DownloadTransferCoordinator
         }
 
         var target = Path.Combine(request.Directory, request.FileName);
-        if (_backend is IDownloadSourceProbe probe && addresses.Length > 1 &&
-            !_isBandwidthLimited() && !File.Exists(target) && !File.Exists($"{target}.download"))
+        DownloadSourceSample[] samples = [];
+        if (_backend is IDownloadSourceProbe probe && CanSurvey(addresses.Length, target))
         {
-            if (!await RankSourcesAsync(probe, request, addresses, cancellationToken).ConfigureAwait(true))
+            var survey = await RankSourcesAsync(probe, request, addresses, cancellationToken).ConfigureAwait(true);
+            if (survey.Paused)
             {
                 return DownloadTransferResult.Paused();
             }
+            samples = survey.Samples;
         }
 
         var addressIndex = 0;
@@ -79,9 +81,11 @@ internal sealed class DownloadTransferCoordinator
             var attemptRequest = request with
             {
                 Urls = [currentAddress],
+                SourceSamples = samples,
                 CancellationToken = cancellationToken,
                 RangeSchedulingPolicy = rangeSchedulingPolicy
             };
+            samples = [];
             var lease = new DownloadTransferAttempt(_timeProvider, _watchdog, _isBandwidthLimited, _logger);
             var lastResult = await lease.RunAsync(_backend, attemptRequest, cancellationToken)
                 .ConfigureAwait(true);
@@ -155,7 +159,10 @@ internal sealed class DownloadTransferCoordinator
         }
     }
 
-    private async Task<bool> RankSourcesAsync(
+    private bool CanSurvey(int addressCount, string target) =>
+        addressCount > 1 && !_isBandwidthLimited() && !File.Exists(target) && !File.Exists($"{target}.download");
+
+    private async Task<(bool Paused, DownloadSourceSample[] Samples)> RankSourcesAsync(
         IDownloadSourceProbe probe,
         DownloadTransferRequest request,
         string[] addresses,
@@ -163,14 +170,15 @@ internal sealed class DownloadTransferCoordinator
     {
         var pause = request.PauseSignal;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var available = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async Task<(string Address, DownloadSourceObservation Observation)> MeasureAsync(string address)
         {
             try
             {
                 var result = await probe.ProbeAsync(request, address, lifetime.Token).ConfigureAwait(false);
-                if (result is DownloadSourceReady { Bytes: > 0 }) available.TrySetResult();
+                if (result is DownloadSourceReady { Bytes: > 0 } ready)
+                    available.TrySetResult(ready.Sample != null);
                 return (address, result);
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
@@ -183,22 +191,35 @@ internal sealed class DownloadTransferCoordinator
             .TakeWhile(_ => pause is not { IsCompleted: true }).Select(MeasureAsync));
         if (!survey.IsCompleted)
         {
-            await Task.WhenAny(survey, available.Task, pause ?? survey).ConfigureAwait(false);
+            var first = await Task.WhenAny(survey, available.Task, pause ?? survey).ConfigureAwait(false);
+            if (first == available.Task && !survey.IsCompleted && await available.Task.ConfigureAwait(false))
+            {
+                var grace = Task.Delay(TimeSpan.FromMilliseconds(200), _timeProvider, lifetime.Token);
+                await Task.WhenAny(survey, grace, pause ?? survey).ConfigureAwait(false);
+            }
             if (!survey.IsCompleted) await lifetime.CancelAsync().ConfigureAwait(false);
         }
 
         var surveyed = await survey.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (pause is { IsCompleted: true }) return false;
+        if (pause is { IsCompleted: true }) return (true, []);
 
-        surveyed
+        var ranked = surveyed
             .OrderByDescending(static source => source.Observation is DownloadSourceReady ready
                 ? ready.Bytes / Math.Max(ready.Elapsed.TotalSeconds, 0.001) : 0)
-            .Select(static source => source.Address)
-            .ToArray().CopyTo(addresses, 0);
+            .ToArray();
+        ranked.Select(static source => source.Address).ToArray().CopyTo(addresses, 0);
         _logger.LogInformationMessage($"Download source survey completed; candidates={surveyed.Length}; " +
             $"ready={surveyed.Count(static source => source.Observation is DownloadSourceReady)}.");
-        return true;
+        if (ranked[0].Observation is not DownloadSourceReady { Sample: { } primary })
+            return (false, []);
+
+        var samples = ranked.Select(static candidate => (candidate.Observation as DownloadSourceReady)?.Sample)
+            .OfType<DownloadSourceSample>()
+            .Where(primary.Matches)
+            .DistinctBy(static sample => sample.Source.Address.Authority, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return (false, samples.Length > 1 ? samples : []);
     }
 
     private static async Task<bool> StopOnPauseAsync(

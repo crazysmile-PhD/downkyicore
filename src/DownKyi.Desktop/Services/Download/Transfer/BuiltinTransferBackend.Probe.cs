@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Diagnostics;
@@ -32,13 +33,16 @@ internal sealed partial class BuiltinTransferBackend
             }
 
             if (opening.Response is { } first)
-                return await ReadSampleAsync(first, accepted.Address).ConfigureAwait(false);
+                return await ReadSampleAsync(first, accepted, opening).ConfigureAwait(false);
 
             using var handler = CreateHttpHandler(network, proxy);
             using var http = new HttpMessageInvoker(handler, disposeHandler: false);
             using var request = accepted.Headers.CreateRequest(accepted.Address, 0, 65535);
-            using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
-            return await ReadSampleAsync(response, accepted.Address).ConfigureAwait(false);
+            var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+            if (opening.TryAccept(response))
+                return await ReadSampleAsync(response, accepted, opening).ConfigureAwait(false);
+            using (response)
+                return await ReadSampleAsync(response, accepted, null).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -49,7 +53,8 @@ internal sealed partial class BuiltinTransferBackend
             return Unavailable("request-failed", exception);
         }
 
-        async Task<DownloadSourceObservation> ReadSampleAsync(HttpResponseMessage response, Uri resolved)
+        async Task<DownloadSourceObservation> ReadSampleAsync(
+            HttpResponseMessage response, DownloadAddressAccepted resolved, DownloadOpeningRange? verified)
         {
             var ranges = response.StatusCode == HttpStatusCode.PartialContent;
             if (!ranges && response.StatusCode != HttpStatusCode.OK)
@@ -79,9 +84,25 @@ internal sealed partial class BuiltinTransferBackend
                 bytes += read;
             }
 
-            return bytes == 0 ? Unavailable($"empty-body; httpStatus={(int)response.StatusCode}") : new DownloadSourceReady(
-                _clock.GetElapsedTime(started), bytes, ranges,
-                BuiltinRangeResourceIdentity.Create(resolved, response).HasContinuityValidator);
+            if (bytes == 0) return Unavailable($"empty-body; httpStatus={(int)response.StatusCode}");
+            var elapsed = _clock.GetElapsedTime(started);
+            DownloadSourceSample? sample = null;
+            if (transfer.AdaptiveSession is { MaximumWorkers: > 1 } && verified != null &&
+                bytes == verified.End + 1 &&
+                (transfer.ExpectedBytes == 0 || transfer.ExpectedBytes == verified.TotalBytes) &&
+                response.Headers.ETag is { IsWeak: false, Tag: not "*" } tag)
+            {
+                sample = new DownloadSourceSample(
+                    new BuiltinRangeSource(resolved.Address, resolved.Headers),
+                    new DownloadRangeProbe(verified.TotalBytes, tag, null, null),
+                    Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, bytes))));
+            }
+
+            return new DownloadSourceReady(elapsed, bytes, ranges,
+                BuiltinRangeResourceIdentity.Create(resolved.Address, response).HasContinuityValidator)
+            {
+                Sample = sample
+            };
         }
 
         DownloadSourceUnavailable Unavailable(string reason, Exception? exception = null)
