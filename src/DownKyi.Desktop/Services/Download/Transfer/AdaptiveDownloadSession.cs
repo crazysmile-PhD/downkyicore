@@ -157,9 +157,11 @@ internal sealed class AdaptiveDownloadSession
         {
             SetWorkers(TargetWorkers / 2);
             _cooldown = 4;
+            _stableWindows = 0;
             _previousRate = 0;
             _averageRate = 0;
-            _started = _clock.GetTimestamp();
+            _started = _active == 0 ? null : _clock.GetTimestamp();
+            _peak = _active;
             _bytes = 0;
         }
     }
@@ -178,6 +180,7 @@ internal sealed class AdaptiveDownloadSession
 
             var rate = _bytes / elapsed.TotalSeconds;
             var workers = Math.Max(1, _peak);
+            var previousCapacity = TargetWorkers - (_reserveSecond ? 1 : 0);
             _reserveSecond = false;
             _averageRate = _averageRate == 0 ? rate : 0.6 * rate + 0.4 * _averageRate;
             if (_cooldown > 0)
@@ -203,7 +206,7 @@ internal sealed class AdaptiveDownloadSession
             _started = now;
             _bytes = 0;
             _peak = _active;
-            Wake();
+            if (TargetWorkers > previousCapacity) Wake();
         }
     }
 

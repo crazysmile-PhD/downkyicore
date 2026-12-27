@@ -44,6 +44,32 @@ public sealed class AdaptiveDownloadSessionTests
     }
 
     [Fact]
+    public async Task BackOffExcludesIdleRetryDelayFromTheNextThroughputSample()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var clock = new Clock();
+        var session = new AdaptiveDownloadSession(8, clock);
+        var first = CreateQueue();
+        Assert.NotNull(await session.TakeAsync(first, token));
+        session.Release(first);
+        session.Detach(first);
+        session.BackOff();
+        clock.Advance(60);
+
+        var retry = CreateQueue();
+        Assert.NotNull(await session.TakeAsync(retry, token));
+        Assert.NotNull(await session.TakeAsync(retry, token));
+        clock.Advance();
+        session.RecordBytes(8 * MiB);
+
+        // Two workers at 8 MiB/s combined should each receive 1.5 seconds of payload.
+        Assert.Equal(6L * MiB, session.SegmentBytes);
+        session.Release(retry);
+        session.Release(retry);
+        session.Detach(retry);
+    }
+
+    [Fact]
     public async Task PairedFilesShareWorkerCapacityAndOneRateLimitEvenDuringBackoff()
     {
         var token = TestContext.Current.CancellationToken;
@@ -119,6 +145,6 @@ public sealed class AdaptiveDownloadSessionTests
         private long _now;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref _now);
-        public void Advance() => Interlocked.Add(ref _now, TimeSpan.TicksPerSecond);
+        public void Advance(int seconds = 1) => Interlocked.Add(ref _now, seconds * TimeSpan.TicksPerSecond);
     }
 }
