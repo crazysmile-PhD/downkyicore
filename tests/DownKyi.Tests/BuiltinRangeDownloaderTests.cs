@@ -25,13 +25,17 @@ public sealed class BuiltinRangeDownloaderTests
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
             using var first = new RangePayloadHandler(payload, requiredConcurrentReads: 2);
+            var initialRanges = 0;
             using var downloader = CreateDownloader(first, 4, BuiltinRangeDownloader.DefaultSegmentSize,
                 progress: (bytes, _) =>
                 {
                     if (bytes >= 1024 * 1024) stop.Cancel();
-                }, adaptiveSession: new AdaptiveDownloadSession(4, TimeProvider.System));
+                }, planCreated: count => initialRanges = count,
+                adaptiveSession: new AdaptiveDownloadSession(4, TimeProvider.System));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 downloader.DownloadAsync(target, payload.Length, stop.Token));
+            Assert.Equal(1, initialRanges);
+            Assert.True(first.MaximumConcurrentReads >= 2);
             Assert.False(File.Exists(target));
 
             if (OperatingSystem.IsWindows())

@@ -71,6 +71,11 @@ internal static class AdaptiveTransferScenario
         {
             throw new InvalidOperationException($"Unexpected parallelism in simulated transfer: {observed.Peak} peak readers.");
         }
+        if (run > 0 && (observed.OverlapMilliseconds > 0) != adaptive)
+        {
+            throw new InvalidOperationException(
+                $"Unexpected audio/video overlap for adaptive={adaptive}: {observed.OverlapMilliseconds} ms.");
+        }
 
         return new SystemBenchmarkResult(
             $"{(adaptive ? "adaptive" : "baseline")}_{mbps}mbps_run_{run}",

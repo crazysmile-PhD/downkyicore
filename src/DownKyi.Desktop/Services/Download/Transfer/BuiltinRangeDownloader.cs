@@ -212,7 +212,7 @@ internal sealed class BuiltinRangeDownloader : IDisposable
             $"Built-in range plan; ranges={probe.SupportsRanges}; " +
             $"validator={probe.ResourceIdentity.HasContinuityValidator}; " +
             $"adaptive={_adaptive != null}; " +
-            $"workers={Math.Min(_adaptive?.TargetWorkers ?? _parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
+            $"workerTarget={_adaptive?.TargetWorkers ?? Math.Min(_parallelCount, state.Chunks.Count(static chunk => !chunk.IsComplete))}; " +
             $"retainedBytes={receivedBytes}.");
         _progress(receivedBytes, probe.TotalBytes);
 
@@ -570,7 +570,8 @@ internal sealed class BuiltinRangeDownloader : IDisposable
     {
         var totalBytes = probe.TotalBytes;
         var chunks = probe.SupportsRanges && probe.ResourceIdentity.HasContinuityValidator
-            ? CreateChunks(totalBytes, CalculateAdaptiveSegmentSize(totalBytes, _parallelCount, _segmentSize),
+            ? CreateChunks(totalBytes,
+                _adaptive == null ? CalculateAdaptiveSegmentSize(totalBytes, _parallelCount, _segmentSize) : totalBytes,
                 _opening?.Range is { Start: 0, Response: not null } first ? first.End : null).ToArray()
             : [new BuiltinRangeChunk(0, totalBytes - 1, position: 0)];
         storage.SetLength(totalBytes);
@@ -724,27 +725,28 @@ internal sealed class BuiltinRangeDownloader : IDisposable
         long initialReceivedBytes,
         CancellationToken cancellationToken)
     {
-        var pending = state.Chunks.Where(static chunk => !chunk.IsComplete).ToArray();
-        if (pending.Length == 0)
+        if (initialReceivedBytes == state.TotalBytes)
         {
             return initialReceivedBytes;
         }
 
-        var queue = new ConcurrentQueue<BuiltinRangeChunk>(pending);
         var canSplit = supportsRanges && state.ResourceIdentity.HasContinuityValidator;
+        var fixedQueue = _adaptive == null
+            ? new ConcurrentQueue<BuiltinRangeChunk>(state.Chunks.Where(static chunk => !chunk.IsComplete))
+            : null;
         var adaptiveQueue = _adaptive == null ? null : state.EnableAdaptiveRanges(
             canSplit, _opening?.Range is { Response: not null } first ? first.End : null);
 
         ValueTask<BuiltinRangeChunk?> NextAsync(CancellationToken token) =>
             adaptiveQueue != null ? _adaptive!.TakeAsync(adaptiveQueue, token) :
-            ValueTask.FromResult(queue.TryDequeue(out var item) ? item : null);
+            ValueTask.FromResult(fixedQueue!.TryDequeue(out var item) ? item : null);
 
         var workersCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
         ExceptionDispatchInfo? firstFailure = null;
         var receivedBytes = initialReceivedBytes;
         _schedulingPolicy.InitializeBudget(state.TotalBytes - initialReceivedBytes);
-        var workerCount = adaptiveQueue != null && canSplit ? _parallelCount : Math.Min(_parallelCount, queue.Count);
+        var workerCount = fixedQueue != null ? Math.Min(_parallelCount, fixedQueue.Count) : canSplit ? _parallelCount : 1;
         var workers = Enumerable.Range(0, workerCount)
             .Select(async _ =>
             {
