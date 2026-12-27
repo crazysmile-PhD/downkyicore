@@ -38,9 +38,10 @@ internal sealed class DownloadPlaybackResolver
         ArgumentNullException.ThrowIfNull(context);
         var input = context.Input;
         var media = input.Metadata.Media;
+        var needsVideo = context.NeedsPendingVideo;
         var selection = new FinalizedPlaybackSelection(
             input.Metadata.Resolution.Id,
-            context.NeedsPendingVideo
+            needsVideo
                 ? ResolveVideoCodecId(input.Metadata.VideoCodecName)
                 : null,
             context.NeedsPendingAudio
@@ -53,7 +54,7 @@ internal sealed class DownloadPlaybackResolver
                 DownloadMediaKind.Durl => PlayUrlStreamKind.Durl,
                 _ => null
             },
-            context.NeedsPendingVideo);
+            needsVideo);
         PlayUrl? playUrl;
         try
         {

@@ -119,41 +119,49 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
 
         if (context.NeedsPendingAudio)
         {
-            var audio = SelectAudio(context);
-            var result = await DownloadMediaFileAsync(
-                context,
-                audio,
-                isAudio: true,
-                playUrl => SelectAudio(context, playUrl),
-                cancellationToken).ConfigureAwait(true);
-            if (!result.TryGetValue(out var audioTransfer))
-            {
-                return OperationResult.Failure<DownloadStageResult>(result.Error!);
-            }
-
-            context.AudioFile = audioTransfer.FilePath;
-            context.AudioTransferKey = audioTransfer.Key;
+            var audio = await DownloadDashTrackAsync(context, SelectAudio(context), true, cancellationToken)
+                .ConfigureAwait(true);
+            if (!audio.IsSuccess) return audio;
         }
 
         context.EnsureActive(cancellationToken);
         if (context.NeedsPendingVideo)
         {
-            var result = await DownloadMediaFileAsync(
-                context,
-                SelectVideo(context),
-                isAudio: false,
-                playUrl => SelectVideo(context, playUrl),
-                cancellationToken).ConfigureAwait(true);
-            if (!result.TryGetValue(out var videoTransfer))
-            {
-                return OperationResult.Failure<DownloadStageResult>(result.Error!);
-            }
-
-            context.VideoFile = videoTransfer.FilePath;
-            context.VideoTransferKey = videoTransfer.Key;
+            var video = await DownloadDashTrackAsync(context, SelectVideo(context), false, cancellationToken)
+                .ConfigureAwait(true);
+            if (!video.IsSuccess) return video;
         }
 
         context.EnsureActive(cancellationToken);
+        return DownloadStageResult.Success(Name);
+    }
+
+    private async Task<OperationResult<DownloadStageResult>> DownloadDashTrackAsync(
+        DownloadExecutionContext context,
+        PlayUrlDashVideo? media,
+        bool isAudio,
+        CancellationToken cancellationToken,
+        DashTransferPair? pair = null)
+    {
+        var result = await DownloadMediaFileAsync(context, media, isAudio,
+            playUrl => isAudio ? SelectAudio(context, playUrl) : SelectVideo(context, playUrl),
+            cancellationToken, pair).ConfigureAwait(true);
+        if (!result.TryGetValue(out var transfer))
+        {
+            return OperationResult.Failure<DownloadStageResult>(result.Error!);
+        }
+
+        if (isAudio)
+        {
+            context.AudioTransferKey = transfer.Key;
+            context.AudioFile = transfer.FilePath;
+        }
+        else
+        {
+            context.VideoTransferKey = transfer.Key;
+            context.VideoFile = transfer.FilePath;
+        }
+
         return DownloadStageResult.Success(Name);
     }
 
@@ -178,40 +186,29 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         CancellationToken cancellationToken)
     {
         _presenter.ShowTransferActivity(context, TransferKey(context, audio), isAudio: true, TransferKey(context, video));
-        var audioTask = DownloadMediaFileAsync(context, audio, true,
-            playUrl => SelectAudio(context, playUrl), lifetime.Token, pair);
-        var videoTask = DownloadMediaFileAsync(context, video, false,
-            playUrl => SelectVideo(context, playUrl), lifetime.Token, pair);
+        var audioTask = DownloadDashTrackAsync(context, audio, true, lifetime.Token, pair);
+        var videoTask = DownloadDashTrackAsync(context, video, false, lifetime.Token, pair);
         var first = await Task.WhenAny(audioTask, videoTask).ConfigureAwait(true);
-        if (!first.IsCompletedSuccessfully || !(await first.ConfigureAwait(true)).IsSuccess)
+        if (first.IsCompletedSuccessfully && (await first.ConfigureAwait(true)).IsSuccess)
         {
-            var stopped = Task.WhenAll(audioTask, videoTask, lifetime.CancelAsync());
-            try
-            {
-                await stopped.ConfigureAwait(true);
-            }
-            catch (OperationCanceledException) when (stopped.IsCanceled && !cancellationToken.IsCancellationRequested)
-            {
-                await pair.PersistAsync(cancellationToken).ConfigureAwait(true);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            var failed = await first.ConfigureAwait(true);
-            return OperationResult.Failure<DownloadStageResult>(failed.Error!);
+            var other = first == audioTask ? videoTask : audioTask;
+            var result = await other.ConfigureAwait(true);
+            context.EnsureActive(cancellationToken);
+            return result;
         }
 
-        var results = await Task.WhenAll(audioTask, videoTask).ConfigureAwait(true);
-        context.EnsureActive(cancellationToken);
-        if (!results[0].TryGetValue(out var audioTransfer) || !results[1].TryGetValue(out var videoTransfer))
+        var stopped = Task.WhenAll(audioTask, videoTask, lifetime.CancelAsync());
+        try
         {
-            return OperationResult.Failure<DownloadStageResult>(results[0].Error ?? results[1].Error!);
+            await stopped.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (stopped.IsCanceled && !cancellationToken.IsCancellationRequested)
+        {
+            await pair.PersistAsync(cancellationToken).ConfigureAwait(true);
         }
 
-        context.AudioFile = audioTransfer.FilePath;
-        context.AudioTransferKey = audioTransfer.Key;
-        context.VideoFile = videoTransfer.FilePath;
-        context.VideoTransferKey = videoTransfer.Key;
-        return DownloadStageResult.Success(Name);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await first.ConfigureAwait(true);
     }
 
     private async Task<OperationResult<DownloadStageResult>> DownloadDurlsAsync(

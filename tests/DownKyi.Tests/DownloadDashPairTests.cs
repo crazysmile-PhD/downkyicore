@@ -211,6 +211,35 @@ public sealed class DownloadDashPairTests
     }
 
     [Fact]
+    public async Task ExpiredVideoCanRefreshWithoutAudioAlreadyCompletedByThePair()
+    {
+        var api = new TestBilibiliApiClient
+        {
+            GetStringAsyncHandler = static (_, _) => Task.FromResult(
+                """<script>window.__playinfo__={"code":0,"data":{"quality":80,"video_codecid":7,"dash":{""" +
+                """ "video":[{"id":80,"codecid":7,"codecs":"avc1","base_url":"https://example.invalid/new-video"}],"audio":[]}}}</script>""")
+        };
+        using var fixture = await MediaStageFixture.CreateAsync(Dash(), true, true, apiClient: api, highSpeedSplit: 4,
+            backendResults:
+            [
+                DownloadTransferResult.Failed(DownloadTransferFailureKind.ExpiredAddress, "download.transfer.http-403"),
+                DownloadTransferResult.Succeeded()
+            ]);
+        // Keep both tracks pending at dispatch. The audio branch then finds its completed file synchronously.
+        var context = fixture.Context;
+        var audio = await fixture.AddCompletedAudioTransferAsync();
+
+        var result = await fixture.Stage.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Equal(audio.FilePath, context.AudioFile);
+        Assert.Equal(audio.Key, context.AudioTransferKey);
+        Assert.True(File.Exists(context.VideoFile));
+        Assert.Equal(["https://example.invalid/video", "https://example.invalid/new-video"],
+            fixture.Backend.Requests.Select(request => request.Urls[0]));
+    }
+
+    [Fact]
     public async Task ExpiredTracksShareOnePlaybackRefreshAndKeepTheWorkerBudget()
     {
         var calls = 0;
