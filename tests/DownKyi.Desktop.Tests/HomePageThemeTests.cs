@@ -17,6 +17,48 @@ namespace DownKyi.Desktop.Tests;
 public sealed class HomePageThemeTests
 {
     [AvaloniaFact]
+    public void RepeatedBlinksReuseTheContourAndClipTogether()
+    {
+        var eye = new ProjectorEye();
+        var half = eye.LidsAt(0.5);
+        var closed = eye.LidsAt(0);
+        var open = eye.LidsAt(1);
+
+        Assert.NotSame(half.Rings, closed.Rings);
+        Assert.NotSame(half.Window, closed.Window);
+        Assert.Same(ProjectorEye.OpenEye.Rings, open.Rings);
+        Assert.Same(ProjectorEye.OpenEye.Window, open.Window);
+        Assert.Same(half.Rings, eye.LidsAt(0.501).Rings);
+        Assert.Same(half.Window, eye.LidsAt(0.501).Window);
+        Assert.NotSame(half.Window, eye.LidsAt(0.51).Window);
+    }
+
+    [AvaloniaFact]
+    public void RepeatedBlinksKeepTheGazeStillAndFinishTheShutterAtIdleRate()
+    {
+        var eye = new ProjectorEye();
+        eye.LookAtInput(0, blink: true);
+        Assert.Equal(0, eye.At(0.14).Openness);
+        Assert.Equal(1, eye.At(0.37).Openness);
+        Assert.True(eye.IsAnimating);
+        eye.At(0.50);
+        Assert.True(eye.IsAnimating);
+        eye.At(0.53);
+        Assert.False(eye.IsAnimating);
+
+        var settled = eye.At(0.8);
+        Assert.Equal(12, settled.X);
+        Assert.Equal(21, settled.Y);
+        eye.LookAtInput(0.8, blink: true);
+        var closed = eye.At(0.94);
+        Assert.Equal(0, closed.Openness);
+        Assert.True(eye.IsAnimating);
+        Assert.Equal(settled.X, closed.X);
+        Assert.Equal(settled.Y, closed.Y);
+        Assert.Equal(1, eye.At(1.17).Openness);
+    }
+
+    [AvaloniaFact]
     public void EyePacesFastDisplaysWithoutHalvingNormalOrSlowRefreshRates()
     {
         foreach (var rate in new[] { 30, 60, 90, 120, 144, 240 })

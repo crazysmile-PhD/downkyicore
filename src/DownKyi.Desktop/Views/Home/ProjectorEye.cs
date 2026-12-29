@@ -9,8 +9,11 @@ internal sealed class ProjectorEye
     internal readonly record struct Pose(double X, double Y, double Rotation, double Openness);
 
     private const int BladeCount = 28;
+    private const double BladeRadius = 84;
     private const double ShutterDuration = 0.56;
     private const double GazeTolerance = 0.5;
+    private const int LidSteps = 256;
+    private readonly (StreamGeometry Rings, StreamGeometry Window)?[] _lids = new (StreamGeometry, StreamGeometry)?[LidSteps];
     private Point? _pointerTarget;
     private double _start = -10;
     private double _readUntil;
@@ -42,6 +45,8 @@ internal sealed class ProjectorEye
 
     private bool IsMovingTo(double x, double y) =>
         Math.Abs(x - _x) > GazeTolerance || Math.Abs(y - _y) > GazeTolerance;
+
+    internal static double BladeTravel(double degrees) => BladeRadius * Math.Abs(degrees) * Math.PI / 180;
 
     internal void LookAtInput(double seconds, bool blink)
     {
@@ -76,8 +81,13 @@ internal sealed class ProjectorEye
         _previous = seconds;
         _x += (tx - _x) * follow;
         _y += (ty - _y) * follow;
-        IsAnimating = elapsed < ShutterDuration || IsMovingTo(tx, ty);
+        if (seconds < _readUntil && Math.Abs(tx - _x) < 0.01 && Math.Abs(ty - _y) < 0.01)
+        {
+            _x = tx;
+            _y = ty;
+        }
         var shutter = (Ease(elapsed / ShutterDuration) - 1) * (720d / BladeCount);
+        IsAnimating = BladeTravel(shutter) > GazeTolerance || IsMovingTo(tx, ty);
         var rotation = (4 * Math.Sin(phase)) + (_x * 0.12) + shutter;
         return new Pose(_x, _y, rotation, open);
     }
@@ -92,6 +102,13 @@ internal sealed class ProjectorEye
     {
         t = Math.Clamp(t, 0, 1);
         return t * t * (3 - (2 * t));
+    }
+
+    internal (StreamGeometry Rings, StreamGeometry Window) LidsAt(double openness)
+    {
+        var index = (int)Math.Round(openness * LidSteps);
+        if (index == LidSteps) return OpenEye;
+        return _lids[index] ??= Lids((double)index / LidSteps);
     }
 
     internal static (StreamGeometry Rings, StreamGeometry Window) Lids(double openness)
@@ -134,11 +151,11 @@ internal sealed class ProjectorEye
         {
             var a = (i + 0.32) * step;
             var b = (i + 1) * step;
-            path.BeginFigure(Polar(a, 84), true);
-            path.ArcTo(Polar(b, 84), new Size(84, 84), 0, false, SweepDirection.Clockwise);
+            path.BeginFigure(Polar(a, BladeRadius), true);
+            path.ArcTo(Polar(b, BladeRadius), new Size(BladeRadius, BladeRadius), 0, false, SweepDirection.Clockwise);
             path.QuadraticBezierTo(Polar(b + 0.068, 60), Polar(b + 0.34, 39));
             path.LineTo(Polar(a + 0.34, 39));
-            path.QuadraticBezierTo(Polar(a + 0.068, 60), Polar(a, 84));
+            path.QuadraticBezierTo(Polar(a + 0.068, 60), Polar(a, BladeRadius));
             path.EndFigure(true);
         }
 

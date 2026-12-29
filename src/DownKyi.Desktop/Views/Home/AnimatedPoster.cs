@@ -108,22 +108,19 @@ internal abstract class AnimatedPoster : UserControl
         void Advance(TimeSpan timestamp)
         {
             if (_interactionFrame != frame) return;
-            if (compositor is not null && !TryBeginFrame(timestamp))
+            if (compositor is null || TryBeginFrame(timestamp))
             {
-                compositor.RequestCompositionUpdate(requestFrame);
-                return;
+                DrawFrame();
+                if (!IsInteracting)
+                {
+                    _interactionFrame = null;
+                    _timer.Start();
+                    return;
+                }
             }
 
-            DrawFrame();
-            if (IsInteracting)
-            {
-                requestFrame();
-            }
-            else
-            {
-                _interactionFrame = null;
-                _timer.Start();
-            }
+            if (compositor is null) requestFrame();
+            else compositor.RequestCompositionUpdate(requestFrame);
         }
     }
 
