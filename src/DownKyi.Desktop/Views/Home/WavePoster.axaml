@@ -5,8 +5,8 @@
     <Grid ColumnDefinitions="35*,65*" RowDefinitions="65*,22*,2*,11*">
         <Viewbox Grid.RowSpan="4" Grid.ColumnSpan="2" Stretch="Fill">
             <Canvas x:Name="IndexPoster" Width="1024" Height="420">
-                <Path x:Name="IndexContours" Fill="{DynamicResource SpaceInk}" />
-                <Path x:Name="IndexSignal" Fill="{DynamicResource PrintVermilion}" />
+                <home:PosterLayer x:Name="IndexContours" Width="1024" Height="420" Fill="{DynamicResource SpaceInk}" />
+                <home:PosterLayer x:Name="IndexSignal" Width="1024" Height="420" Fill="{DynamicResource PrintVermilion}" />
             </Canvas>
         </Viewbox>
         <Viewbox Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" ClipToBounds="False">

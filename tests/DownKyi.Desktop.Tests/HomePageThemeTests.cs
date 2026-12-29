@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -10,12 +11,100 @@ using DownKyi.Application.Settings;
 using DownKyi.ViewModels;
 using DownKyi.Views;
 using DownKyi.Views.Home;
-using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace DownKyi.Desktop.Tests;
 
 public sealed class HomePageThemeTests
 {
+    [AvaloniaFact]
+    public void EyeUsesAnimationFramesOnlyWhileMovingOrBlinking()
+    {
+        var eye = new ProjectorEye();
+        eye.Track(new Point(1024, 12));
+        eye.At(0.016);
+        Assert.True(eye.IsAnimating);
+        eye.At(0.5);
+        Assert.False(eye.IsAnimating);
+
+        eye.LookAtInput(0.5, blink: false);
+        eye.At(0.516);
+        Assert.True(eye.IsAnimating);
+        eye.At(1.59);
+        Assert.False(eye.IsAnimating);
+        eye.At(1.61);
+        Assert.True(eye.IsAnimating);
+        eye.At(2.2);
+        Assert.False(eye.IsAnimating);
+
+        eye.Track(null);
+        eye.At(2.216);
+        Assert.True(eye.IsAnimating);
+        for (var tick = 300; tick < 650; tick++)
+        {
+            eye.At(tick / 100.0);
+            Assert.False(eye.IsAnimating);
+        }
+
+        eye.At(6.5);
+        Assert.True(eye.IsAnimating);
+        Assert.Equal(1, eye.At(6.9).Openness);
+        Assert.True(eye.IsAnimating);
+        eye.At(7.1);
+        Assert.False(eye.IsAnimating);
+    }
+
+    [AvaloniaFact]
+    public void EyeTracksTheLatestPointerOnRenderAndDiscardsFramesFromBeforeAPause()
+    {
+        var eye = new EyePoster();
+        var window = new Window { Content = eye, Width = 1024, Height = 368 };
+        window.Styles.Add(new FluentTheme());
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.True(eye.IsPlaying);
+            var pupil = Assert.IsType<Canvas>(eye.FindControl<Canvas>("IndexGaze"));
+            var gaze = Assert.IsType<TranslateTransform>(pupil.RenderTransform);
+            eye.Track(new Point(0, 184));
+            eye.IsVisible = false;
+            eye.IsVisible = true;
+            var x = gaze.X;
+            var updates = 0;
+            gaze.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TranslateTransform.XProperty) updates++;
+            };
+            eye.Track(new Point(0, 184));
+            eye.Track(new Point(1024, 184));
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(gaze.X > x);
+            Assert.Equal(1, updates);
+
+            eye.IsVisible = false;
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, updates);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ChangingPosterGeometryKeepsTheMeasuredSizeValid()
+    {
+        var eye = new EyePoster();
+        var layer = Assert.IsType<PosterLayer>(eye.FindControl<Control>("IndexContours"));
+        layer.Measure(Size.Infinity);
+        layer.Arrange(new Rect(layer.DesiredSize));
+        layer.Data = ProjectorEye.Lids(0.5).Rings;
+        Assert.True(layer.IsMeasureValid);
+        Assert.True(layer.IsArrangeValid);
+    }
+
     [AvaloniaFact]
     public Task PupilFollowsThePointerAndBlinksWithoutMovingTheLettering()
     {
@@ -186,7 +275,7 @@ public sealed class HomePageThemeTests
                 var wave = Assert.IsType<WavePoster>(host.Child);
                 Assert.False(artwork.IsEffectivelyVisible);
                 Assert.True(wave.IsPlaying);
-                var signal = Assert.IsType<ShapePath>(wave.FindControl<ShapePath>("IndexSignal"));
+                var signal = Assert.IsType<PosterLayer>(wave.FindControl<PosterLayer>("IndexSignal"));
                 Assert.True(input.Focus());
                 input.Text = "BV1xx411c7mD";
                 var hover = wave.Surface.TranslatePoint(new Point(613, 306), window);

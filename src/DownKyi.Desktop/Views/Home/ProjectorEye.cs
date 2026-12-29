@@ -9,6 +9,8 @@ internal sealed class ProjectorEye
     internal readonly record struct Pose(double X, double Y, double Rotation, double Openness);
 
     private const int BladeCount = 28;
+    private const double ShutterDuration = 0.56;
+    private const double GazeTolerance = 0.5;
     private Point? _pointer;
     private double _start = -10;
     private double _readUntil;
@@ -19,6 +21,7 @@ internal sealed class ProjectorEye
 
     internal static readonly StreamGeometry Blades = BuildBlades();
     internal static readonly (StreamGeometry Rings, StreamGeometry Window) OpenEye = Lids(1);
+    internal bool IsAnimating { get; private set; }
 
     internal static bool Contains(Point position)
     {
@@ -41,8 +44,7 @@ internal sealed class ProjectorEye
         var elapsed = seconds - _start;
         var open = elapsed < 0.13 ? 1 - Ease(elapsed / 0.13) : Ease((elapsed - 0.155) / 0.21);
         var phase = Math.Tau * seconds / 12;
-        var tx = 10 * Math.Cos(phase);
-        var ty = 3.5 * Math.Sin(2 * phase);
+        double tx, ty;
         if (seconds < _readUntil)
         {
             tx = 12;
@@ -53,12 +55,19 @@ internal sealed class ProjectorEye
             tx = 44 * Math.Tanh((pointer.X - 305) / 230);
             ty = 18 * Math.Tanh((pointer.Y - 184) / 136);
         }
+        else
+        {
+            tx = 10 * Math.Cos(phase);
+            ty = 3.5 * Math.Sin(2 * phase);
+        }
 
         var follow = 1 - Math.Exp(-12 * Math.Max(0, seconds - _previous));
         _previous = seconds;
         _x += (tx - _x) * follow;
         _y += (ty - _y) * follow;
-        var shutter = (Ease(elapsed / 0.56) - 1) * (720d / BladeCount);
+        IsAnimating = elapsed < ShutterDuration ||
+            Math.Abs(tx - _x) > GazeTolerance || Math.Abs(ty - _y) > GazeTolerance;
+        var shutter = (Ease(elapsed / ShutterDuration) - 1) * (720d / BladeCount);
         var rotation = (4 * Math.Sin(phase)) + (_x * 0.12) + shutter;
         return new Pose(_x, _y, rotation, open);
     }

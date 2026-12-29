@@ -12,7 +12,7 @@
                          Fill="{DynamicResource PrintVermilion}" />
             </Canvas>
             <Canvas Canvas.Left="131" Canvas.Top="6" Width="348" Height="356">
-                <Path x:Name="IndexContours" Fill="{DynamicResource PrintUltramarine}" />
+                <home:PosterLayer x:Name="IndexContours" Width="348" Height="356" Fill="{DynamicResource PrintUltramarine}" />
                 <Canvas x:Name="IndexAperture" Width="348" Height="356">
                     <Canvas x:Name="IndexGaze" Canvas.Left="90" Canvas.Top="94" Width="168" Height="168">
                         <Path x:Name="IndexBlades" Width="168" Height="168" Fill="{DynamicResource SpaceInk}"
