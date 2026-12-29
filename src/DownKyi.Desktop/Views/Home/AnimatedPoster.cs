@@ -75,6 +75,7 @@ internal abstract class AnimatedPoster : UserControl
         _timer.Stop();
         _clock.Stop();
         _interactionFrame = null;
+        _nextFrame = 0;
         ResetInteraction();
     }
 
@@ -94,7 +95,6 @@ internal abstract class AnimatedPoster : UserControl
 
     private void StartInteraction(TopLevel parent)
     {
-        _nextFrame = 0;
         var compositor = _frameInterval > 0 ? ElementComposition.GetElementVisual(this)?.Compositor : null;
         Action<TimeSpan>? frame = null;
         Action requestFrame = () =>

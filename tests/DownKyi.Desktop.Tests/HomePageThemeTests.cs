@@ -17,6 +17,106 @@ namespace DownKyi.Desktop.Tests;
 public sealed class HomePageThemeTests
 {
     [AvaloniaFact]
+    public void PointerReversalsCrossTheCenterQuicklyAndSettleWithoutOvershoot()
+    {
+        var eye = new ProjectorEye();
+        eye.Track(new Point(550, 184), 0);
+        var right = eye.At(0.5);
+        Assert.True(right.X > 30);
+        Assert.True(eye.Track(new Point(60, 184), 0.55));
+        Assert.InRange(eye.At(0.551).X, 0, right.X);
+        Assert.InRange(eye.At(0.568).X, -right.X, 0);
+        var left = eye.At(0.85);
+        Assert.Equal(-right.X, left.X, 8);
+        Assert.False(eye.IsAnimating);
+        Assert.Equal(left.X, eye.At(0.95).X);
+    }
+
+    [AvaloniaFact]
+    public void SlowPointerMovementKeepsTrackingUntilItStops()
+    {
+        var eye = new ProjectorEye();
+        eye.Track(new Point(305, 184), 0);
+        var last = eye.At(0.5);
+        for (var i = 1; i <= 60; i++)
+        {
+            var time = 0.5 + (i / 60d);
+            eye.Track(new Point(305 + (0.5 * i), 184), time);
+            var next = eye.At(time);
+            Assert.True(next.X > last.X);
+            if (i > 3) Assert.True(eye.IsAnimating);
+            last = next;
+        }
+
+        eye.At(1.8);
+        Assert.False(eye.IsAnimating);
+    }
+
+    [AvaloniaFact]
+    public void PointerMovementAfterAClickTakesOverTheGazeButTypingKeepsItsDeadline()
+    {
+        var eye = new ProjectorEye();
+        var center = new Point(305, 184);
+        var left = new Point(60, 184);
+        eye.Track(center, 0);
+        eye.At(0.5);
+        eye.LookAtInput(0.5, blink: true);
+        Assert.False(eye.Track(center, 0.51));
+        Assert.True(eye.At(0.54).X > 0);
+        Assert.True(eye.Track(left, 0.54));
+        Assert.True(eye.At(0.574).X < 0);
+        Assert.Equal(0, eye.At(0.64).Openness);
+
+        eye.LookAtInput(1, blink: false);
+        eye.LookAtInput(1.4, blink: true);
+        eye.At(1.55);
+        Assert.False(eye.Track(center, 1.56));
+        Assert.Equal(12, eye.At(2.09).X, 2);
+        Assert.True(eye.At(2.14).X < 6);
+    }
+
+    [AvaloniaFact]
+    public void BlinkShowsTheClosedLidsOnceWhenFramesSkipTheClosedInterval()
+    {
+        foreach (var start in new[] { 0.8, 6.5 })
+        {
+            var eye = new ProjectorEye();
+            if (start < 6.5) eye.LookAtInput(start, blink: true);
+            eye.At(start);
+            var closed = eye.LidsAt(0);
+            var closing = eye.LidsAt(eye.At(start + 0.126).Openness);
+            Assert.NotSame(closed.Window, closing.Window);
+            var missed = eye.At(start + 0.161);
+            Assert.Equal(0, missed.Openness);
+            Assert.Same(closed.Window, eye.LidsAt(missed.Openness).Window);
+            Assert.True(eye.At(start + 0.178).Openness > 0);
+            Assert.Equal(0.5, eye.At(start + 0.26).Openness, 8);
+            Assert.Equal(1, eye.At(start + 0.37).Openness);
+        }
+    }
+
+    [AvaloniaFact]
+    public void BlinkRespondsOnTheFirstFrameWithoutReplayingAClosedOrExpiredPose()
+    {
+        foreach (var time in new[] { 0.129, 0.14 })
+        {
+            var eye = new ProjectorEye();
+            eye.LookAtInput(0, blink: true);
+            Assert.NotSame(ProjectorEye.OpenEye.Window, eye.LidsAt(eye.At(0.001).Openness).Window);
+            Assert.Same(eye.LidsAt(0).Window, eye.LidsAt(eye.At(time).Openness).Window);
+            Assert.True(eye.At(0.17).Openness > 0);
+        }
+
+        var delayed = new ProjectorEye();
+        delayed.LookAtInput(0, blink: true);
+        Assert.Equal(0, delayed.At(0.17).Openness);
+        delayed.LookAtInput(0.8, blink: true);
+        Assert.True(delayed.At(1.14).Openness > 0.9);
+        delayed.LookAtInput(1.6, blink: true);
+        Assert.Equal(1, delayed.At(2).Openness);
+    }
+
+    [AvaloniaFact]
     public void RepeatedBlinksReuseTheContourAndClipTogether()
     {
         var eye = new ProjectorEye();
@@ -86,13 +186,13 @@ public sealed class HomePageThemeTests
     public void EyeIgnoresTinyTargetChangesAndRemembersPointerMovementWhileReading()
     {
         var eye = new ProjectorEye();
-        Assert.True(eye.Track(new Point(990, 480)));
+        Assert.True(eye.Track(new Point(990, 480), 0));
         eye.At(0.6);
         Assert.False(eye.IsAnimating);
-        Assert.False(eye.Track(new Point(970, 485)));
+        Assert.False(eye.Track(new Point(970, 485), 0.6));
         eye.LookAtInput(0.6, blink: false);
         eye.At(1.2);
-        Assert.False(eye.Track(new Point(10, 50)));
+        Assert.False(eye.Track(new Point(10, 50), 1.2));
         Assert.Equal(12, eye.At(1.69).X, 2);
         eye.At(1.72);
         Assert.True(eye.IsAnimating);
@@ -103,7 +203,7 @@ public sealed class HomePageThemeTests
     public void EyeUsesAnimationFramesOnlyWhileMovingOrBlinking()
     {
         var eye = new ProjectorEye();
-        eye.Track(new Point(1024, 12));
+        eye.Track(new Point(1024, 12), 0);
         eye.At(0.016);
         Assert.True(eye.IsAnimating);
         eye.At(0.5);
@@ -119,7 +219,7 @@ public sealed class HomePageThemeTests
         eye.At(2.2);
         Assert.False(eye.IsAnimating);
 
-        eye.Track(null);
+        eye.Track(null, 2.2);
         eye.At(2.216);
         Assert.True(eye.IsAnimating);
         for (var tick = 300; tick < 650; tick++)
@@ -194,11 +294,11 @@ public sealed class HomePageThemeTests
         return AvaloniaTestDispatcher.RunAsync(() =>
         {
             var eye = new ProjectorEye();
-            eye.Track(new Point(1024, 12));
+            eye.Track(new Point(1024, 12), 0);
             var right = eye.At(0.5);
             Assert.InRange(right.X, 42, 44);
             Assert.InRange(right.Y, -18, -14);
-            eye.Track(new Point(0, 350));
+            eye.Track(new Point(0, 350), 0.5);
             var left = eye.At(1);
             Assert.InRange(left.X, -44, -35);
             Assert.InRange(left.Y, 14, 18);
