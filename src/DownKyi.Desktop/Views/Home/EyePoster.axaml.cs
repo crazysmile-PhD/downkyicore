@@ -12,7 +12,7 @@ internal partial class EyePoster : AnimatedPoster
     private readonly RotateTransform _bladeRotation = new();
     private double _openness = 1;
 
-    public EyePoster() : base(50)
+    public EyePoster() : base(50, interactionRate: 60)
     {
         InitializeComponent();
         IndexBlades.Data = ProjectorEye.Blades;
@@ -26,8 +26,7 @@ internal partial class EyePoster : AnimatedPoster
 
     internal override void Track(Point? point)
     {
-        _eye.Track(point);
-        AnimateInteraction();
+        if (_eye.Track(point)) AnimateInteraction();
     }
 
     internal void LookAtInput()

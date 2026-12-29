@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -12,11 +13,14 @@ internal abstract class AnimatedPoster : UserControl
 {
     private readonly Stopwatch _clock = new();
     private readonly DispatcherTimer _timer = new();
+    private readonly double _frameInterval;
     private Visual[] _visibilityPath = [];
     private Action<TimeSpan>? _interactionFrame;
+    private double _nextFrame;
 
-    protected AnimatedPoster(int intervalMilliseconds)
+    protected AnimatedPoster(int intervalMilliseconds, int interactionRate = 0)
     {
+        _frameInterval = interactionRate > 0 ? 1d / interactionRate : 0;
         _timer.Interval = TimeSpan.FromMilliseconds(intervalMilliseconds);
         _timer.Tick += (_, _) => DrawIdleFrame();
     }
@@ -90,19 +94,30 @@ internal abstract class AnimatedPoster : UserControl
 
     private void StartInteraction(TopLevel parent)
     {
+        _nextFrame = 0;
+        var compositor = _frameInterval > 0 ? ElementComposition.GetElementVisual(this)?.Compositor : null;
         Action<TimeSpan>? frame = null;
+        Action requestFrame = () =>
+        {
+            if (frame is not null && _interactionFrame == frame) parent.RequestAnimationFrame(frame);
+        };
         frame = Advance;
         _interactionFrame = frame;
-        parent.RequestAnimationFrame(frame);
+        requestFrame();
 
         void Advance(TimeSpan timestamp)
         {
-            if (frame is null || _interactionFrame != frame) return;
+            if (_interactionFrame != frame) return;
+            if (compositor is not null && !TryBeginFrame(timestamp))
+            {
+                compositor.RequestCompositionUpdate(requestFrame);
+                return;
+            }
 
             DrawFrame();
             if (IsInteracting)
             {
-                parent.RequestAnimationFrame(frame);
+                requestFrame();
             }
             else
             {
@@ -110,5 +125,16 @@ internal abstract class AnimatedPoster : UserControl
                 _timer.Start();
             }
         }
+    }
+
+    internal bool TryBeginFrame(TimeSpan timestamp)
+    {
+        var now = timestamp.TotalSeconds;
+        var tolerance = _frameInterval / 8;
+        if (now + tolerance < _nextFrame) return false;
+
+        if (now < _nextFrame || now - _nextFrame >= _frameInterval) _nextFrame = now;
+        _nextFrame += _frameInterval;
+        return true;
     }
 }

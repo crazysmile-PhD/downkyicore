@@ -17,6 +17,47 @@ namespace DownKyi.Desktop.Tests;
 public sealed class HomePageThemeTests
 {
     [AvaloniaFact]
+    public void EyePacesFastDisplaysWithoutHalvingNormalOrSlowRefreshRates()
+    {
+        foreach (var rate in new[] { 30, 60, 90, 120, 144, 240 })
+        {
+            var poster = new EyePoster();
+            var frames = 0;
+            for (var tick = 0; tick < rate; tick++)
+            {
+                if (poster.TryBeginFrame(TimeSpan.FromSeconds((double)tick / rate))) frames++;
+            }
+
+            Assert.InRange(frames, Math.Min(60, rate), Math.Min(62, rate));
+        }
+
+        var eye = new EyePoster();
+        Assert.True(eye.TryBeginFrame(TimeSpan.Zero));
+        Assert.True(eye.TryBeginFrame(TimeSpan.FromMilliseconds(16)));
+        Assert.True(eye.TryBeginFrame(TimeSpan.FromMilliseconds(33)));
+        Assert.True(eye.TryBeginFrame(TimeSpan.FromSeconds(1)));
+        Assert.False(eye.TryBeginFrame(TimeSpan.FromMilliseconds(1008)));
+        Assert.True(eye.TryBeginFrame(TimeSpan.FromMilliseconds(1017)));
+    }
+
+    [AvaloniaFact]
+    public void EyeIgnoresTinyTargetChangesAndRemembersPointerMovementWhileReading()
+    {
+        var eye = new ProjectorEye();
+        Assert.True(eye.Track(new Point(990, 480)));
+        eye.At(0.6);
+        Assert.False(eye.IsAnimating);
+        Assert.False(eye.Track(new Point(970, 485)));
+        eye.LookAtInput(0.6, blink: false);
+        eye.At(1.2);
+        Assert.False(eye.Track(new Point(10, 50)));
+        Assert.Equal(12, eye.At(1.69).X, 2);
+        eye.At(1.72);
+        Assert.True(eye.IsAnimating);
+        Assert.True(eye.At(2.3).X < -35);
+    }
+
+    [AvaloniaFact]
     public void EyeUsesAnimationFramesOnlyWhileMovingOrBlinking()
     {
         var eye = new ProjectorEye();

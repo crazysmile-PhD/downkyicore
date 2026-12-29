@@ -11,7 +11,7 @@ internal sealed class ProjectorEye
     private const int BladeCount = 28;
     private const double ShutterDuration = 0.56;
     private const double GazeTolerance = 0.5;
-    private Point? _pointer;
+    private Point? _pointerTarget;
     private double _start = -10;
     private double _readUntil;
     private double _nextBlink = 6.5;
@@ -30,7 +30,18 @@ internal sealed class ProjectorEye
         return (dx * dx) + (dy * dy) <= 1;
     }
 
-    internal void Track(Point? position) => _pointer = position;
+    internal bool Track(Point? position)
+    {
+        if (position is null && _pointerTarget is null) return false;
+
+        _pointerTarget = position is { } point
+            ? new Point(44 * Math.Tanh((point.X - 305) / 230), 18 * Math.Tanh((point.Y - 184) / 136))
+            : null;
+        return _previous >= _readUntil && (_pointerTarget is not { } target || IsMovingTo(target.X, target.Y));
+    }
+
+    private bool IsMovingTo(double x, double y) =>
+        Math.Abs(x - _x) > GazeTolerance || Math.Abs(y - _y) > GazeTolerance;
 
     internal void LookAtInput(double seconds, bool blink)
     {
@@ -50,10 +61,10 @@ internal sealed class ProjectorEye
             tx = 12;
             ty = 21;
         }
-        else if (_pointer is { } pointer)
+        else if (_pointerTarget is { } target)
         {
-            tx = 44 * Math.Tanh((pointer.X - 305) / 230);
-            ty = 18 * Math.Tanh((pointer.Y - 184) / 136);
+            tx = target.X;
+            ty = target.Y;
         }
         else
         {
@@ -65,8 +76,7 @@ internal sealed class ProjectorEye
         _previous = seconds;
         _x += (tx - _x) * follow;
         _y += (ty - _y) * follow;
-        IsAnimating = elapsed < ShutterDuration ||
-            Math.Abs(tx - _x) > GazeTolerance || Math.Abs(ty - _y) > GazeTolerance;
+        IsAnimating = elapsed < ShutterDuration || IsMovingTo(tx, ty);
         var shutter = (Ease(elapsed / ShutterDuration) - 1) * (720d / BladeCount);
         var rotation = (4 * Math.Sin(phase)) + (_x * 0.12) + shutter;
         return new Pose(_x, _y, rotation, open);
