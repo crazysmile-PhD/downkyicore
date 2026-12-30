@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -12,12 +13,16 @@ internal abstract class AnimatedPoster : UserControl
 {
     private readonly Stopwatch _clock = new();
     private readonly DispatcherTimer _timer = new();
+    private readonly double _frameInterval;
     private Visual[] _visibilityPath = [];
+    private Action<TimeSpan>? _interactionFrame;
+    private double _nextFrame;
 
-    protected AnimatedPoster(int intervalMilliseconds)
+    protected AnimatedPoster(int intervalMilliseconds, int interactionRate = 0)
     {
+        _frameInterval = interactionRate > 0 ? 1d / interactionRate : 0;
         _timer.Interval = TimeSpan.FromMilliseconds(intervalMilliseconds);
-        _timer.Tick += (_, _) => DrawFrame();
+        _timer.Tick += (_, _) => DrawIdleFrame();
     }
 
     protected double Seconds => _clock.Elapsed.TotalSeconds;
@@ -25,6 +30,7 @@ internal abstract class AnimatedPoster : UserControl
     internal abstract Canvas Surface { get; }
     internal abstract void Track(Point? point);
     internal abstract bool Press(Point point);
+    protected abstract bool IsInteracting { get; }
     protected abstract void DrawFrame();
     protected abstract void ResetInteraction();
 
@@ -60,15 +66,23 @@ internal abstract class AnimatedPoster : UserControl
 
         if (_clock.IsRunning) return;
         _clock.Start();
-        DrawFrame();
         _timer.Start();
+        DrawIdleFrame();
     }
 
     private void Pause()
     {
         _timer.Stop();
         _clock.Stop();
+        _interactionFrame = null;
+        _nextFrame = 0;
         ResetInteraction();
+    }
+
+    private void DrawIdleFrame()
+    {
+        DrawFrame();
+        if (IsInteracting) AnimateInteraction();
     }
 
     protected void AnimateInteraction()
@@ -76,23 +90,48 @@ internal abstract class AnimatedPoster : UserControl
         if (!_timer.IsEnabled || TopLevel.GetTopLevel(this) is not { } parent) return;
 
         _timer.Stop();
-        parent.RequestAnimationFrame(AdvanceInteraction);
+        StartInteraction(parent);
     }
 
-    protected virtual bool IsInteracting => false;
-
-    private void AdvanceInteraction(TimeSpan timestamp)
+    private void StartInteraction(TopLevel parent)
     {
-        if (!IsPlaying || _timer.IsEnabled || TopLevel.GetTopLevel(this) is not { } parent) return;
+        var compositor = _frameInterval > 0 ? ElementComposition.GetElementVisual(this)?.Compositor : null;
+        Action<TimeSpan>? frame = null;
+        Action requestFrame = () =>
+        {
+            if (frame is not null && _interactionFrame == frame) parent.RequestAnimationFrame(frame);
+        };
+        frame = Advance;
+        _interactionFrame = frame;
+        requestFrame();
 
-        DrawFrame();
-        if (IsInteracting)
+        void Advance(TimeSpan timestamp)
         {
-            parent.RequestAnimationFrame(AdvanceInteraction);
+            if (_interactionFrame != frame) return;
+            if (compositor is null || TryBeginFrame(timestamp))
+            {
+                DrawFrame();
+                if (!IsInteracting)
+                {
+                    _interactionFrame = null;
+                    _timer.Start();
+                    return;
+                }
+            }
+
+            if (compositor is null) requestFrame();
+            else compositor.RequestCompositionUpdate(requestFrame);
         }
-        else
-        {
-            _timer.Start();
-        }
+    }
+
+    internal bool TryBeginFrame(TimeSpan timestamp)
+    {
+        var now = timestamp.TotalSeconds;
+        var tolerance = _frameInterval / 8;
+        if (now + tolerance < _nextFrame) return false;
+
+        if (now < _nextFrame || now - _nextFrame >= _frameInterval) _nextFrame = now;
+        _nextFrame += _frameInterval;
+        return true;
     }
 }

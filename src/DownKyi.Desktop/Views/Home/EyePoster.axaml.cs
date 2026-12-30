@@ -1,4 +1,3 @@
-using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -10,9 +9,9 @@ internal partial class EyePoster : AnimatedPoster
     private readonly ProjectorEye _eye = new();
     private readonly TranslateTransform _gaze = new();
     private readonly RotateTransform _bladeRotation = new();
-    private double _openness = 1;
+    private readonly BitmapCache _openContours = new() { RenderAtScale = 1.5 };
 
-    public EyePoster() : base(32)
+    public EyePoster() : base(50, interactionRate: ProjectorEye.InteractionRate)
     {
         InitializeComponent();
         IndexBlades.Data = ProjectorEye.Blades;
@@ -22,29 +21,47 @@ internal partial class EyePoster : AnimatedPoster
     }
 
     internal override Canvas Surface => IndexPoster;
-    internal override void Track(Point? point) => _eye.Track(point);
-    internal void LookAtInput() => _eye.LookAtInput(Seconds, blink: false);
+    protected override bool IsInteracting => _eye.IsAnimating;
+
+    internal override void Track(Point? point)
+    {
+        if (_eye.Track(point, Seconds)) AnimateInteraction();
+    }
+
+    internal void LookAtInput()
+    {
+        _eye.LookAtInput(Seconds, blink: false);
+        AnimateInteraction();
+    }
 
     internal override bool Press(Point point)
     {
         if (!ProjectorEye.Contains(point)) return false;
 
-        _eye.LookAtInput(Seconds, blink: true);
+        var now = Seconds;
+        _eye.Track(point, now);
+        _eye.LookAtInput(now, blink: true);
+        AnimateInteraction();
         return true;
     }
 
-    protected override void ResetInteraction() => _eye.Track(null);
+    protected override void ResetInteraction() => _eye.Track(null, Seconds);
 
     protected override void DrawFrame()
     {
         var pose = _eye.At(Seconds);
-        _gaze.X = pose.X;
-        _gaze.Y = pose.Y;
-        _bladeRotation.Angle = pose.Rotation;
-        if (Math.Abs(_openness - pose.Openness) < 0.00001) return;
-        _openness = pose.Openness;
-        (IndexContours.Data, IndexAperture.Clip) = _openness >= 1
-            ? ProjectorEye.OpenEye
-            : ProjectorEye.Lids(_openness);
+        var lids = _eye.LidsAt(pose.Openness);
+        if (pose.Openness > 0 && (IsInteracting || pose.X != _gaze.X || pose.Y != _gaze.Y ||
+            ProjectorEye.BladeTravel(pose.Rotation - _bladeRotation.Angle) >= 0.25))
+        {
+            _gaze.X = pose.X;
+            _gaze.Y = pose.Y;
+            _bladeRotation.Angle = pose.Rotation;
+        }
+
+        var cache = _eye.IsTracking && ReferenceEquals(lids.Rings, ProjectorEye.OpenEye.Rings) ? _openContours : null;
+        if (IndexContours.CacheMode != cache) IndexContours.CacheMode = cache;
+        if (ReferenceEquals(IndexContours.Data, lids.Rings)) return;
+        (IndexContours.Data, IndexAperture.Clip) = lids;
     }
 }

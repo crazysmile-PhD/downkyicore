@@ -8,10 +8,22 @@ internal sealed class ProjectorEye
 {
     internal readonly record struct Pose(double X, double Y, double Rotation, double Openness);
 
+    internal const int InteractionRate = 60;
     private const int BladeCount = 28;
-    private Point? _pointer;
+    private const double BladeRadius = 84;
+    private const double ClosingDuration = 0.13;
+    private const double OpeningStart = 0.155;
+    private const double OpeningDuration = 0.21;
+    private const double ShutterDuration = 0.56;
+    private const double GazeTolerance = 0.5;
+    private const double PointerTolerance = 0.05;
+    private const int LidSteps = 256;
+    private readonly (StreamGeometry Rings, StreamGeometry Window)?[] _lids = new (StreamGeometry, StreamGeometry)?[LidSteps];
+    private Point? _pointerTarget;
+    private double _pointerSince;
     private double _start = -10;
-    private double _readUntil;
+    private double _typingUntil;
+    private double _clickUntil;
     private double _nextBlink = 6.5;
     private double _previous;
     private double _x = 10;
@@ -19,6 +31,8 @@ internal sealed class ProjectorEye
 
     internal static readonly StreamGeometry Blades = BuildBlades();
     internal static readonly (StreamGeometry Rings, StreamGeometry Window) OpenEye = Lids(1);
+    internal bool IsAnimating { get; private set; }
+    internal bool IsTracking { get; private set; }
 
     internal static bool Contains(Point position)
     {
@@ -27,38 +41,85 @@ internal sealed class ProjectorEye
         return (dx * dx) + (dy * dy) <= 1;
     }
 
-    internal void Track(Point? position) => _pointer = position;
+    internal bool Track(Point? position, double seconds)
+    {
+        Point? next = position is { } point
+            ? new Point(44 * Math.Tanh((point.X - 305) / 230), 18 * Math.Tanh((point.Y - 184) / 136))
+            : null;
+        if (next == _pointerTarget) return false;
+
+        _pointerTarget = next;
+        _clickUntil = 0;
+        if (seconds < _typingUntil) return false;
+        if (!IsAnimating) _pointerSince = seconds;
+        return next is not { } target || IsMovingTo(target.X, target.Y, PointerTolerance);
+    }
+
+    private bool IsMovingTo(double x, double y, double tolerance) =>
+        Math.Abs(x - _x) > tolerance || Math.Abs(y - _y) > tolerance;
+
+    internal static double BladeTravel(double degrees) => BladeRadius * Math.Abs(degrees) * Math.PI / 180;
 
     internal void LookAtInput(double seconds, bool blink)
     {
-        _readUntil = seconds + 1.1;
-        if (blink && seconds - _start > 0.45) Blink(seconds);
+        var until = seconds + 1.1;
+        if (blink)
+        {
+            _clickUntil = until;
+            if (seconds - _start > 0.45) Blink(seconds);
+        }
+        else
+        {
+            _typingUntil = until;
+        }
     }
 
     internal Pose At(double seconds)
     {
         if (seconds >= _nextBlink) Blink(seconds);
         var elapsed = seconds - _start;
-        var open = elapsed < 0.13 ? 1 - Ease(elapsed / 0.13) : Ease((elapsed - 0.155) / 0.21);
+        var open = OpennessAt(elapsed);
         var phase = Math.Tau * seconds / 12;
-        var tx = 10 * Math.Cos(phase);
-        var ty = 3.5 * Math.Sin(2 * phase);
-        if (seconds < _readUntil)
+        double tx, ty;
+        var readUntil = Math.Max(_typingUntil, _clickUntil);
+        var reading = seconds < readUntil;
+        IsTracking = !reading && _pointerTarget.HasValue;
+        if (reading)
         {
             tx = 12;
             ty = 21;
         }
-        else if (_pointer is { } pointer)
+        else if (_pointerTarget is { } target)
         {
-            tx = 44 * Math.Tanh((pointer.X - 305) / 230);
-            ty = 18 * Math.Tanh((pointer.Y - 184) / 136);
+            tx = target.X;
+            ty = target.Y;
+        }
+        else
+        {
+            tx = 10 * Math.Cos(phase);
+            ty = 3.5 * Math.Sin(2 * phase);
         }
 
-        var follow = 1 - Math.Exp(-12 * Math.Max(0, seconds - _previous));
+        var delta = Math.Max(0, seconds - _previous);
+        var trackingStart = Math.Max(_pointerSince, readUntil);
+        if (IsTracking && trackingStart > _previous)
+        {
+            delta = Math.Min(delta, Math.Max(1d / InteractionRate, seconds - trackingStart));
+        }
+
+        var follow = 1 - Math.Exp((IsTracking ? -28 : -12) * delta);
         _previous = seconds;
         _x += (tx - _x) * follow;
         _y += (ty - _y) * follow;
-        var shutter = (Ease(elapsed / 0.56) - 1) * (720d / BladeCount);
+        var moving = IsMovingTo(tx, ty, IsTracking ? PointerTolerance : GazeTolerance);
+        if ((IsTracking && !moving) || (reading && !IsMovingTo(tx, ty, 0.01)))
+        {
+            _x = tx;
+            _y = ty;
+        }
+
+        var shutter = (Ease(elapsed / ShutterDuration) - 1) * (720d / BladeCount);
+        IsAnimating = BladeTravel(shutter) > GazeTolerance || moving;
         var rotation = (4 * Math.Sin(phase)) + (_x * 0.12) + shutter;
         return new Pose(_x, _y, rotation, open);
     }
@@ -69,10 +130,35 @@ internal sealed class ProjectorEye
         _nextBlink = seconds + 7.8;
     }
 
+    private double OpennessAt(double elapsed)
+    {
+        if (elapsed >= OpeningStart + OpeningDuration || elapsed <= 0) return 1;
+        if (elapsed < ClosingDuration) return Math.Min(1 - (1d / LidSteps), 1 - Ease(elapsed / ClosingDuration));
+        if (elapsed <= OpeningStart) return 0;
+
+        var previous = _previous - _start;
+        var opening = (elapsed - OpeningStart) / OpeningDuration;
+        if (opening < 0.5 && previous < ClosingDuration && LidIndex(1 - Ease(previous / ClosingDuration)) != 0)
+        {
+            return 0;
+        }
+
+        return Ease(opening);
+    }
+
     private static double Ease(double t)
     {
         t = Math.Clamp(t, 0, 1);
         return t * t * (3 - (2 * t));
+    }
+
+    private static int LidIndex(double openness) => (int)Math.Round(openness * LidSteps);
+
+    internal (StreamGeometry Rings, StreamGeometry Window) LidsAt(double openness)
+    {
+        var index = LidIndex(openness);
+        if (index == LidSteps) return OpenEye;
+        return _lids[index] ??= Lids((double)index / LidSteps);
     }
 
     internal static (StreamGeometry Rings, StreamGeometry Window) Lids(double openness)
@@ -115,11 +201,11 @@ internal sealed class ProjectorEye
         {
             var a = (i + 0.32) * step;
             var b = (i + 1) * step;
-            path.BeginFigure(Polar(a, 84), true);
-            path.ArcTo(Polar(b, 84), new Size(84, 84), 0, false, SweepDirection.Clockwise);
+            path.BeginFigure(Polar(a, BladeRadius), true);
+            path.ArcTo(Polar(b, BladeRadius), new Size(BladeRadius, BladeRadius), 0, false, SweepDirection.Clockwise);
             path.QuadraticBezierTo(Polar(b + 0.068, 60), Polar(b + 0.34, 39));
             path.LineTo(Polar(a + 0.34, 39));
-            path.QuadraticBezierTo(Polar(a + 0.068, 60), Polar(a, 84));
+            path.QuadraticBezierTo(Polar(a + 0.068, 60), Polar(a, BladeRadius));
             path.EndFigure(true);
         }
 
