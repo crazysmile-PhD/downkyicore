@@ -13,6 +13,7 @@ public sealed class SqliteDownloadTaskStore :
     IDownloadHistoryStore,
     IDownloadCompletionStore,
     IDownloadStoreRecovery,
+    IDownloadDuplicateLookup,
     IDisposable
 {
     private readonly SqliteDownloadStoreDatabase _database;
@@ -93,10 +94,18 @@ public sealed class SqliteDownloadTaskStore :
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken);
 
+    public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
+        DownloadDuplicateKey key,
+        CancellationToken cancellationToken) =>
+        _queries.FindDuplicateAsync(key, cancellationToken);
+
     public Task<DownloadTask?> FindAsync(
         DownloadTaskId taskId,
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _queries.FindAsync(taskId, cancellationToken), cancellationToken);
+
+    public Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _queries.GetInterruptedIdsAsync(cancellationToken), cancellationToken);
 
     public Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken) =>
         ExecuteAsync(() => _queries.GetUnfinishedAsync(cancellationToken), cancellationToken);
@@ -144,6 +153,9 @@ public sealed class SqliteDownloadTaskStore :
                 requestedClaims,
                 ignoreCase,
                 cancellationToken), cancellationToken);
+
+    public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _queries.GetHistoryPreviewCountAsync(limit, cancellationToken), cancellationToken);
 
     public Task<DownloadHistoryPage> GetHistoryPageAsync(
         DownloadHistoryCursor? cursor,

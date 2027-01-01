@@ -47,7 +47,8 @@ public sealed partial class DownloadTask
     public OperationResult<DownloadTask> RecordPublishedArtifact(
         DownloadPublishingArtifact publishing,
         string path,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? fileSizeText = null)
     {
         ArgumentNullException.ThrowIfNull(publishing);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -72,7 +73,7 @@ public sealed partial class DownloadTask
 
         var output = new DownloadOutput(
             Output.BasePath,
-            Output.FileSizeText,
+            fileSizeText ?? Output.FileSizeText,
             Output.PublishedArtifacts.SetItem(publishing.Key, path),
             Output.StagingToken);
         return WithOutput(output, now);

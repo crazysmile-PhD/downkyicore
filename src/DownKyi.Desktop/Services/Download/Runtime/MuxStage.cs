@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,16 +13,13 @@ internal sealed class MuxStage : IDownloadPipelineStage
 {
     private readonly DownloadActivityPresenter _presenter;
     private readonly IFfmpegMediaMuxer _ffmpegProcessor;
-    private readonly DownloadTaskStateWriter _stateWriter;
 
     public MuxStage(
         DownloadActivityPresenter presenter,
-        IFfmpegMediaMuxer ffmpegProcessor,
-        DownloadTaskStateWriter stateWriter)
+        IFfmpegMediaMuxer ffmpegProcessor)
     {
         _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
         _ffmpegProcessor = ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor));
-        _stateWriter = stateWriter ?? throw new ArgumentNullException(nameof(stateWriter));
     }
 
     public string Name => nameof(MuxStage);
@@ -39,18 +36,15 @@ internal sealed class MuxStage : IDownloadPipelineStage
             return DownloadStageResult.Success(Name);
         }
 
-        if (context.TryReuseStagedMedia())
+        if (context.HasFinalMedia)
         {
-            if (context.PublishedMediaPath is { } media)
-            {
-                await DownloadOutputRecorder.RecordFileSizeAsync(
-                    context.TaskId, media, _stateWriter, cancellationToken).ConfigureAwait(true);
-            }
-
-            return DownloadStageResult.Success(Name);
+            return context.TryReuseStagedMedia()
+                ? DownloadStageResult.Success(Name)
+                : DownloadStageResult.Failure("download.publish.reconcile",
+                    "Pending media does not match the expected output.");
         }
 
-        var result = context.MediaKind switch
+        return context.MediaKind switch
         {
             DownloadMediaKind.Dash => await MuxDashAsync(
                 context,
@@ -62,24 +56,18 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 "download.mux.media-kind",
                 "The resolved media type cannot be finalized.")
         };
-        if (!context.IsInteractive)
-        {
-            await DownloadOutputRecorder.RecordFileSizeAsync(
-                context.TaskId, context.OutputMedia, _stateWriter, cancellationToken).ConfigureAwait(true);
-        }
-
-        return result;
     }
 
     private async Task<OperationResult<DownloadStageResult>> MuxDashAsync(
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        await _presenter.ShowMuxingAsync(context, cancellationToken).ConfigureAwait(true);
+        _presenter.ShowMuxing(context, cancellationToken);
         var finalFile = DownloadOutputLayout.GetDashMediaPath(
             context.WorkingBasePath,
             context.VideoFile != null,
             context.Input.Metadata.AudioCodec.Id);
+        if (!PrepareMuxDestination(context, finalFile)) return StagingConflict();
         var result = await _ffmpegProcessor.MergeMediaAsync(
             context.AudioFile,
             context.VideoFile,
@@ -109,10 +97,11 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 "Segmented media files are unavailable.");
         }
 
+        var finalFile = DownloadOutputLayout.GetDurlMediaPath(context.WorkingBasePath);
+        if (!PrepareMuxDestination(context, finalFile)) return StagingConflict();
         if (context.DurlDownloads.Count == 1)
         {
-            await _presenter.ShowMuxingAsync(context, cancellationToken).ConfigureAwait(true);
-            var finalFile = DownloadOutputLayout.GetDurlMediaPath(context.WorkingBasePath);
+            _presenter.ShowMuxing(context, cancellationToken);
             var mergeResult = await _ffmpegProcessor.MergeMediaAsync(
                 audio: null,
                 video: context.DurlDownloads[0].FilePath,
@@ -131,10 +120,8 @@ internal sealed class MuxStage : IDownloadPipelineStage
                     "The media segment could not be finalized.");
         }
 
-        await _presenter.ShowConcatenatingAsync(context, cancellationToken).ConfigureAwait(true);
-        var outputPath = DownloadOutputLayout.GetDurlMediaPath(context.WorkingBasePath);
+        _presenter.ShowConcatenating(context, cancellationToken);
         var segments = context.DurlDownloads
-            .OrderBy(download => download.Durl.Order)
             .Select(download => new FfmpegConcatSegment(
                 download.Durl.Order,
                 download.FilePath,
@@ -146,7 +133,7 @@ internal sealed class MuxStage : IDownloadPipelineStage
         var result = await _ffmpegProcessor.ConcatDurlVideosAsync(
             context.Input.VideoSettings,
             segments,
-            outputPath,
+            finalFile,
             overwriteDestination: false,
             embeddedAudioMode: GetEmbeddedAudioMode(context),
             cover: GetCoverForMux(context),
@@ -160,6 +147,34 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 "download.mux.concat",
                 "Segmented media could not be concatenated.");
     }
+
+    private static bool PrepareMuxDestination(DownloadExecutionContext context, string path)
+    {
+        if (context.StagingDirectory == null || !File.Exists(path)) return true;
+        if ((!context.IsInteractive && string.Equals(context.WorkingBasePath, context.Input.OutputBasePath,
+                StringComparison.OrdinalIgnoreCase)) ||
+            context.Input.TransferFiles.Values.Any(file =>
+                string.Equals(Path.GetFileName(file), Path.GetFileName(path), StringComparison.OrdinalIgnoreCase)) ||
+            File.Exists(path + ".download"))
+        {
+            return false;
+        }
+
+        try
+        {
+            // Retain the unverified file under the task's ownership until normal staging cleanup.
+            File.Move(path, Path.Combine(context.StagingDirectory, $".unverified-{Guid.NewGuid():N}"));
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static OperationResult<DownloadStageResult> StagingConflict() =>
+        DownloadStageResult.Failure("download.mux.staging-conflict",
+            "An unverified staged output could not be set aside safely.");
 
     private static string? GetCoverForMux(DownloadExecutionContext context) =>
         context.NeedsVideo && context.NeedsCover && context.Input.VideoSettings.EmbedCover

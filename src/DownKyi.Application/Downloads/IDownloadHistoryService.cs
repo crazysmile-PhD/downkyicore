@@ -22,6 +22,8 @@ public interface IDownloadHistoryService
         long expectedVersion,
         CancellationToken cancellationToken);
 
+    Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken);
+
     Task<DownloadHistoryPage> GetPageAsync(
         DownloadHistoryCursor? cursor,
         int pageSize,

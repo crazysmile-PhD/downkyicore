@@ -5,6 +5,7 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
     private const string FacadeFile = "SqliteDownloadTaskStore.cs";
     private const string Facade = "SqliteDownloadTaskStore";
     private const string Database = "SqliteDownloadStoreDatabase";
+    private const string DuplicateIndex = "SqliteDownloadDuplicateIndex";
     private static readonly string RepositoryRoot = FindRepositoryRoot();
     private static readonly string[] SqlMarkers = ["SELECT ", "INSERT ", "UPDATE ", "DELETE ", "PRAGMA "];
     private static readonly string[] ForbiddenOwnerTokens =
@@ -62,6 +63,9 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         ["CompleteStagingCleanupAsync"] =
             "ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken)",
         ["FindAsync"] = "ExecuteAsync(() => _queries.FindAsync(taskId, cancellationToken), cancellationToken)",
+        ["FindDuplicateAsync"] = "_queries.FindDuplicateAsync(key, cancellationToken)",
+        ["GetInterruptedIdsAsync"] =
+            "ExecuteAsync(() => _queries.GetInterruptedIdsAsync(cancellationToken), cancellationToken)",
         ["GetUnfinishedAsync"] =
             "ExecuteAsync(() => _queries.GetUnfinishedAsync(cancellationToken), cancellationToken)",
         ["GetUnfinishedByCidAsync"] =
@@ -77,6 +81,8 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         ["HasOutputClaimConflictAsync"] =
             "ExecuteAsync(() => _outputReservations.HasOutputClaimConflictAsync(" +
             "basePath, requestedCid, requestedClaims, ignoreCase, cancellationToken), cancellationToken)",
+        ["GetHistoryPreviewCountAsync"] =
+            "ExecuteAsync(() => _queries.GetHistoryPreviewCountAsync(limit, cancellationToken), cancellationToken)",
         ["GetHistoryPageAsync"] =
             "ExecuteAsync(() => _queries.GetHistoryPageAsync(cursor, pageSize, cancellationToken, sort), cancellationToken)",
         ["GetHistoryByCidAsync"] =
@@ -107,8 +113,10 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         Assert.Matches(
             "public sealed class SqliteDownloadTaskStore\\s*:\\s*" +
             "IDownloadTaskStore,\\s*IDownloadHistoryStore,\\s*" +
-            "IDownloadCompletionStore,\\s*IDownloadStoreRecovery,\\s*IDisposable",
+            "IDownloadCompletionStore,\\s*IDownloadStoreRecovery,\\s*IDownloadDuplicateLookup,\\s*IDisposable",
             source);
+        Assert.Contains("ValueTask<DownloadDuplicateKind> FindDuplicateAsync(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain(DuplicateIndex, source, StringComparison.Ordinal);
         Assert.DoesNotContain("partial class SqliteDownloadTaskStore", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CommandText", source, StringComparison.Ordinal);
         Assert.DoesNotContain("Microsoft.Data.Sqlite", source, StringComparison.Ordinal);
@@ -245,11 +253,13 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         }
 
         var database = ReadDownloadSource($"{Database}.cs");
+        Assert.Contains(DuplicateIndex, database, StringComparison.Ordinal);
+        Assert.Contains($"internal sealed class {DuplicateIndex}", ReadDownloadSource($"{DuplicateIndex}.cs"), StringComparison.Ordinal);
         Assert.All(
             Collaborators,
             collaborator => Assert.DoesNotContain(collaborator, database, StringComparison.Ordinal));
 
-        foreach (var owner in Collaborators.Append(Database))
+        foreach (var owner in Collaborators.Append(Database).Append(DuplicateIndex))
         {
             Assert.Empty(FindForbiddenOwnerDependencyViolations(
                 owner,
@@ -357,7 +367,7 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         Assert.Contains("CommitAsync", database, StringComparison.Ordinal);
         Assert.Contains("RollbackAsync", database, StringComparison.Ordinal);
 
-        foreach (var file in new[] { FacadeFile }.Concat(Collaborators.Select(name => $"{name}.cs")))
+        foreach (var file in new[] { FacadeFile }.Concat(Collaborators.Append(DuplicateIndex).Select(name => $"{name}.cs")))
         {
             var source = ReadDownloadSource(file);
             Assert.DoesNotContain("new SqliteConnection", source, StringComparison.Ordinal);

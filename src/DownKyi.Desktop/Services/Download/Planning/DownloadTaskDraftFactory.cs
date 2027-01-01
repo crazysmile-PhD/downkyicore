@@ -15,13 +15,12 @@ using DownKyi.Domain.Downloads;
 using DownKyi.Models;
 using DownKyi.Presentation;
 using DownKyi.Utils;
-using DownKyi.ViewModels.DownloadManager;
 
 namespace DownKyi.Services.Download;
 
 internal static class DownloadTaskDraftFactory
 {
-    public static DownloadingItem Create(
+    public static DownloadTaskDraft Create(
         string directory,
         VideoInfoView video,
         VideoSection section,
@@ -107,16 +106,11 @@ internal static class DownloadTaskDraftFactory
                 : null
         };
 
-        return new DownloadingItem
-        {
-            DownloadBase = downloadBase,
-            Downloading = new Downloading
-            {
-                PlayStreamType = video.IsInteractive ? PlayStreamType.InteractiveVideo : ResolvePlayStreamType(video.TypeId),
-                DownloadStatus = DownloadStatus.NotStarted
-            }
-        };
+        return new DownloadTaskDraft(downloadBase, GetStreamType(video));
     }
+
+    internal static PlayStreamType GetStreamType(VideoInfoView video) =>
+        video.IsInteractive ? PlayStreamType.InteractiveVideo : ResolvePlayStreamType(video.TypeId);
 
     private static int ResolveZoneId(int typeId)
     {

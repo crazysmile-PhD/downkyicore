@@ -644,7 +644,6 @@
     <system:String x:Key="DownloadClearFilters">Clear filters</system:String>
     <system:String x:Key="DownloadClearSelection">Clear selection</system:String>
     <system:String x:Key="DownloadHistoryLoadedLabel">Loaded</system:String>
-    <system:String x:Key="LoadMoreHistory">Load more</system:String>
     <system:String x:Key="DelogoMaskPaint">Paint watermark</system:String>
     <system:String x:Key="DelogoMaskErase">Erase</system:String>
     <system:String x:Key="DelogoMaskBrushSize">Brush size</system:String>

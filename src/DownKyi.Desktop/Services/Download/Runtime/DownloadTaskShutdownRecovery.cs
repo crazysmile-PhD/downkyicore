@@ -2,7 +2,6 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using DownKyi.Application.Downloads;
-using DownKyi.Domain.Downloads;
 
 namespace DownKyi.Services.Download;
 
@@ -21,14 +20,10 @@ internal sealed class DownloadTaskShutdownRecovery
 
     public async Task PersistAsync()
     {
-        var tasks = await _tasks.GetUnfinishedAsync(CancellationToken.None).ConfigureAwait(false);
-        foreach (var task in tasks)
+        var ids = await _tasks.GetInterruptedIdsAsync(CancellationToken.None).ConfigureAwait(false);
+        foreach (var id in ids)
         {
-            if (task.Phase is DownloadPhase.Downloading or DownloadPhase.Pausing)
-            {
-                await _stateWriter.RecoverInterruptedAsync(task.Id, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+            await _stateWriter.RecoverInterruptedAsync(id, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

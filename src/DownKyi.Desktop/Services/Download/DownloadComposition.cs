@@ -26,6 +26,8 @@ internal static class DownloadComposition
             provider.GetRequiredService<FfmpegProcessor>());
         services.AddSingleton<IPhysicalOutputPathResolver, FileSystemPhysicalOutputPathResolver>();
         services.AddSingleton<SqliteDownloadTaskStore>();
+        services.AddSingleton<IDownloadDuplicateLookup>(provider =>
+            provider.GetRequiredService<SqliteDownloadTaskStore>());
         services.AddSingleton<IDownloadTaskStore>(provider =>
             provider.GetRequiredService<SqliteDownloadTaskStore>());
         services.AddSingleton<IDownloadHistoryStore>(provider =>
@@ -64,8 +66,6 @@ internal static class DownloadComposition
         services.AddSingleton<DownloadTaskAdmissionService>();
         services.AddSingleton(provider => new DownloadListState(
             provider.GetRequiredService<ISettingsStore>().Current.Basic.DownloadFinishedSort));
-        services.AddSingleton<IDownloadedListProjection>(provider =>
-            provider.GetRequiredService<DownloadListState>());
         services.AddSingleton<DownloadTaskFileService>();
         services.AddSingleton<DownloadTaskStaging>();
         services.AddSingleton<IDownloadManagerCoordinator, DownloadManagerCoordinator>();

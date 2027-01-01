@@ -31,6 +31,25 @@ internal sealed class RangeObservableCollection<T> : ObservableCollection<T>
         RaiseReset();
     }
 
+    public void InsertRange(int start, T[] items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Length == 0) return;
+
+        CheckReentrancy();
+        if (Items is List<T> list)
+        {
+            list.InsertRange(start, items);
+        }
+        else
+        {
+            for (var i = 0; i < items.Length; i++) Items.Insert(start + i, items[i]);
+        }
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, items, start));
+    }
+
     public void ReplaceRange(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);

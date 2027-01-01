@@ -189,7 +189,8 @@ public sealed partial class DownloadTask
         }
 
         EnsureTimestampDoesNotMoveBackward(now);
-        var output = new DownloadOutput(Output.BasePath, null, Output.PublishedArtifacts,
+        var output = new DownloadOutput(Output.BasePath,
+            Output.PublishedArtifacts.Count == 0 ? null : Output.FileSizeText, Output.PublishedArtifacts,
             publishingArtifact: Output.PublishingArtifact);
         return OperationResult.Success(new DownloadTask(
             Id, Metadata, Plan.WithTransferFiles([]), output, DownloadPhase.Queued,

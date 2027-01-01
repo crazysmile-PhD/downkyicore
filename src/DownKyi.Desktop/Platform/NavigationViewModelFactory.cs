@@ -15,7 +15,7 @@ internal sealed class NavigationViewModelFactory(IServiceProvider services)
     private readonly IServiceProvider _services = services
         ?? throw new ArgumentNullException(nameof(services));
 
-    public object Create(AppRoute route) => _services.GetRequiredService(GetViewModelType(route));
+    public object Create(AppRoute route) => ActivatorUtilities.CreateInstance(_services, GetViewModelType(route));
 
     internal static Type GetViewModelType(AppRoute route)
     {

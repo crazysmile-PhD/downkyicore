@@ -66,10 +66,12 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.RetryAsync(taskId, cancellationToken));
 
-    public Task<DownloadTask> RecoverInterruptedAsync(
-        DownloadTaskId taskId,
-        CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.RecoverInterruptedAsync(taskId, cancellationToken));
+    public async Task RecoverInterruptedAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        var result = await _tasks.RecoverInterruptedAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess && result.Error?.Kind != OperationErrorKind.NotFound)
+            throw new InvalidOperationException(result.Error?.Message ?? "Download recovery could not be persisted.");
+    }
 
     public Task<DownloadTask> ReconcileInterruptedAsync(
         DownloadTaskId taskId,
@@ -198,7 +200,11 @@ internal sealed class DownloadTaskStateWriter
         DownloadPublishingArtifact publishing,
         string path,
         CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.RecordPublishedArtifactAsync(taskId, publishing, path, cancellationToken));
+        RequireAsync(_tasks.RecordPublishedArtifactAsync(taskId, publishing, path,
+            publishing.Key is "media" or DownloadArtifactIdentity.InteractivePackageKey
+                ? DownKyi.Core.Utils.Format.FormatFileSize(publishing.Length)
+                : null,
+            cancellationToken));
 
     public Task<DownloadTask> BeginPublishingArtifactAsync(
         DownloadTaskId taskId,
@@ -217,28 +223,11 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.SetBackendIdentityAsync(taskId, backendIdentity, cancellationToken));
 
-    public Task<DownloadTask> UpdateActivityAsync(
-        DownloadTaskId taskId,
-        string? activeContent,
-        string? statusText,
-        CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.UpdateActivityAsync(
-            taskId,
-            activeContent,
-            statusText,
-            cancellationToken));
-
     public Task<DownloadTask> UpdateProgressAsync(
         DownloadTaskId taskId,
         DownloadProgress progress,
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.UpdateProgressAsync(taskId, progress, cancellationToken));
-
-    public Task<DownloadTask> UpdateOutputFileSizeAsync(
-        DownloadTaskId taskId,
-        string? fileSizeText,
-        CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.UpdateOutputFileSizeAsync(taskId, fileSizeText, cancellationToken));
 
     public Task<DownloadTask> CancelAsync(
         DownloadTaskId taskId,

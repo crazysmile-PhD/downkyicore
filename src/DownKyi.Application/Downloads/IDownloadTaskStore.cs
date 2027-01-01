@@ -27,6 +27,12 @@ public interface IDownloadTaskStore
 
     Task<DownloadTask?> FindAsync(DownloadTaskId taskId, CancellationToken cancellationToken);
 
+    async Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken) =>
+        (await GetUnfinishedAsync(cancellationToken).ConfigureAwait(false))
+        .Where(task => task.Phase is DownloadPhase.Downloading or DownloadPhase.Pausing)
+        .Select(task => task.Id)
+        .ToArray();
+
     Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken);
 
     async Task<IReadOnlyList<DownloadTask>> GetUnfinishedByCidAsync(

@@ -44,24 +44,24 @@ public sealed class DownloadOutputLayoutTests
     public void ReusableStagedMediaMustMatchTheOriginalCodecOutput(int audioCodecId, string extension)
     {
         Assert.Equal(
-            [BasePath + ".mp4"],
-            DownloadOutputLayout.GetReusableStagedMediaPaths(
+            BasePath + ".mp4",
+            DownloadOutputLayout.GetExpectedMediaPath(
                 BasePath,
                 needsVideo: true,
                 needsAudio: true,
                 audioCodecId));
         Assert.Equal(
-            [BasePath + extension],
-            DownloadOutputLayout.GetReusableStagedMediaPaths(
+            BasePath + extension,
+            DownloadOutputLayout.GetExpectedMediaPath(
                 BasePath,
                 needsVideo: false,
                 needsAudio: true,
                 audioCodecId));
-        Assert.Empty(DownloadOutputLayout.GetReusableStagedMediaPaths(
+        Assert.Null(DownloadOutputLayout.GetExpectedMediaPath(
             BasePath,
             needsVideo: false,
-                needsAudio: false,
-                audioCodecId));
+            needsAudio: false,
+            audioCodecId));
     }
 
     [Theory]

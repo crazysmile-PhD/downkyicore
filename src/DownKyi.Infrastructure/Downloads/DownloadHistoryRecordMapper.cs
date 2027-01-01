@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DownKyi.Infrastructure.Downloads;
 
-internal static class DownloadHistoryRecordMapper
+internal sealed class DownloadHistoryRecordMapper
 {
     public const string SelectColumns = """
         SELECT
@@ -15,38 +15,86 @@ internal static class DownloadHistoryRecordMapper
         FROM download_history h
         """;
 
-    public static DownloadHistoryRecord Read(SqliteDataReader reader)
+    public const string SelectIndexColumns = """
+        SELECT h.id, h.cid, h.zone_id, h.[order], h.resolution, h.audio_codec,
+               h.published_artifacts, h.finished_timestamp, h.requested_content
+        FROM download_history h
+        """;
+
+    private (string? Json, DownloadQuality? Value) _resolution;
+    private (string? Json, DownloadQuality? Value) _audioCodec;
+    private (string? Json, DownloadContentSelection? Value) _content;
+
+    public DownloadHistoryRecord Read(SqliteDataReader reader)
+    {
+        var fields = ReadFields(reader);
+        return new DownloadHistoryRecord(
+            fields.Id,
+            fields.Cid,
+            fields.ZoneId,
+            fields.Order,
+            GetString(reader, "main_title"),
+            GetString(reader, "name"),
+            GetString(reader, "duration"),
+            GetString(reader, "video_codec_name"),
+            fields.Resolution.Id,
+            fields.Resolution.Name,
+            fields.AudioCodec.Name,
+            GetNullableString(reader, "file_size"),
+            fields.Artifacts,
+            fields.FinishedTimestamp,
+            GetString(reader, "finished_time"),
+            GetNullableString(reader, "max_speed_display"),
+            fields.RequestedContent);
+    }
+
+    public DownloadDuplicateKey ReadIndexEntry(SqliteDataReader reader)
+    {
+        var fields = ReadFields(reader);
+        return DownloadDuplicateKey.From(fields.Cid, fields.RequestedContent ?? DownloadContentSelection.All);
+    }
+
+    public DownloadDuplicateKey ReadDuplicateKey(SqliteDataReader reader) =>
+        DownloadDuplicateKey.From(reader.GetInt64(reader.GetOrdinal("cid")),
+            ReadRequestedContent(reader) ?? DownloadContentSelection.All);
+
+    private DownloadContentSelection? ReadRequestedContent(SqliteDataReader reader)
+    {
+        var json = GetNullableString(reader, "requested_content");
+        if (_content.Json != json)
+            _content = (json, json == null ? null : DownloadStoreJson.ReadContentSelection(json, "requested_content"));
+        return _content.Value;
+    }
+
+    private static DownloadQuality ReadQuality(
+        SqliteDataReader reader, string column, ref (string? Json, DownloadQuality? Value) previous)
+    {
+        var json = GetNullableString(reader, column);
+        if (previous.Value == null || previous.Json != json)
+            previous = (json, DownloadStoreJson.ReadQuality(json, column));
+        return previous.Value;
+    }
+
+    private readonly record struct HistoryFields(
+        DownloadTaskId Id, long Cid, int ZoneId, int Order,
+        DownloadQuality Resolution, DownloadQuality AudioCodec,
+        IReadOnlyDictionary<string, string> Artifacts, long FinishedTimestamp,
+        DownloadContentSelection? RequestedContent);
+
+    private HistoryFields ReadFields(SqliteDataReader reader)
     {
         try
         {
-            var resolution = DownloadStoreJson.ReadQuality(
-                GetNullableString(reader, "resolution"),
-                "resolution");
-            var audioCodec = DownloadStoreJson.ReadQuality(
-                GetNullableString(reader, "audio_codec"),
-                "audio_codec");
-            return new DownloadHistoryRecord(
+            return new HistoryFields(
                 new DownloadTaskId(reader.GetString(reader.GetOrdinal("id"))),
                 reader.GetInt64(reader.GetOrdinal("cid")),
                 reader.GetInt32(reader.GetOrdinal("zone_id")),
                 reader.GetInt32(reader.GetOrdinal("order")),
-                GetString(reader, "main_title"),
-                GetString(reader, "name"),
-                GetString(reader, "duration"),
-                GetString(reader, "video_codec_name"),
-                resolution.Id,
-                resolution.Name,
-                audioCodec.Name,
-                GetNullableString(reader, "file_size"),
-                DownloadStoreJson.ReadStringMap(
-                    GetString(reader, "published_artifacts"),
-                    "published_artifacts"),
+                ReadQuality(reader, "resolution", ref _resolution),
+                ReadQuality(reader, "audio_codec", ref _audioCodec),
+                DownloadStoreJson.ReadStringMap(GetString(reader, "published_artifacts"), "published_artifacts"),
                 reader.GetInt64(reader.GetOrdinal("finished_timestamp")),
-                GetString(reader, "finished_time"),
-                GetNullableString(reader, "max_speed_display"),
-                GetNullableString(reader, "requested_content") is { } content
-                    ? DownloadStoreJson.ReadContentSelection(content, "requested_content")
-                    : null);
+                ReadRequestedContent(reader));
         }
         catch (DownloadRecordCorruptException)
         {

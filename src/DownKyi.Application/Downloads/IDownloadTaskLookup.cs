@@ -8,6 +8,8 @@ public interface IDownloadTaskLookup
         DownloadTaskId taskId,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken);
+
     Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken);
 
     Task<IReadOnlyList<DownloadTask>> GetUnfinishedByCidAsync(

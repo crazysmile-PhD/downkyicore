@@ -178,6 +178,8 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         using var store = _fixture.CreateStore();
         var running = await AddRunningCleanupTaskAsync(store);
+        var key = DownloadDuplicateKey.From(running.Metadata.Media.Cid, running.Plan.RequestedContent);
+        Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, token));
         var completed = running.Complete(new DownloadCompletion(1, "finished", "0 B/s"),
             running.UpdatedAtUtc.AddSeconds(1)).RequireValue();
         if (failCleanupWrite)
@@ -192,15 +194,19 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
             await Assert.ThrowsAsync<SqliteException>(() => store.CompleteAsync(
                 completed, DownloadHistoryRecord.FromCompletedTask(completed), running.Version, token));
 
+            Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, token));
             Assert.Equal(DownloadPhase.Downloading, (await store.FindAsync(running.Id, token))?.Phase);
             Assert.Empty((await store.GetHistoryPageAsync(null, 10, token)).Items);
             Assert.Empty(await store.GetPendingStagingCleanupAsync(token));
+            Assert.True((await store.DeleteAsync(running.Id, token)).IsSuccess);
+            Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
         }
         else
         {
             Assert.True((await store.CompleteAsync(completed,
                 DownloadHistoryRecord.FromCompletedTask(completed), running.Version, token)).IsSuccess);
 
+            Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
             Assert.Null(await store.FindAsync(running.Id, token));
             Assert.Single((await store.GetHistoryPageAsync(null, 10, token)).Items);
             var cleanup = Assert.Single(await store.GetPendingStagingCleanupAsync(token));
@@ -208,6 +214,53 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
             Assert.Equal(running.Output.BasePath, cleanup.OutputBasePath);
             Assert.Equal(running.Output.StagingToken, cleanup.StagingToken);
         }
+    }
+
+    [Fact]
+    public async Task DuplicateLookupKeepsEachCompletedCopyWhenRedownloading()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var key = DownloadDuplicateKey.From(101, DownloadContentSelection.None with { Video = true });
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
+        foreach (var id in new[] { "first", "redownload" })
+        {
+            var queued = _fixture.CreateQueuedTask(id, Path.Combine(_fixture.TempDirectory, id), cid: key.Cid);
+            Assert.True((await store.AddAsync(queued, token)).IsSuccess);
+            Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, token));
+            var running = queued.Start(queued.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+            Assert.True((await store.UpdateFromAsync(queued, running, token)).IsSuccess);
+            var completed = running.Complete(new DownloadCompletion(1, "finished", null),
+                running.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+            Assert.True((await store.CompleteAsync(completed, DownloadHistoryRecord.FromCompletedTask(completed),
+                running.Version, token)).IsSuccess);
+            Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
+        }
+
+        Assert.True((await store.DeleteHistoryAsync(new DownloadTaskId("first"), token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
+        Assert.True((await store.ClearHistoryAsync(token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
+    }
+
+    [Fact]
+    public async Task ReimportingExistingHistoryKeepsOnlyTheStoredSelection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var history = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask("import", 1));
+        var key = DownloadDuplicateKey.From(history.Cid, history.EffectiveRequestedContent);
+        var legacy = new DownloadHistoryRecord(history.Id, history.Cid, 0, 1, "title", "episode", "00:10",
+            "AVC", 80, "1080P", "AAC", null, [], 1, "finished", null);
+        Assert.Empty(await store.GetUnfinishedAsync(token));
+        Assert.True((await store.AddHistoryAsync(history, token)).IsSuccess);
+        Assert.True((await store.AddHistoryAsync(history, token)).IsSuccess);
+        Assert.True((await store.AddHistoryAsync(legacy, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
+        var legacyKey = DownloadDuplicateKey.From(history.Cid, legacy.EffectiveRequestedContent);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(legacyKey, token));
+        Assert.True((await store.DeleteHistoryAsync(history.Id, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
     }
 
     [Theory]
@@ -264,6 +317,8 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
         }
 
         using var reopened = _fixture.CreateStore();
+        var key = DownloadDuplicateKey.From(expected.Cid, expected.EffectiveRequestedContent);
+        Assert.Equal(DownloadDuplicateKind.Completed, await reopened.FindDuplicateAsync(key, TestContext.Current.CancellationToken));
         var restored = Assert.Single((await reopened.GetHistoryPageAsync(
             null,
             10,
@@ -313,6 +368,90 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal([101L, 303L], candidates.Select(record => record.Cid).Order().ToArray());
+        foreach (var record in candidates)
+        {
+            var key = DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
+            Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, TestContext.Current.CancellationToken));
+        }
+        Assert.Equal(2, await store.GetHistoryPreviewCountAsync(2, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task HistoryScanKeepsDifferentSelectionsAndQualitiesForTheSameCid()
+    {
+        using var store = _fixture.CreateStore();
+        var token = TestContext.Current.CancellationToken;
+        var video = DownloadContentSelection.None with { Video = true };
+        var audio = DownloadContentSelection.None with { Audio = true };
+        DownloadContentSelection?[] selections = [video, video, audio, null, video];
+        for (var i = 0; i < selections.Length; i++)
+        {
+            var record = new DownloadHistoryRecord(new DownloadTaskId($"selection-{i}"), 101, 0, i,
+                "Title", "Episode", "01:00", "AVC", i, $"quality-{i}", $"codec-{i}", null, [],
+                i + 1, "finished", null, selections[i]);
+            Assert.True((await store.AddHistoryAsync(record, token)).IsSuccess);
+        }
+
+        Assert.Empty(await store.GetUnfinishedAsync(token));
+        var page = await store.GetHistoryPageAsync(null, 100, token, DownloadFinishedSort.DownloadAsc);
+        Assert.Equal(selections.Length, page.Items.Count);
+        for (var i = 0; i < selections.Length; i++)
+        {
+            var record = page.Items[i];
+            Assert.Equal(selections[i], record.RequestedContent);
+            Assert.Equal($"quality-{i}", record.ResolutionName);
+            Assert.Equal($"codec-{i}", record.AudioCodecName);
+            var key = DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
+            Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
+            Assert.True((await store.DeleteHistoryAsync(record.Id, token)).IsSuccess);
+            var remaining = selections.Skip(i + 1).Contains(selections[i]);
+            Assert.Equal(remaining ? DownloadDuplicateKind.Completed : DownloadDuplicateKind.None,
+                await store.FindDuplicateAsync(key, token));
+        }
+
+        Assert.Equal(0, await store.GetHistoryPreviewCountAsync(101, token));
+    }
+
+    [Fact]
+    public async Task DuplicateKeysUseLegacyDefaultsAndQuarantineMalformedSelections()
+    {
+        using var store = _fixture.CreateStore();
+        var token = TestContext.Current.CancellationToken;
+        foreach (var id in new[] { "legacy", "malformed" })
+        {
+            var record = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask(id, 123, cid: 101));
+            Assert.True((await store.AddHistoryAsync(record, token)).IsSuccess);
+        }
+        using (var connection = await _fixture.OpenConnectionAsync(readOnly: false))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE download_history SET requested_content = CASE id WHEN 'legacy' THEN NULL ELSE 'invalid' END
+                """;
+            await command.ExecuteNonQueryAsync(token);
+        }
+
+        var key = DownloadDuplicateKey.From(101, DownloadContentSelection.All);
+        Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, token));
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key with { Cover = false }, token));
+        Assert.Equal("malformed", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
+        Assert.Equal(1, await store.GetHistoryPreviewCountAsync(101, token));
+    }
+
+    [Fact]
+    public async Task UnreadableHistoryDoesNotBlockTheFirstDownloadBeforeOpeningHistory()
+    {
+        using var store = _fixture.CreateStore();
+        var token = TestContext.Current.CancellationToken;
+        var history = DownloadHistoryRecord.FromCompletedTask(
+            _fixture.CreateCompletedTask("bad-history", 200, cid: 101));
+        Assert.True((await store.AddHistoryAsync(history, token)).IsSuccess);
+        await _fixture.CorruptHistoryPublishedArtifactsAsync("bad-history");
+
+        var key = DownloadDuplicateKey.From(history.Cid, history.EffectiveRequestedContent);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
+        Assert.Equal("bad-history", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
+        Assert.Equal(0, await store.GetHistoryPreviewCountAsync(101, token));
     }
 
     [Fact]
@@ -339,6 +478,9 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
         var quarantine = Assert.Single(
             await store.GetQuarantinedRecordsAsync(TestContext.Current.CancellationToken));
         Assert.Equal("history-cid-corrupt", quarantine.RecordId);
+        var key = DownloadDuplicateKey.From(valid.Cid, valid.EffectiveRequestedContent);
+        Assert.Equal(DownloadDuplicateKind.Completed, await store.FindDuplicateAsync(key, TestContext.Current.CancellationToken));
+        Assert.Equal(1, await store.GetHistoryPreviewCountAsync(101, TestContext.Current.CancellationToken));
     }
 
     [Fact]

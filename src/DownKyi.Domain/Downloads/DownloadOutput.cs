@@ -73,7 +73,10 @@ public sealed record DownloadPublishingArtifact
 public sealed record DownloadCompletion(
     long FinishedTimestamp,
     string FinishedTimeText,
-    string? MaximumSpeedText);
+    string? MaximumSpeedText)
+{
+    public string? RecoveredFileSizeText { get; init; }
+}
 
 public sealed record DownloadFailure(
     string Code,

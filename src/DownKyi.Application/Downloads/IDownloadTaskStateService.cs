@@ -99,6 +99,7 @@ public interface IDownloadTaskStateService : IDownloadTaskSchedulerService
         DownloadTaskId taskId,
         DownloadPublishingArtifact publishing,
         string path,
+        string? fileSizeText,
         CancellationToken cancellationToken);
 
     Task<OperationResult<DownloadTask>> BeginPublishingArtifactAsync(
@@ -115,20 +116,9 @@ public interface IDownloadTaskStateService : IDownloadTaskSchedulerService
         string? backendIdentity,
         CancellationToken cancellationToken);
 
-    Task<OperationResult<DownloadTask>> UpdateActivityAsync(
-        DownloadTaskId taskId,
-        string? activeContent,
-        string? statusText,
-        CancellationToken cancellationToken);
-
     Task<OperationResult<DownloadTask>> UpdateProgressAsync(
         DownloadTaskId taskId,
         DownloadProgress progress,
-        CancellationToken cancellationToken);
-
-    Task<OperationResult<DownloadTask>> UpdateOutputFileSizeAsync(
-        DownloadTaskId taskId,
-        string? fileSizeText,
         CancellationToken cancellationToken);
 
     Task<OperationResult<DownloadTask>> CancelAsync(

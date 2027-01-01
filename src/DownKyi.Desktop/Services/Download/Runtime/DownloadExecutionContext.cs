@@ -165,6 +165,10 @@ internal sealed class DownloadExecutionContext
         }
     }
 
+    public long? PublishedMediaLength => PublishedMediaPath is { } path && _publishedStamps.TryGetValue(path, out var stamp)
+        ? stamp.Length
+        : null;
+
     public string? PublishedMediaPath => PublishedArtifacts.GetValueOrDefault("media");
 
     public bool HasFinalMedia => PublishedMediaPath != null || VerifiedPendingArtifact is { Key: "media" };
@@ -176,33 +180,19 @@ internal sealed class DownloadExecutionContext
             return true;
         }
 
-        if (StagingDirectory == null)
+        if (StagingDirectory == null || VerifiedPendingArtifact is not { Key: "media" } pending)
         {
             return false;
         }
 
-        if (VerifiedPendingArtifact is { Key: "media" } pending)
-        {
-            OutputMedia = Path.Combine(StagingDirectory, pending.FileName);
-            MediaSucceeded = true;
-            return true;
-        }
+        var path = DownloadOutputLayout.GetExpectedMediaPath(
+            WorkingBasePath, NeedsVideo, NeedsAudio, Input.Metadata.AudioCodec.Id);
+        if (path == null || !string.Equals(Path.GetFileName(path), pending.FileName, StringComparison.Ordinal))
+            return false;
 
-        foreach (var path in DownloadOutputLayout.GetReusableStagedMediaPaths(
-                     WorkingBasePath,
-                     NeedsVideo,
-                     NeedsAudio,
-                     Input.Metadata.AudioCodec.Id))
-        {
-            if (DownloadFileIntegrity.Check(path).IsUsable)
-            {
-                OutputMedia = path;
-                MediaSucceeded = true;
-                return true;
-            }
-        }
-
-        return false;
+        OutputMedia = path;
+        MediaSucceeded = true;
+        return true;
     }
 
     public DownloadMediaKind MediaKind { get; set; }

@@ -42,7 +42,7 @@ public sealed class DownloadQueueInteractionTests
             var database = Path.Combine(directory.FullName, "downloads.db");
             var item = Item("BV-source", "Part one", DownloadStatus.WaitForDownload);
             item.DownloadBase.FilePath = Path.Combine(directory.FullName, "episode");
-            var queued = DownloadTaskProjectionMapper.CreateNewTask(item, clock.UtcNow);
+            var queued = new DownloadTaskDraft(item.DownloadBase, item.Downloading.PlayStreamType).CreateTask(clock.UtcNow);
             var server = new LoopbackHttpServer(_ => new LoopbackResponse(HttpStatusCode.PartialContent, "x",
                 Headers: new Dictionary<string, string> { ["Content-Range"] = "bytes 0-0/5" }));
             await using var serverLifetime = server.ConfigureAwait(true);
@@ -104,9 +104,12 @@ public sealed class DownloadQueueInteractionTests
             await using var lifetime = projections.ConfigureAwait(true);
             var item = Item("BV-shutdown", "Part one", DownloadStatus.WaitForDownload);
             item.DownloadBase.FilePath = Path.Combine(directory.FullName, "episode");
+            var draft = new DownloadTaskDraft(item.DownloadBase, item.Downloading.PlayStreamType);
+            await projections.AddDownloadingAsync(draft, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.True(projections.TryAttachDownloadingProjection(new DownloadTaskId(item.DownloadBase.Id), item));
             var changes = 0;
             item.PropertyChanged += (_, _) => changes++;
-            await projections.AddDownloadingAsync(item, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await tasks.StartAsync(new DownloadTaskId(item.DownloadBase.Id), TestContext.Current.CancellationToken).ConfigureAwait(true);
             await dispatcher.Queued.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             await applicationCancellation.RequestShutdownAsync().ConfigureAwait(true);
             try
@@ -162,7 +165,9 @@ public sealed class DownloadQueueInteractionTests
             await using var projectionLifetime = projections.ConfigureAwait(true);
             var item = Item("BV-source-a", "Part one", DownloadStatus.WaitForDownload);
             item.DownloadBase.FilePath = Path.Combine(directory.FullName, "episode");
-            await projections.AddDownloadingAsync(item, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var draft = new DownloadTaskDraft(item.DownloadBase, item.Downloading.PlayStreamType);
+            await projections.AddDownloadingAsync(draft, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.True(projections.TryAttachDownloadingProjection(new DownloadTaskId(item.DownloadBase.Id), item));
             await projections.FlushPresentationAsync().ConfigureAwait(true);
             fixture.State.AddDownloading(item);
             fixture.ViewModel.FailedOnly = true;
@@ -185,8 +190,11 @@ public sealed class DownloadQueueInteractionTests
             {
                 Assert.True((await tasks.StartAsync(id, TestContext.Current.CancellationToken).ConfigureAwait(false)).IsSuccess);
                 Assert.Equal(DownloadPhase.Downloading, projections.GetRequiredSnapshot(id).Phase);
-                Assert.True((await tasks.UpdateActivityAsync(id, "video", "Downloading", TestContext.Current.CancellationToken)
-                    .ConfigureAwait(false)).IsSuccess);
+                projections.UpdatePresentation(id, row =>
+                {
+                    row.DownloadContent = "video";
+                    row.DownloadStatusTitle = "Downloading";
+                });
             }, TestContext.Current.CancellationToken).ConfigureAwait(true);
             await projections.FlushPresentationAsync().ConfigureAwait(true);
             await Task.Run(() => projections.PublishLiveProgress(id, new DownloadProgress(60, 60, 100)),
@@ -195,8 +203,11 @@ public sealed class DownloadQueueInteractionTests
             Assert.Equal(60, item.Progress);
             await Task.Run(async () =>
             {
-                Assert.True((await tasks.UpdateActivityAsync(id, "video", "Finishing", TestContext.Current.CancellationToken)
-                    .ConfigureAwait(false)).IsSuccess);
+                projections.UpdatePresentation(id, row =>
+                {
+                    row.DownloadContent = "video";
+                    row.DownloadStatusTitle = "Finishing";
+                });
                 Assert.True((await tasks.FailAsync(id, new DownloadFailure("test.failure", "Synthetic failure", true),
                     TestContext.Current.CancellationToken).ConfigureAwait(false)).IsSuccess);
             }, TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -600,6 +611,8 @@ public sealed class DownloadQueueInteractionTests
         }
         public Task DeleteAsync(DownloadingItem item, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ClearDownloadedAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task LoadDownloadedCountAsync() => Task.CompletedTask;
+
         public Task LoadDownloadedHistoryAsync() => throw new NotSupportedException();
 
         public Task LoadMoreDownloadedHistoryAsync() => throw new NotSupportedException();

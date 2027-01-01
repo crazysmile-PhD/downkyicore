@@ -84,7 +84,7 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         using var fixture = new LiveProjectionFixture(_directory);
         await fixture.InitializeAsync();
         var token = TestContext.Current.CancellationToken;
-        await fixture.Writer.UpdateActivityAsync(fixture.Id, string.Empty, "parsing", token);
+        fixture.Projections.UpdatePresentation(fixture.Id, item => item.DownloadStatusTitle = "parsing");
         fixture.Projections.UpdatePresentation(fixture.Id, item =>
         {
             item.DownloadContent = "video";
@@ -111,6 +111,52 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task PausingDoesNotResurrectActivityTextFromAnOlderVersion()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        await fixture.InitializeAsync();
+        var current = fixture.Projections.GetRequiredSnapshot(fixture.Id);
+        var legacy = current.UpdateTransferState(
+            new DownloadTransferState(null, [], "old cover", "old stage"), current.UpdatedAtUtc).RequireValue();
+        var item = DownloadTaskProjectionMapper.ToDownloadingItem(legacy);
+        item.DownloadContent = "video";
+        item.DownloadStatusTitle = "transferring";
+        var pausing = legacy.Pause(legacy.UpdatedAtUtc).RequireValue();
+        DownloadTaskProjectionMapper.Apply(pausing, item, legacy);
+        var paused = pausing.ConfirmPaused(pausing.UpdatedAtUtc).RequireValue();
+        DownloadTaskProjectionMapper.Apply(paused, item, pausing);
+
+        Assert.True(string.IsNullOrEmpty(item.DownloadContent), item.DownloadContent);
+        Assert.True(string.IsNullOrEmpty(DownloadTaskProjectionMapper.ToDownloadingItem(paused).DownloadContent));
+    }
+
+    [Fact]
+    public async Task ActivityLabelsDoNotMutateDurableStateOrReplacePause()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        using var settings = new TestSettingsStore();
+        await fixture.InitializeAsync();
+        var token = TestContext.Current.CancellationToken;
+        var presenter = new DownloadActivityPresenter(fixture.Projections);
+        var context = new DownloadExecutionContextFactory(fixture.Projections, settings.Store).Create(fixture.Id);
+        var initial = fixture.Projections.GetRequiredSnapshot(fixture.Id);
+        presenter.ShowParsing(context, token);
+        presenter.ShowDownloadingArtifact(context, "DownloadingCover", token);
+        presenter.ShowConcatenating(context, token);
+        presenter.ShowMuxing(context, token);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Same(initial, fixture.Projections.GetRequiredSnapshot(fixture.Id));
+        await fixture.Writer.PauseAsync(fixture.Id, token);
+        await fixture.Writer.ConfirmPausedAsync(fixture.Id, token);
+        await fixture.Projections.FlushPresentationAsync();
+        var paused = fixture.Item.DownloadStatusTitle;
+        presenter.ShowMuxing(context, token);
+        await fixture.Projections.FlushPresentationAsync();
+        Assert.Equal(paused, fixture.Item.DownloadStatusTitle);
+        Assert.Equal(DownloadStatus.Pause, fixture.Item.Downloading.DownloadStatus);
+    }
+
+    [Fact]
     public async Task ResumingKeepsProgressUntilTheTransferReportsButAnotherTrackStartsEmpty()
     {
         using var fixture = new LiveProjectionFixture(_directory);
@@ -120,9 +166,9 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         await fixture.Writer.RecordTransferFileAsync(fixture.Id, "audio", "audio.m4s", token);
         await fixture.Writer.UpdateProgressAsync(fixture.Id,
             new DownloadProgress(40, 40, 100, 1024, "40/100", "1 KB/s"), token);
-        var presenter = new DownloadActivityPresenter(fixture.Projections, fixture.Writer);
+        var presenter = new DownloadActivityPresenter(fixture.Projections);
         var context = new DownloadExecutionContextFactory(fixture.Projections, settings.Store).Create(fixture.Id);
-        await presenter.ShowParsingAsync(context, token);
+        presenter.ShowParsing(context, token);
         await fixture.Projections.FlushPresentationAsync();
         Assert.Equal(40, fixture.Item.Progress);
         presenter.ShowTransferActivity(context, "audio", isAudio: true);
@@ -168,7 +214,7 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
     }
 
     [Fact]
-    public async Task BufferedLiveProgressSurvivesActivityOnlyCommit()
+    public async Task BufferedLiveProgressSurvivesTransferCommitAndActivityChange()
     {
         using var fixture = new LiveProjectionFixture(_directory);
         await fixture.InitializeAsync();
@@ -176,7 +222,8 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         try
         {
             fixture.Projections.PublishLiveProgress(fixture.Id, new DownloadProgress(60, 60, 100, 1000));
-            await fixture.Writer.UpdateActivityAsync(fixture.Id, "video", "verifying",
+            fixture.Projections.UpdatePresentation(fixture.Id, item => item.DownloadStatusTitle = "verifying");
+            await fixture.Writer.RecordTransferFileAsync(fixture.Id, "video", "sample.m4s",
                 TestContext.Current.CancellationToken);
         }
         finally
@@ -331,10 +378,7 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
                 id,
                 new DownloadProgress(42.5),
                 TestContext.Current.CancellationToken);
-            await stateWriter.UpdateOutputFileSizeAsync(
-                id,
-                "6 GB",
-                TestContext.Current.CancellationToken);
+            await PublishMediaAsync(stateWriter, id, 6L * 1024 * 1024 * 1024, TestContext.Current.CancellationToken);
             await stateWriter.PauseAsync(id, TestContext.Current.CancellationToken);
             await stateWriter.ConfirmPausedAsync(id, TestContext.Current.CancellationToken);
         }
@@ -353,12 +397,13 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
             var startup = await reopenedStorage.GetDownloadingStateAsync(
                 TestContext.Current.CancellationToken);
             var restored = Assert.Single(startup.Projections);
-            Assert.Equal("video.m4s", restored.Downloading.DownloadFiles["video"]);
-            Assert.Equal("audio.m4s", restored.Downloading.DownloadFiles["audio"]);
-            Assert.Equal("cover", Assert.Single(restored.Downloading.DownloadedFiles));
+            var snapshot = Assert.Single(startup.Tasks);
+            Assert.Equal("video.m4s", snapshot.Plan.TransferFiles["video"]);
+            Assert.Equal("audio.m4s", snapshot.Plan.TransferFiles["audio"]);
+            Assert.Equal("cover", Assert.Single(snapshot.Transfer.CompletedFileKeys));
             Assert.Equal(DownloadStatus.Pause, restored.Downloading.DownloadStatus);
             Assert.Equal(42.5f, restored.Downloading.Progress);
-            Assert.Equal("6 GB", restored.DownloadBase.FileSize);
+            Assert.Equal("6GB", restored.DownloadBase.FileSize);
         }
 
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -443,8 +488,8 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
             reopenedClock);
         var startup = await reopened.GetDownloadingStateAsync(TestContext.Current.CancellationToken);
         Assert.Empty(startup.Projections);
-        var restored = Assert.Single(
-            await reopened.GetDownloadedAsync(TestContext.Current.CancellationToken));
+        var page = await reopened.GetDownloadedPageAsync(null, 1, TestContext.Current.CancellationToken);
+        var restored = DownloadTaskProjectionMapper.ToDownloadedItem(Assert.Single(page.Items));
         Assert.Equal("complete-task-01", restored.DownloadBase.Id);
         Assert.Equal(1234, restored.Downloaded.FinishedTimestamp);
     }
@@ -485,19 +530,16 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         var id = new DownloadTaskId(item.DownloadBase.Id);
 
         await stateWriter.StartAsync(id, TestContext.Current.CancellationToken);
-        await stateWriter.UpdateActivityAsync(
-            id,
-            "video",
-            "downloading",
-            TestContext.Current.CancellationToken);
+        storage.UpdatePresentation(id, row =>
+        {
+            row.DownloadContent = "video";
+            row.DownloadStatusTitle = "downloading";
+        });
         await stateWriter.UpdateProgressAsync(
             id,
             new DownloadProgress(50, 500, 1000, 3_000_000, "500 B/1 KB", "24 Mbps"),
             TestContext.Current.CancellationToken);
-        await stateWriter.UpdateOutputFileSizeAsync(
-            id,
-            "1 KB",
-            TestContext.Current.CancellationToken);
+        await PublishMediaAsync(stateWriter, id, 1024, TestContext.Current.CancellationToken);
 
         Assert.Contains(nameof(DownloadingItem.DownloadContent), notifications);
         Assert.Contains(nameof(DownloadingItem.DownloadStatusTitle), notifications);
@@ -509,7 +551,18 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
         Assert.Equal("downloading", item.DownloadStatusTitle);
         Assert.Equal(50, item.Progress);
         Assert.Equal("24 Mbps", item.SpeedDisplay);
-        Assert.Equal("1 KB", item.FileSize);
+        Assert.Equal("1KB", item.FileSize);
+    }
+
+    private static async Task PublishMediaAsync(DownloadTaskStateWriter writer, DownloadTaskId id,
+        long length, CancellationToken cancellationToken)
+    {
+        var media = new DownloadPublishingArtifact("media", "video.mp4", length, new string('A', 64));
+        await writer.BeginPublishingArtifactAsync(id, media, cancellationToken).ConfigureAwait(false);
+        await writer.RecordPublishedArtifactAsync(id, media, media.FileName, cancellationToken).ConfigureAwait(false);
+        var cover = new DownloadPublishingArtifact("cover", "cover.jpg", 200, new string('B', 64));
+        await writer.BeginPublishingArtifactAsync(id, cover, cancellationToken).ConfigureAwait(false);
+        await writer.RecordPublishedArtifactAsync(id, cover, cover.FileName, cancellationToken).ConfigureAwait(false);
     }
 
     public void Dispose()

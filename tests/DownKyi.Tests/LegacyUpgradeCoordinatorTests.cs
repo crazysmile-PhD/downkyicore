@@ -143,6 +143,8 @@ public sealed class LegacyUpgradeCoordinatorTests
             DownloadTask completedTask, long expectedVersion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<DownloadHistoryPage> GetPageAsync(
             DownloadHistoryCursor? cursor, int pageSize, CancellationToken cancellationToken,
             DownKyi.Application.Settings.DownloadFinishedSort sort = DownKyi.Application.Settings.DownloadFinishedSort.DownloadDesc) =>

@@ -493,6 +493,51 @@ public sealed class SettingsStoreTests
     }
 
     [Fact]
+    public async Task MigrationRetriesWhenWindowsTemporarilyLocksTheDestination()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var directory = CreateTestDirectory();
+        var path = Path.Combine(directory, "settings.json");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            await File.WriteAllTextAsync(path, "{}", token);
+            var debounce = TimeSpan.FromDays(1);
+            var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var manager = new SettingsManager(path, NullLogger<SettingsManager>.Instance, debounce,
+                (delay, cancellationToken) =>
+                {
+                    if (delay == debounce) return Task.Delay(delay, cancellationToken);
+                    retry.TrySetResult();
+                    return release.Task.WaitAsync(cancellationToken);
+                });
+            using var store = new SettingsStore(manager);
+            Task flush;
+            try
+            {
+                using var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                flush = store.FlushAsync(token);
+                Assert.Same(retry.Task, await Task.WhenAny(retry.Task, flush).WaitAsync(token));
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            await flush.ConfigureAwait(true);
+            using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path, token));
+            Assert.Equal(ApplicationSettingsValidator.CurrentSchemaVersion,
+                document.RootElement.GetProperty("SchemaVersion").GetInt32());
+            Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public async Task SchemaZeroMigratesWithoutRenamingPersistedFields()
     {
         var directory = CreateTestDirectory();

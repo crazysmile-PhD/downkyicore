@@ -54,7 +54,7 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
         Assert.Contains("LoadTagsAsync = currentToken =>", videoInfoSource, StringComparison.Ordinal);
         Assert.Contains("Func<CancellationToken, Task<IReadOnlyList<string>>> LoadTagsAsync", pageSource,
             StringComparison.Ordinal);
-        Assert.Contains("Task<MovieMetadata> BuildAsync(", metadataSource, StringComparison.Ordinal);
+        Assert.Contains("Task<DownloadNfoRequest> BuildAsync(", metadataSource, StringComparison.Ordinal);
         Assert.Contains("page.LoadTagsAsync(cancellationToken)", metadataSource, StringComparison.Ordinal);
     }
 
@@ -97,9 +97,13 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
 
         Assert.Contains("DownloadListState", admissionSource, StringComparison.Ordinal);
         Assert.Contains("DownloadTaskProjectionStore", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetUnfinishedByCidAsync", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetByCidAsync", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("DuplicateKey.From", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("IDownloadDuplicateLookup", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("_duplicates.FindDuplicateAsync(", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("DownloadDuplicateKey.From", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetActiveKeysAsync", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetCompletedKeysAsync", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("IDownloadDuplicateLookup", sessionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("FindDuplicateAsync", sessionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IUserNotificationService", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IAppDialogService", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("ISettingsStore", admissionSource, StringComparison.Ordinal);

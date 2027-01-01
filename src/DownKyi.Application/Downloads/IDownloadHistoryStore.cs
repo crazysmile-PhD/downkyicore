@@ -10,6 +10,12 @@ public interface IDownloadHistoryStore
         DownloadHistoryRecord history,
         CancellationToken cancellationToken);
 
+    async Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken)
+    {
+        var page = await GetHistoryPageAsync(null, limit, cancellationToken).ConfigureAwait(false);
+        return page.Items.Count;
+    }
+
     Task<DownloadHistoryPage> GetHistoryPageAsync(
         DownloadHistoryCursor? cursor,
         int pageSize,

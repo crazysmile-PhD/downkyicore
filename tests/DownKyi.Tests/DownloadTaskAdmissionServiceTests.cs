@@ -50,7 +50,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         var state = new DownloadListState();
         var dispatcher = new TrackingDispatcher();
         var queued = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(state, tasks, history, projections, queued, dispatcher: dispatcher);
+        using var admission = CreateAdmission(state, tasks, store, projections, queued, dispatcher: dispatcher);
         var observedOnDispatcher = false;
         ((System.Collections.Specialized.INotifyCollectionChanged)state.Downloading).CollectionChanged += (_, _) =>
             observedOnDispatcher = dispatcher.InDispatch;
@@ -85,7 +85,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             await release.Task.ConfigureAwait(false);
             action();
         });
-        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        using var admission = CreateAdmission(state, tasks, store, projections, queue, dispatcher: dispatcher);
         var item = CreateItem("delayed", Path.Combine(_directory, "item"));
         var admitting = admission.AdmitAsync(item, token);
         try
@@ -120,7 +120,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         }
 
         Assert.True(await admitting.WaitAsync(TimeSpan.FromSeconds(5), token));
-        if (outcome == "queued") Assert.Same(item, Assert.Single(state.Downloading));
+        if (outcome == "queued") Assert.Equal(item.DownloadBase.Id, Assert.Single(state.Downloading).DownloadBase.Id);
         else Assert.Empty(state.Downloading);
     }
 
@@ -140,7 +140,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         var queue = new SignalingQueue { Response = release.Task };
         var failure = new InvalidOperationException("Presentation failed.");
         var dispatcher = new TestDispatcher(_ => throwWhilePosting ? throw failure : Task.FromException(failure));
-        using var admission = CreateAdmission(state, tasks, history, projections, queue, dispatcher: dispatcher);
+        using var admission = CreateAdmission(state, tasks, store, projections, queue, dispatcher: dispatcher);
         var item = CreateItem("failed-ui", Path.Combine(_directory, "item"));
         var admitting = admission.AdmitAsync(item, token);
         try
@@ -172,7 +172,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             clock);
         var listState = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(listState, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(listState, tasks, store, projections, queue);
         var basePath = Path.Combine(_directory, "same-output");
         var first = CreateItem("first", basePath, cid: 1001);
         var second = CreateItem("second", basePath, cid: 2002);
@@ -203,7 +203,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var listState = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(listState, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(listState, tasks, store, projections, queue);
         var first = CreateItem("first", Path.Combine(_directory, "first"), cid: 1001);
         var second = CreateItem("second", Path.Combine(_directory, "second"), cid: 1001);
         first.DownloadBase.Resolution = new DownKyi.Core.BiliApi.BiliUtils.Quality
@@ -240,7 +240,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         const long cid = 1001;
         var completed = CreateItem("completed", Path.Combine(_directory, "completed"), cid);
         completed.DownloadBase.NeedDownloadContent = DownloadContentSelection.None with
@@ -306,7 +306,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var existing = CreateItem("persisted", Path.Combine(_directory, "persisted"), cid: 1001);
         existing.DownloadBase.NeedDownloadContent = DownloadContentSelection.All;
         await projections.AddDownloadingAsync(existing, TestContext.Current.CancellationToken);
@@ -316,9 +316,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 
         if (reviewBatch)
         {
-            var review = await admission.ReviewDuplicatesAsync([duplicate], TestContext.Current.CancellationToken);
-            Assert.Equal(duplicate.DownloadBase.Id, Assert.Single(review.ActiveDuplicateIds));
-            Assert.Empty(review.CompletedDuplicateIds);
+            var review = await admission.ReviewDuplicatesAsync([Candidate(duplicate)], TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(review.ActiveDuplicateIndices));
+            Assert.Empty(review.CompletedDuplicateIndices);
         }
         else
         {
@@ -331,7 +331,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DuplicateReviewOnlyQueriesHistoryForUnresolvedContent()
+    public async Task DuplicateReviewPrioritizesActiveKeysWithoutLoadingCandidateRows()
     {
         using var innerStore = CreateStore();
         var store = new CountingDownloadTaskStore(innerStore);
@@ -340,9 +340,10 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var tasks = new DownloadTaskApplicationService(store, history, clock);
         using var projections = new DownloadTaskProjectionStore(tasks, history, clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, history, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
         var token = TestContext.Current.CancellationToken;
 
+        await CompleteItemAsync(projections, tasks, CreateItem("previous", Path.Combine(_directory, "previous"), 1));
         var completed = CreateItem("completed", Path.Combine(_directory, "completed"), 2);
         await CompleteItemAsync(projections, tasks, completed);
         var active = CreateItem("active", Path.Combine(_directory, "active"), 1);
@@ -351,17 +352,19 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         await projections.AddDownloadingAsync(active, token);
         await projections.AddDownloadingAsync(audio, token);
 
-        var allActive = await admission.ReviewDuplicatesAsync([active, audio], token);
-        Assert.True(allActive.ActiveDuplicateIds.SetEquals(["active", "audio"]));
-        Assert.Empty(allActive.CompletedDuplicateIds);
-        Assert.Empty(store.HistoryQueries);
+        var allActive = await admission.ReviewDuplicatesAsync([Candidate(active), Candidate(audio)], token);
+        Assert.True(allActive.ActiveDuplicateIndices.SetEquals([0, 1]));
+        Assert.Empty(allActive.CompletedDuplicateIndices);
+        Assert.Equal(0, store.HistoryPageRequestCount);
 
         var first = CreateItem("first", Path.Combine(_directory, "first"), 2);
         var repeated = CreateItem("repeated", Path.Combine(_directory, "repeated"), 2);
-        var mixed = await admission.ReviewDuplicatesAsync([active, audio, first, repeated], token);
-        Assert.True(mixed.ActiveDuplicateIds.SetEquals(["active", "audio", "repeated"]));
-        Assert.Equal("first", Assert.Single(mixed.CompletedDuplicateIds));
-        Assert.Equal(2L, Assert.Single(Assert.Single(store.HistoryQueries)));
+        var mixed = await admission.ReviewDuplicatesAsync([Candidate(active), Candidate(audio), Candidate(first), Candidate(repeated)], token);
+        Assert.True(mixed.ActiveDuplicateIndices.SetEquals([0, 1, 3]));
+        Assert.Equal(2, Assert.Single(mixed.CompletedDuplicateIndices));
+        Assert.Equal(0, store.GetUnfinishedCallCount);
+        Assert.Equal(0, store.CidProbeCount);
+        Assert.Equal(0, store.HistoryPageRequestCount);
     }
 
     [Theory]
@@ -376,7 +379,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var legacy = new DownloadHistoryRecord(
             new DownloadTaskId("legacy"), 1001, 1, 1, "Series", "Episode", "01:00", "AVC",
             80, "1080P", "AAC", "1 GB", [], 1_700_000_000, "finished", "25 MB/s");
@@ -386,9 +389,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 
         if (reviewBatch)
         {
-            var review = await admission.ReviewDuplicatesAsync([duplicate], TestContext.Current.CancellationToken);
-            Assert.Equal(duplicate.DownloadBase.Id, Assert.Single(review.CompletedDuplicateIds));
-            Assert.Empty(review.ActiveDuplicateIds);
+            var review = await admission.ReviewDuplicatesAsync([Candidate(duplicate)], TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(review.CompletedDuplicateIndices));
+            Assert.Empty(review.ActiveDuplicateIndices);
         }
         else
         {
@@ -413,7 +416,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var basePath = Path.Combine(_directory, "cross-cid-auto");
         var media = CreateItem("cross-cid-media", basePath, cid: 1001);
         media.DownloadBase.NeedDownloadContent =
@@ -455,7 +458,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var basePath = Path.Combine(_directory, "cross-cid-reject");
         var media = CreateItem("cross-cid-existing", basePath, cid: 1001);
         media.DownloadBase.NeedDownloadContent =
@@ -491,7 +494,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "same-cid-overlap");
@@ -526,7 +529,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "retryable-output");
@@ -564,7 +567,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "canceled-output");
@@ -604,7 +607,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "late-disk-collision");
@@ -637,7 +640,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "no-auto-suffix");
@@ -673,7 +676,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             clock);
         var list = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var basePath = Path.Combine(_directory, "db-no-auto-suffix");
         await admission.AdmitAsync(CreateItem("first", basePath), TestContext.Current.CancellationToken);
         var rejected = CreateItem("rejected", basePath);
@@ -701,7 +704,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var list = new DownloadListState();
         var queue = new AdmissionObservingQueue(list, projections);
-        using var admission = CreateAdmission(list, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(list, tasks, store, projections, queue);
         var directory = Path.Combine(_directory, "series");
         var first = CreateItem("first-page", Path.Combine(directory, "section", "page-1"), cid: 1);
         var second = CreateItem("other-download", Path.Combine(directory, "section", "page-1"), cid: 2);
@@ -731,7 +734,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var tasks = new DownloadTaskApplicationService(store, historyService, clock);
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(new DownloadListState(), tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(new DownloadListState(), tasks, store, projections, queue);
         const int count = 64;
         for (var index = 0; index < count; index++)
         {
@@ -756,7 +759,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var tasks = new DownloadTaskApplicationService(store, historyService, clock);
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, historyService, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
         var directory = Path.Combine(_directory, "series");
         Directory.CreateDirectory(directory);
         var existingPath = Path.Combine(directory, "page.mp4");
@@ -786,7 +789,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var tasks = new DownloadTaskApplicationService(store, historyService, clock);
         using var projections = new DownloadTaskProjectionStore(tasks, historyService, clock);
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(new DownloadListState(), tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(new DownloadListState(), tasks, store, projections, queue);
         var directory = Path.Combine(_directory, "failed-series");
         var item = CreateItem("failed-page", Path.Combine(directory, "page"));
 
@@ -811,7 +814,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             list,
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "shared-residual-output");
@@ -852,7 +855,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "foreign-sidecar-output");
@@ -886,7 +889,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "existing-nfo-output");
@@ -895,7 +898,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             "foreign-metadata",
             TestContext.Current.CancellationToken);
         var item = CreateItem("nfo-conflict", basePath);
-        item.Metadata = new MovieMetadata { Title = "new metadata" };
+        item.NfoRequest = new DownloadNfoRequest("new metadata", "", "", [], [], [], null, "", []);
 
         await admission.AdmitAsync(
             item,
@@ -1077,7 +1080,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         var logicalBasePath = Path.Combine(_directory, "logical-alias", "cafe\u0301-output");
         var frozenBasePath = Path.Combine(_directory, "physical-target", "cafe\u0301-output");
         var resolver = new RecordingPhysicalOutputPathResolver(_ => frozenBasePath);
-        using var admission = CreateAdmission(listState, tasks, historyService, projections, queue, resolver);
+        using var admission = CreateAdmission(listState, tasks, store, projections, queue, resolver);
         var item = CreateItem("frozen", logicalBasePath);
 
         await admission.AdmitAsync(item, TestContext.Current.CancellationToken)
@@ -1095,7 +1098,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             frozenBasePath,
             projections.GetRequiredSnapshot(taskId).Output.BasePath,
             ignoreCase: false);
-        Assert.Same(item, Assert.Single(listState.Downloading));
+        Assert.Equal(item.DownloadBase.Id, Assert.Single(listState.Downloading).DownloadBase.Id);
         Assert.Equal(taskId, Assert.Single(queue.Enqueued));
         Assert.Equal([frozenBasePath], queue.ObservedPaths);
         Assert.DoesNotContain(
@@ -1121,7 +1124,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         var logicalBasePath = Path.Combine(_directory, "broken-alias", "output");
         var resolver = new RecordingPhysicalOutputPathResolver(
             _ => throw new IOException("Alias resolution failed."));
-        using var admission = CreateAdmission(listState, tasks, historyService, projections, queue, resolver);
+        using var admission = CreateAdmission(listState, tasks, store, projections, queue, resolver);
         var item = CreateItem("unresolved", logicalBasePath);
 
         await Assert.ThrowsAsync<IOException>(() => admission.AdmitAsync(
@@ -1150,7 +1153,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             clock);
         var listState = new DownloadListState();
         var queue = new RecordingDownloadTaskQueue();
-        using var admission = CreateAdmission(listState, tasks, historyService, projections, queue);
+        using var admission = CreateAdmission(listState, tasks, store, projections, queue);
         var item = CreateItem("rejected", Path.Combine(_directory, "rejected-output"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => admission.AdmitAsync(
@@ -1180,7 +1183,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             listState,
             tasks,
-            historyService,
+            store,
             projections,
             gateway,
             runtimeAvailability: gateway);
@@ -1211,7 +1214,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             listState,
             tasks,
-            historyService,
+            store,
             projections,
             gateway,
             runtimeAvailability: gateway);
@@ -1223,7 +1226,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             new DownloadTaskId(item.DownloadBase.Id),
             TestContext.Current.CancellationToken));
         Assert.Equal(DownloadPhase.Queued, persisted.Phase);
-        Assert.Same(item, Assert.Single(listState.Downloading));
+        Assert.Equal(item.DownloadBase.Id, Assert.Single(listState.Downloading).DownloadBase.Id);
         Assert.Equal(
             persisted.Id,
             Assert.Single(gateway.MarkFaulted(
@@ -1246,7 +1249,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             listState,
             tasks,
-            historyService,
+            store,
             projections,
             new RuntimeUnavailableQueue());
         var item = CreateItem("runtime-failed-after-commit", Path.Combine(_directory, "output"));
@@ -1281,7 +1284,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue(),
             resolver);
@@ -1342,7 +1345,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             historyService,
             clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, historyService, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "video");
         await AdmitThreeWithHoleAsync(admission, basePath);
 
@@ -1365,7 +1368,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             historyService,
             clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, historyService, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
         var basePath = Path.Combine(_directory, "video");
         await AdmitThreeWithHoleAsync(admission, basePath);
         await File.WriteAllTextAsync(
@@ -1392,7 +1395,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                 firstHistoryService,
                 clock);
             using var firstAdmission = CreateAdmission(
-                new DownloadListState(), firstTasks, firstHistoryService, firstProjections, new RecordingDownloadTaskQueue());
+                new DownloadListState(), firstTasks, firstStore, firstProjections, new RecordingDownloadTaskQueue());
             await AdmitThreeWithHoleAsync(firstAdmission, basePath);
         }
 
@@ -1405,7 +1408,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             reopenedHistoryService,
             reopenedClock);
         using var reopenedAdmission = CreateAdmission(
-            new DownloadListState(), reopenedTasks, reopenedHistoryService, reopenedProjections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), reopenedTasks, reopenedStore, reopenedProjections, new RecordingDownloadTaskQueue());
         var next = CreateItem("after-reopen", basePath);
         await reopenedAdmission.AdmitAsync(next, TestContext.Current.CancellationToken);
 
@@ -1428,7 +1431,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         using var admission = CreateAdmission(
             new DownloadListState(),
             tasks,
-            historyService,
+            store,
             projections,
             new RecordingDownloadTaskQueue());
 
@@ -1443,7 +1446,8 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         }
 
         Assert.Equal(0, store.GetUnfinishedCallCount);
-        Assert.Equal(admissionCount, store.CidProbeCount);
+        Assert.Equal(0, store.CidProbeCount);
+        Assert.Equal(0, store.HistoryPageRequestCount);
         Assert.Equal(admissionCount - 1, store.ReservationSnapshotCount);
         Assert.Equal(admissionCount, store.ReservationProbeCount);
         Assert.Equal(admissionCount, store.AddCallCount);
@@ -1463,7 +1467,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             historyService,
             clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, historyService, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
 
         const int admissionCount = 64;
         for (var index = 0; index < admissionCount; index++)
@@ -1478,7 +1482,8 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         Assert.Equal(0, store.ReservationSnapshotCount);
         Assert.Equal(admissionCount, store.AddCallCount);
         Assert.Equal(0, store.GetUnfinishedCallCount);
-        Assert.Equal(admissionCount, store.CidProbeCount);
+        Assert.Equal(0, store.CidProbeCount);
+        Assert.Equal(0, store.HistoryPageRequestCount);
     }
 
     [Fact]
@@ -1495,7 +1500,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             historyService,
             clock);
         using var admission = CreateAdmission(
-            new DownloadListState(), tasks, historyService, projections, new RecordingDownloadTaskQueue());
+            new DownloadListState(), tasks, store, projections, new RecordingDownloadTaskQueue());
         var decomposed = Path.Combine(_directory, "cafe\u0301-legacy-admission");
         var composed = Path.Combine(_directory, "caf\u00e9-legacy-admission");
         await admission.AdmitAsync(
@@ -1552,7 +1557,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     private static DownloadTaskAdmissionService CreateAdmission(
         DownloadListState listState,
         IDownloadTaskApplicationService tasks,
-        IDownloadHistoryService historyService,
+        IDownloadDuplicateLookup duplicates,
         DownloadTaskProjectionStore projections,
         IDownloadTaskQueue queue,
         IPhysicalOutputPathResolver? resolver = null,
@@ -1563,8 +1568,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         return new DownloadTaskAdmissionService(
             listState,
             tasks,
-            tasks,
-            historyService,
+            duplicates,
             projections,
             new DownloadCommittedTaskDispatcher(queue, stateWriter),
             runtimeAvailability ?? new ReadyDownloadRuntimeAvailability(),
@@ -1575,7 +1579,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     private static async Task CompleteItemAsync(
         DownloadTaskProjectionStore projections,
         IDownloadTaskApplicationService tasks,
-        DownloadingItem item)
+        DownloadTaskDraft item)
     {
         await projections.AddDownloadingAsync(item, TestContext.Current.CancellationToken).ConfigureAwait(true);
         var stateWriter = new DownloadTaskStateWriter(tasks);
@@ -1587,26 +1591,21 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
-    private static DownloadingItem CreateItem(string id, string basePath, long? cid = null)
+    private static DownloadTaskDraft CreateItem(string id, string basePath, long? cid = null)
     {
-        return new DownloadingItem
+        return new DownloadTaskDraft(new DownloadBase
         {
-            DownloadBase = new DownloadBase
-            {
-                Id = id,
-                Bvid = $"BV-{id}",
-                Cid = cid ?? CreateCid(id),
-                MainTitle = id,
-                Name = id,
-                FilePath = basePath
-            },
-            Downloading = new Downloading
-            {
-                Id = id,
-                DownloadStatus = DownloadStatus.WaitForDownload
-            }
-        };
+            Id = id,
+            Bvid = $"BV-{id}",
+            Cid = cid ?? CreateCid(id),
+            MainTitle = id,
+            Name = id,
+            FilePath = basePath
+        }, default);
     }
+
+    private static DownloadDuplicateKey Candidate(DownloadTaskDraft item) =>
+        DownloadDuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
 
     private static long CreateCid(string id)
     {
@@ -1622,19 +1621,23 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     private sealed class CountingDownloadTaskStore(IDownloadTaskStore inner) :
         IDownloadTaskStore,
         IDownloadHistoryStore,
-        IDownloadCompletionStore
+        IDownloadCompletionStore,
+        IDownloadDuplicateLookup
     {
         private readonly IDownloadHistoryStore _history = inner as IDownloadHistoryStore ??
             throw new ArgumentException("The inner store must provide history storage.", nameof(inner));
         private readonly IDownloadCompletionStore _completion = inner as IDownloadCompletionStore ??
             throw new ArgumentException("The inner store must provide completion storage.", nameof(inner));
+        private readonly IDownloadDuplicateLookup _duplicates = inner as IDownloadDuplicateLookup ??
+            throw new ArgumentException("The inner store must support duplicate lookup.", nameof(inner));
+
         public bool RejectAdds { get; init; }
 
         public int GetUnfinishedCallCount { get; private set; }
 
         public int CidProbeCount { get; private set; }
 
-        public List<long[]> HistoryQueries { get; } = [];
+        public int HistoryPageRequestCount { get; private set; }
 
         public int ReservationProbeCount { get; private set; }
 
@@ -1735,20 +1738,20 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                 cancellationToken);
         }
 
-        public Task<IReadOnlyList<DownloadHistoryRecord>> GetHistoryByCidsAsync(
-            IReadOnlyCollection<long> cids,
-            CancellationToken cancellationToken)
-        {
-            HistoryQueries.Add(cids.ToArray());
-            return _history.GetHistoryByCidsAsync(cids, cancellationToken);
-        }
+        public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
+            DownloadDuplicateKey key,
+            CancellationToken cancellationToken) =>
+            _duplicates.FindDuplicateAsync(key, cancellationToken);
 
         public Task<DownloadHistoryPage> GetHistoryPageAsync(
             DownloadHistoryCursor? cursor,
             int pageSize,
             CancellationToken cancellationToken,
-            DownloadFinishedSort sort = DownloadFinishedSort.DownloadDesc) =>
-            _history.GetHistoryPageAsync(cursor, pageSize, cancellationToken, sort);
+            DownloadFinishedSort sort = DownloadFinishedSort.DownloadDesc)
+        {
+            HistoryPageRequestCount++;
+            return _history.GetHistoryPageAsync(cursor, pageSize, cancellationToken, sort);
+        }
 
         public Task<OperationResult> DeleteAsync(
             DownloadTaskId taskId,

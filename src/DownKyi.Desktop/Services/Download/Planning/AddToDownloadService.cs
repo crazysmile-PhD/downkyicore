@@ -16,7 +16,6 @@ using DownKyi.Domain.Downloads;
 using DownKyi.Presentation;
 using DownKyi.Services.Video;
 using DownKyi.Utils;
-using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Extensions.Logging;
 
 namespace DownKyi.Services.Download;
@@ -155,26 +154,26 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         var duplicateCount = 0;
         var failedCount = 0;
         var skippedCount = finalizedDownloads.Sum(download => download.SkippedCount);
-        var pending = CreatePendingDownloads(selection.Directory, finalizedDownloads, settings);
+        var pending = CreatePendingDownloads(finalizedDownloads);
         try
         {
-            var decisions = new Dictionary<string, bool>(StringComparer.Ordinal);
-            var items = pending.Select(download => download.Item).ToArray();
+            var decisions = new Dictionary<int, bool>();
+            var items = pending.Select(download => download.Key).ToArray();
             DownloadDuplicateReview review;
             while (true)
             {
                 review = await _admission.ReviewDuplicatesAsync(items, cancellationToken).ConfigureAwait(true);
-                var undecided = review.CompletedDuplicateIds.Where(id => !decisions.ContainsKey(id)).ToHashSet();
+                var undecided = review.CompletedDuplicateIndices.Where(id => !decisions.ContainsKey(id)).ToHashSet();
                 if (undecided.Count == 0) break;
                 var completedNames = pending
-                    .Where(download => undecided.Contains(download.Item.DownloadBase.Id))
-                    .Select(download => GetDisplayName(download.Item))
+                    .Where((_, index) => undecided.Contains(index))
+                    .Select(download => GetDisplayName(download.Page))
                     .ToArray();
                 var redownloadCompleted = await DownloadDuplicateBatchDialogContract.ShowAsync(
                     _dialogService,
                     new DownloadDuplicateBatchPrompt(
                         completedNames,
-                        review.ActiveDuplicateIds.Count),
+                        review.ActiveDuplicateIndices.Count),
                     cancellationToken).ConfigureAwait(true) ==
                     DownloadDuplicateBatchAction.RedownloadCompleted;
                 foreach (var id in undecided)
@@ -183,27 +182,43 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                 }
             }
 
-            foreach (var download in pending)
+            for (var id = 0; id < pending.Count; id++)
             {
-                var id = download.Item.DownloadBase.Id;
-                var completedDuplicate = review.CompletedDuplicateIds.Contains(id);
+                cancellationToken.ThrowIfCancellationRequested();
+                var download = pending[id];
+                var completedDuplicate = review.CompletedDuplicateIndices.Contains(id);
                 if (completedDuplicate && !decisions.GetValueOrDefault(id))
                 {
                     duplicateCount++;
                     continue;
                 }
 
-                if (settings.Video.Content.GenerateMovieMetadata
-                    && download.Item.DownloadBase.NeedDownloadContent.Video)
+                if (review.ActiveDuplicateIndices.Contains(id) &&
+                    await _admission.IsDuplicateAsync(download.Key, redownloadCompleted: false, cancellationToken)
+                        .ConfigureAwait(true))
                 {
-                    download.Item.Metadata = await _metadataBuilder
-                        .BuildAsync(download.Video, download.Page, cancellationToken)
-                        .ConfigureAwait(true);
+                    duplicateCount++;
+                    continue;
                 }
+
                 try
                 {
+                    var page = download.Page;
+                    var draft = DownloadTaskDraftFactory.Create(
+                        selection.Directory, page.Video, download.Section, download.SectionCount, page.Page,
+                        page.VideoQuality, page.AudioQualityFormat, page.AvailableMedia, settings,
+                        page.FinalizedContent, download.CollectionTitle);
+                    if (draft.PlayStreamType == PlayStreamType.Bangumi && !download.OwnsMainCover)
+                        draft.DownloadBase.CoverUrl = string.Empty;
+
+                    if (settings.Video.Content.GenerateMovieMetadata && page.FinalizedContent.Video)
+                    {
+                        draft.NfoRequest = await _metadataBuilder
+                            .BuildAsync(page.Video, page.Page, cancellationToken)
+                            .ConfigureAwait(true);
+                    }
                     var admitted = await _admission
-                        .AdmitAsync(download.Item, cancellationToken, redownloadCompleted: completedDuplicate)
+                        .AdmitAsync(draft, cancellationToken, redownloadCompleted: completedDuplicate)
                         .ConfigureAwait(true);
                     if (!admitted)
                     {
@@ -266,49 +281,23 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
             failedCount > 0 ? DownloadAddStopReason.TaskAdmissionFailed : null);
     }
 
-    private static List<PendingDownload> CreatePendingDownloads(
-        string directory,
-        IReadOnlyList<FinalizedDownload> finalizedDownloads,
-        ApplicationSettings settings)
+    private static List<PendingDownload> CreatePendingDownloads(IReadOnlyList<FinalizedDownload> finalizedDownloads)
     {
         var pending = new List<PendingDownload>();
-        foreach (var finalizedDownload in finalizedDownloads.Where(download => download.StopReason == null))
+        foreach (var download in finalizedDownloads.Where(download => download.StopReason == null))
         {
             var bangumiMainCoverAssigned = false;
-            foreach (var finalizedSection in finalizedDownload.Sections)
+            foreach (var section in download.Sections)
             {
-                foreach (var finalizedPage in finalizedSection.Pages)
+                foreach (var page in section.Pages)
                 {
-                    var item = DownloadTaskDraftFactory.Create(
-                        directory,
-                        finalizedPage.Video,
-                        finalizedSection.Section,
-                        finalizedDownload.Sections.Count,
-                        finalizedPage.Page,
-                        finalizedPage.VideoQuality,
-                        finalizedPage.AudioQualityFormat,
-                        finalizedPage.AvailableMedia,
-                        settings,
-                        finalizedPage.FinalizedContent,
-                        finalizedDownload.CollectionTitle);
-                    if (item.Downloading.PlayStreamType == PlayStreamType.Bangumi)
-                    {
-                        var ownsMainCover = finalizedPage.FinalizedContent.Cover
-                                            && !bangumiMainCoverAssigned;
-                        if (!ownsMainCover)
-                        {
-                            item.DownloadBase.CoverUrl = string.Empty;
-                        }
-                        else if (!string.IsNullOrWhiteSpace(item.DownloadBase.CoverUrl))
-                        {
-                            bangumiMainCoverAssigned = true;
-                        }
-                    }
-
+                    var key = DownloadDuplicateKey.From(page.Page.Cid, page.FinalizedContent);
+                    var ownsMainCover = key.Cover && !bangumiMainCoverAssigned
+                        && !string.IsNullOrWhiteSpace(page.Video.CoverUrl)
+                        && DownloadTaskDraftFactory.GetStreamType(page.Video) == PlayStreamType.Bangumi;
+                    bangumiMainCoverAssigned |= ownsMainCover;
                     pending.Add(new PendingDownload(
-                        item,
-                        finalizedPage.Video,
-                        finalizedPage.Page));
+                        key, page, section.Section, download.Sections.Count, download.CollectionTitle, ownsMainCover));
                 }
             }
         }
@@ -316,14 +305,16 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
         return pending;
     }
 
-    private static string GetDisplayName(DownloadingItem item) =>
-        string.Equals(item.DownloadBase.MainTitle, item.DownloadBase.Name, StringComparison.Ordinal)
-            ? item.DownloadBase.Name
-            : $"{item.DownloadBase.MainTitle} - {item.DownloadBase.Name}";
+    private static string GetDisplayName(FinalizedDownloadPage page) =>
+        string.Equals(page.Video.Title, page.Page.Name, StringComparison.Ordinal)
+            ? page.Page.Name
+            : $"{page.Video.Title} - {page.Page.Name}";
 
     private sealed record PendingDownload(
-        DownloadingItem Item,
-        VideoInfoView Video,
-        VideoPage Page);
-
+        DownloadDuplicateKey Key,
+        FinalizedDownloadPage Page,
+        VideoSection Section,
+        int SectionCount,
+        string? CollectionTitle,
+        bool OwnsMainCover);
 }

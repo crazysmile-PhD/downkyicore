@@ -4,7 +4,6 @@ using DownKyi.Application.Settings;
 using DownKyi.Application.Time;
 using DownKyi.Core.BiliApi.VideoStream;
 using DownKyi.Core.BiliApi.VideoStream.Models;
-using DownKyi.Core.Utils;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
 using DownKyi.Infrastructure.Time;
@@ -18,7 +17,34 @@ namespace DownKyi.Tests;
 public sealed class MuxFailureRecoveryTests
 {
     [Fact]
-    public async Task PublishedMediaRestoresHistorySizeWithoutMuxingAgain()
+    public async Task TruncatedStagedOutputCannotBypassMuxOrPassValidation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
+        await using var testLifetime = test.ConfigureAwait(true);
+        var destination = test.Execution.Input.OutputBasePath + ".mp4";
+        await File.WriteAllTextAsync(destination, "existing", token);
+        test.Execution.StagingDirectory = Directory.CreateDirectory(
+            Path.Combine(test.Execution.StagingDirectory!, "private")).FullName;
+        var path = test.Execution.WorkingBasePath + ".mp4";
+        var fragment = new byte[24];
+        await File.WriteAllBytesAsync(path, fragment, token);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure("injected mux failure"));
+
+        var result = await stage.ExecuteAsync(test.Execution, token);
+
+        Assert.False(result.IsSuccess);
+        Assert.NotNull(test.Muxer?.MergeEmbeddedAudioMode);
+        Assert.False(File.Exists(path));
+        Assert.Equal("existing", await File.ReadAllTextAsync(destination, token));
+        var saved = Assert.Single(Directory.GetFiles(test.Execution.StagingDirectory!, ".unverified-*"));
+        Assert.Equal(fragment, await File.ReadAllBytesAsync(saved, token));
+        Assert.False((await new ValidateStage().ExecuteAsync(test.Execution, token)).IsSuccess);
+        Assert.Null(test.Execution.ValidatedOutput);
+    }
+
+    [Fact]
+    public async Task PublishedMediaKeepsVerifiedLengthWithoutMuxingOrWritingAgain()
     {
         var token = TestContext.Current.CancellationToken;
         var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
@@ -29,13 +55,15 @@ public sealed class MuxFailureRecoveryTests
         var stage = test.CreateStage(FfmpegOperationResult.Failure(
             "Unexpected mux operation.", FfmpegOperationFailureKind.ProcessFailure));
 
+        var before = await test.GetTaskAsync().ConfigureAwait(true);
         var result = await stage.ExecuteAsync(test.Execution, token).ConfigureAwait(true);
 
         Assert.True(result.IsSuccess, result.Error?.Message);
         Assert.Null(test.Muxer?.MergeEmbeddedAudioMode);
         Assert.Null(test.Muxer?.ConcatEmbeddedAudioMode);
         var task = await test.GetTaskAsync().ConfigureAwait(true);
-        Assert.Equal(Format.FormatFileSize(3), task.Output.FileSizeText);
+        Assert.Equal(before.Version, task.Version);
+        Assert.Equal(3, test.Execution.PublishedMediaLength);
     }
 
     [Theory]
@@ -472,9 +500,8 @@ public sealed class MuxFailureRecoveryTests
         {
             Muxer = new StubMuxer(result);
             return new MuxStage(
-                new DownloadActivityPresenter(_projectionStore, _stateWriter),
-                Muxer,
-                _stateWriter);
+                new DownloadActivityPresenter(_projectionStore),
+                Muxer);
         }
 
         public async Task<DurlTestSource[]> AddDurlSourcesAsync(int count = 3)

@@ -7,15 +7,14 @@ namespace DownKyi.Tests;
 public sealed class MuxAndFinalizeStageTests
 {
     [Theory]
-    [InlineData(30280, ".mp3", false)]
-    [InlineData(30280, ".aac", false)]
-    [InlineData(30280, ".m4a", true)]
-    [InlineData(30251, ".m4a", false)]
-    [InlineData(30251, ".flac", true)]
-    public async Task ResumeOnlyReusesStagedMediaInTheExpectedOriginalCodecFormat(
+    [InlineData(30280, ".mp3")]
+    [InlineData(30280, ".aac")]
+    [InlineData(30280, ".m4a")]
+    [InlineData(30251, ".m4a")]
+    [InlineData(30251, ".flac")]
+    public async Task ResumeRejectsUnverifiedAudioEvenInTheExpectedOriginalCodecFormat(
         int audioCodecId,
-        string extension,
-        bool expectedReuse)
+        string extension)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"downkyi-audio-resume-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -30,8 +29,8 @@ public sealed class MuxAndFinalizeStageTests
             var stagedFile = context.WorkingBasePath + extension;
             await File.WriteAllBytesAsync(stagedFile, [1, 2, 3, 4], TestContext.Current.CancellationToken);
 
-            Assert.Equal(expectedReuse, context.TryReuseStagedMedia());
-            Assert.Equal(expectedReuse ? stagedFile : null, context.OutputMedia);
+            Assert.False(context.TryReuseStagedMedia());
+            Assert.Null(context.OutputMedia);
             Assert.True(File.Exists(stagedFile));
         }
         finally

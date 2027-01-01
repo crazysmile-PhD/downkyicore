@@ -303,7 +303,8 @@ public sealed class DownloadPipelineCommitBoundaryTests
     public async Task CommittedCompletionCleansOnlyTransferInputsAndSidecars()
     {
         using var harness = await CommitBoundaryHarness.CreateAsync().ConfigureAwait(true);
-        harness.Lists.SortDownloaded(DownloadFinishedSort.DownloadDesc);
+        harness.Lists.RequestDownloadedSort(DownloadFinishedSort.DownloadDesc);
+        harness.Lists.ReplaceDownloadedHistoryPage([], harness.Lists.CaptureDownloadedIds());
         var resets = 0;
         ((INotifyCollectionChanged)harness.Lists.Downloaded).CollectionChanged += (_, args) =>
         {
@@ -472,7 +473,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
             harness.Context.TaskId, "video-source", token).ConfigureAwait(true);
         harness.Store.OnMediaPublished = File.Delete;
         var pipeline = harness.CreatePipeline(
-            NullLogger.Instance, new ReuseStagedMediaStage(), new ValidateStage(), harness.FinalizeStage);
+            NullLogger.Instance, new ReuseStagedMediaStage(harness.Output), new ValidateStage(), harness.FinalizeStage);
 
         await pipeline.ExecuteAsync(harness.Context.TaskId, token).ConfigureAwait(true);
 
@@ -623,7 +624,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
         harness.AssertSourcesAndSidecarsDeleted();
     }
 
-    private sealed class ReuseStagedMediaStage : IDownloadPipelineStage
+    private sealed class ReuseStagedMediaStage(string? muxedPath = null) : IDownloadPipelineStage
     {
         public string Name => nameof(ReuseStagedMediaStage);
 
@@ -632,7 +633,16 @@ public sealed class DownloadPipelineCommitBoundaryTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Assert.True(context.TryReuseStagedMedia());
+            if (muxedPath == null)
+            {
+                Assert.True(context.TryReuseStagedMedia());
+            }
+            else
+            {
+                Assert.False(context.TryReuseStagedMedia());
+                context.OutputMedia = muxedPath;
+                context.MediaSucceeded = true;
+            }
             return Task.FromResult(DownloadStageResult.Success(Name));
         }
     }

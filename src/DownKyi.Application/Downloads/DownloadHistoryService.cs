@@ -57,6 +57,9 @@ public sealed class DownloadHistoryService : IDownloadHistoryService
             cancellationToken);
     }
 
+    public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) =>
+        _history.GetHistoryPreviewCountAsync(limit, cancellationToken);
+
     public Task<DownloadHistoryPage> GetPageAsync(
         DownloadHistoryCursor? cursor,
         int pageSize,

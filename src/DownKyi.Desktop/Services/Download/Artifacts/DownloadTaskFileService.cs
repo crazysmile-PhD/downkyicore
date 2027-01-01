@@ -195,13 +195,6 @@ internal sealed class DownloadTaskFileService
                 "download.publish.invalid", "The staged download could not be verified.", OperationErrorKind.Conflict));
         }
 
-        if (isPackage)
-        {
-            await _stateWriter.UpdateOutputFileSizeAsync(
-                context.TaskId, DownKyi.Core.Utils.Format.FormatFileSize(publishing.Length), cancellationToken)
-                .ConfigureAwait(true);
-        }
-
         if (context.VerifiedPendingArtifact is { } pending && pending.Key == key)
         {
             if (pending != publishing)

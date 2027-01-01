@@ -811,7 +811,7 @@ public sealed class DownloadRuntimeArchitectureTests
 
         Assert.Contains("GetDashMediaPath", layout, StringComparison.Ordinal);
         Assert.Contains("GetDurlMediaPath", layout, StringComparison.Ordinal);
-        Assert.Contains("GetReusableStagedMediaPaths", layout, StringComparison.Ordinal);
+        Assert.Contains("GetExpectedMediaPath", layout, StringComparison.Ordinal);
         Assert.Contains("GetDanmakuOutputPaths", layout, StringComparison.Ordinal);
         Assert.Contains("GetSubtitleTrackPath", layout, StringComparison.Ordinal);
         Assert.Contains("GetPageCoverPath", layout, StringComparison.Ordinal);
@@ -828,7 +828,9 @@ public sealed class DownloadRuntimeArchitectureTests
         Assert.Contains("DownloadOutputLayout.HasOutputClaimConflict", outputResolver, StringComparison.Ordinal);
         Assert.DoesNotContain("MediaExtensions", outputResolver, StringComparison.Ordinal);
         Assert.DoesNotContain("ImageExtensions", outputResolver, StringComparison.Ordinal);
-        Assert.Contains("DownloadOutputLayout.GetReusableStagedMediaPaths", executionContext, StringComparison.Ordinal);
+        Assert.Contains("DownloadOutputLayout.GetExpectedMediaPath", executionContext, StringComparison.Ordinal);
+        Assert.Contains("VerifiedPendingArtifact", executionContext, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetReusableStagedMediaPaths", executionContext, StringComparison.Ordinal);
         Assert.DoesNotContain("new[] { \".mp4\" }", executionContext, StringComparison.Ordinal);
         Assert.Contains("DownloadOutputLayout.GetDanmakuOutputPaths", artifactStage, StringComparison.Ordinal);
         Assert.Contains("DownloadOutputLayout.GetNfoPath", artifactStage, StringComparison.Ordinal);

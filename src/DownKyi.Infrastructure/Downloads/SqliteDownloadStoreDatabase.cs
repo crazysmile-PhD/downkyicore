@@ -31,8 +31,28 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
     private readonly Type _disposedObjectType;
     private readonly string _connectionString;
     private readonly AsyncOperationGate _initializationGate = new(new SemaphoreSlim(1, 1));
+    private readonly AsyncOperationGate _duplicateGate = new(new SemaphoreSlim(1, 1));
     private volatile bool _initialized;
     private volatile bool _disposed;
+    private volatile SqliteDownloadDuplicateIndex? _duplicateIndex;
+
+    internal SqliteDownloadDuplicateIndex? DuplicateIndex
+    {
+        get => _duplicateIndex;
+        set => _duplicateIndex = value;
+    }
+
+    internal async ValueTask<IndexLease> LockIndexAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, _disposedObjectType);
+        await _duplicateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new IndexLease(_duplicateGate);
+    }
+
+    internal readonly struct IndexLease(AsyncOperationGate gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
 
     public SqliteDownloadStoreDatabase(
         SqliteDownloadTaskStoreOptions options,
@@ -103,13 +123,15 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
 
     public Task<OperationResult> ExecuteTransactionAsync(
         Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<OperationResult>> operation,
-        CancellationToken cancellationToken) =>
-        ExecuteTransactionCoreAsync(operation, immediate: false, cancellationToken);
+        CancellationToken cancellationToken,
+        Action<SqliteDownloadDuplicateIndex>? onCommitted = null) =>
+        ExecuteTransactionAsync(operation, immediate: false, onCommitted, cancellationToken);
 
     public Task<OperationResult> ExecuteImmediateTransactionAsync(
         Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<OperationResult>> operation,
-        CancellationToken cancellationToken) =>
-        ExecuteTransactionCoreAsync(operation, immediate: true, cancellationToken);
+        CancellationToken cancellationToken,
+        Action<SqliteDownloadDuplicateIndex>? onCommitted = null) =>
+        ExecuteTransactionAsync(operation, immediate: true, onCommitted, cancellationToken);
 
     public void Dispose()
     {
@@ -119,7 +141,24 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
             _disposed = true;
             _checkpoint.Dispose();
             _initializationGate.Dispose();
+            _duplicateGate.Dispose();
         }
+    }
+
+    private async Task<OperationResult> ExecuteTransactionAsync(
+        Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<OperationResult>> operation,
+        bool immediate,
+        Action<SqliteDownloadDuplicateIndex>? onCommitted,
+        CancellationToken cancellationToken)
+    {
+        if (onCommitted == null)
+            return await ExecuteTransactionCoreAsync(operation, immediate, cancellationToken).ConfigureAwait(false);
+
+        // Serialize membership changes with the initial scan, including the gap between commit and publication.
+        using var lease = await LockIndexAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteTransactionCoreAsync(operation, immediate, cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess && DuplicateIndex is { } index) onCommitted(index);
+        return result;
     }
 
     private async Task<OperationResult> ExecuteTransactionCoreAsync(

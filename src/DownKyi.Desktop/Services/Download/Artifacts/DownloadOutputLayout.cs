@@ -36,19 +36,12 @@ internal static class DownloadOutputLayout
         return outputBasePath + ".mp4";
     }
 
-    public static IReadOnlyList<string> GetReusableStagedMediaPaths(
+    public static string? GetExpectedMediaPath(
         string outputBasePath,
         bool needsVideo,
         bool needsAudio,
-        int audioCodecId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
-        return needsVideo
-            ? [outputBasePath + ".mp4"]
-            : needsAudio
-                ? [GetDashMediaPath(outputBasePath, hasVideo: false, audioCodecId)]
-                : [];
-    }
+        int audioCodecId) =>
+        needsVideo || needsAudio ? GetDashMediaPath(outputBasePath, needsVideo, audioCodecId) : null;
 
     public static IReadOnlyList<DownloadDanmakuOutputPath> GetDanmakuOutputPaths(
         string outputBasePath,

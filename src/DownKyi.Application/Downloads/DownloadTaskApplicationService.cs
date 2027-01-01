@@ -62,6 +62,12 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         return _store.FindAsync(taskId, cancellationToken);
     }
 
+    public Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _store.GetInterruptedIdsAsync(cancellationToken);
+    }
+
     public Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -350,8 +356,9 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         DownloadTaskId taskId,
         DownloadPublishingArtifact publishing,
         string path,
+        string? fileSizeText,
         CancellationToken cancellationToken) =>
-        MutateAsync(taskId, (task, now) => task.RecordPublishedArtifact(publishing, path, now), cancellationToken);
+        MutateAsync(taskId, (task, now) => task.RecordPublishedArtifact(publishing, path, now, fileSizeText), cancellationToken);
 
     public Task<OperationResult<DownloadTask>> SetBackendIdentityAsync(
         DownloadTaskId taskId,
@@ -359,21 +366,6 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         CancellationToken cancellationToken) =>
         MutateAsync(taskId, (task, now) => task.UpdateTransferState(
             CopyTransfer(task.Transfer, backendIdentity, replaceBackendIdentity: true),
-            now), cancellationToken);
-
-    public Task<OperationResult<DownloadTask>> UpdateActivityAsync(
-        DownloadTaskId taskId,
-        string? activeContent,
-        string? statusText,
-        CancellationToken cancellationToken) =>
-        MutateAsync(taskId, (task, now) => task.UpdateTransferState(
-            new DownloadTransferState(
-                task.Transfer.BackendIdentity,
-                task.Transfer.CompletedFileKeys,
-                activeContent,
-                statusText,
-                task.Transfer.MaximumBytesPerSecond,
-                task.Transfer.IsLegacyTransfer),
             now), cancellationToken);
 
     public Task<OperationResult<DownloadTask>> UpdateProgressAsync(
@@ -393,15 +385,6 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
                     progress.BytesPerSecond)),
             now), cancellationToken);
     }
-
-    public Task<OperationResult<DownloadTask>> UpdateOutputFileSizeAsync(
-        DownloadTaskId taskId,
-        string? fileSizeText,
-        CancellationToken cancellationToken) =>
-        MutateAsync(taskId, (task, now) => task.UpdateOutput(
-            new DownloadOutput(task.Output.BasePath, fileSizeText, task.Output.PublishedArtifacts,
-                task.Output.StagingToken, task.Output.PublishingArtifact),
-            now), cancellationToken);
 
     public Task<OperationResult<DownloadTask>> CancelAsync(
         DownloadTaskId taskId,

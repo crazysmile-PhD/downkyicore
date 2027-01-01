@@ -124,41 +124,38 @@ internal static class DownloadStoreJson
         });
     }
 
-    public static ImmutableDictionary<string, bool> ReadBooleanMap(string json, string fieldName)
+    private static ImmutableDictionary<string, bool> ReadBooleanMap(JsonElement root, string fieldName)
     {
-        return Read(json, fieldName, root =>
+        RequireKind(root, JsonValueKind.Object, fieldName);
+        var builder = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
+        foreach (var property in root.EnumerateObject())
         {
-            RequireKind(root, JsonValueKind.Object, fieldName);
-            var builder = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
-            foreach (var property in root.EnumerateObject())
+            if (property.NameEquals(SelectedSubtitleTrackIds) ||
+                property.NameEquals(DefaultSubtitleTrackId) ||
+                property.NameEquals(PreferredSubtitleLanguage) ||
+                property.NameEquals(PreferredSubtitleType) ||
+                property.NameEquals(MediaKind) ||
+                property.NameEquals(DanmakuOutputFormat))
             {
-                if (property.NameEquals(SelectedSubtitleTrackIds) ||
-                    property.NameEquals(DefaultSubtitleTrackId) ||
-                    property.NameEquals(PreferredSubtitleLanguage) ||
-                    property.NameEquals(PreferredSubtitleType) ||
-                    property.NameEquals(MediaKind) ||
-                    property.NameEquals(DanmakuOutputFormat))
-                {
-                    continue;
-                }
-
-                if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                {
-                    throw Corrupt(fieldName, $"Property '{property.Name}' is not a boolean.");
-                }
-
-                builder.Add(property.Name, property.Value.GetBoolean());
+                continue;
             }
 
-            return builder.ToImmutable();
-        });
+            if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw Corrupt(fieldName, $"Property '{property.Name}' is not a boolean.");
+            }
+
+            builder.Add(property.Name, property.Value.GetBoolean());
+        }
+
+        return builder.ToImmutable();
     }
 
     public static DownloadContentSelection ReadContentSelection(string json, string fieldName)
     {
-        var result = DownloadContentSelection.FromLegacyMap(ReadBooleanMap(json, fieldName));
         return Read(json, fieldName, root =>
         {
+            var result = DownloadContentSelection.FromLegacyMap(ReadBooleanMap(root, fieldName));
             var selectedIds = root.TryGetProperty(SelectedSubtitleTrackIds, out var selected)
                 ? selected.Deserialize<long[]>()?.ToImmutableArray()
                   ?? throw Corrupt(fieldName, "Selected subtitle track ids are null.")

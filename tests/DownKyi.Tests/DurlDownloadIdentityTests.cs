@@ -21,15 +21,12 @@ public sealed class DurlDownloadIdentityTests
     [Fact]
     public void DescriptorUsesDurlOrderAsStableDownloadKey()
     {
-        var descriptor = DownloadMediaStage.CreateDurlDownloadDescriptor(new List<PlayUrlDurl>
+        var descriptor = DownloadMediaStage.CreateDurlDownloadDescriptor(new PlayUrlDurl
         {
-            new()
-            {
-                Order = 7,
-                SourceAddress = "https://example.invalid/segment-7",
-                BackupUrl = BackupAddresses,
-                Size = 4096
-            }
+            Order = 7,
+            SourceAddress = "https://example.invalid/segment-7",
+            BackupUrl = BackupAddresses,
+            Size = 4096
         });
 
         Assert.NotNull(descriptor);
@@ -41,16 +38,16 @@ public sealed class DurlDownloadIdentityTests
     }
 
     [Fact]
-    public void DescriptorSelectsLowestDurlOrder()
+    public void ManifestOrdersSegmentsBeforeDescriptorCreation()
     {
-        var descriptor = DownloadMediaStage.CreateDurlDownloadDescriptor(new List<PlayUrlDurl>
+        Assert.True(DownloadMediaStage.TryValidateAndOrderDurls(new List<PlayUrlDurl>
         {
             new() { Order = 9, SourceAddress = "https://example.invalid/segment-9" },
             new() { Order = 2, SourceAddress = "https://example.invalid/segment-2" },
             new() { Order = 5, SourceAddress = "https://example.invalid/segment-5" }
-        });
-
-        Assert.NotNull(descriptor);
+        }, out var ordered));
+        Assert.Equal([2, 5, 9], ordered.Select(item => item.Order));
+        var descriptor = DownloadMediaStage.CreateDurlDownloadDescriptor(ordered[0]);
         Assert.Equal(2, descriptor.Id);
         Assert.Equal("2_durl", DownloadTransferKey.Create(descriptor.Id, descriptor.Codecs));
         Assert.Equal("https://example.invalid/segment-2", descriptor.BaseAddress);
@@ -149,7 +146,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -296,6 +293,8 @@ public sealed class DurlDownloadIdentityTests
         var completedAudio = await fixture.RecordCompletedAudioAsync().ConfigureAwait(true);
         await fixture.ReopenForRestartAsync(client).ConfigureAwait(true);
 
+        await File.WriteAllBytesAsync(fixture.Context.WorkingBasePath + ".mp4",
+            new byte[24], TestContext.Current.CancellationToken);
         var resolve = await fixture.Stage.ExecuteAsync(
             fixture.Context,
             TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -374,7 +373,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -452,7 +451,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -586,7 +585,7 @@ public sealed class DurlDownloadIdentityTests
                 new TestWbiKeyProvider(),
                 TimeProvider.System,
                 client);
-            var presenter = new DownloadActivityPresenter(_projections, writer);
+            var presenter = new DownloadActivityPresenter(_projections);
             Stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
                 presenter,
@@ -671,7 +670,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projections, stateWriter),
+                new DownloadActivityPresenter(projections),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
