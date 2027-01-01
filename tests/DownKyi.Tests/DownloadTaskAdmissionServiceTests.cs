@@ -1738,6 +1738,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                 cancellationToken);
         }
 
+        public Task WarmHistoryAsync(CancellationToken cancellationToken) =>
+            _duplicates.WarmHistoryAsync(cancellationToken);
+
         public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
             DownloadDuplicateKey key,
             CancellationToken cancellationToken) =>

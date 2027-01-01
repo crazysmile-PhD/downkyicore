@@ -7,14 +7,27 @@ internal sealed class SqliteDownloadDuplicateIndex
 {
     private readonly Dictionary<DownloadTaskId, DownloadDuplicateKey> _activeIds = new();
     private readonly Dictionary<DownloadDuplicateKey, int> _active = new();
-    private readonly Dictionary<DownloadDuplicateKey, int> _completed = new();
+    private HistorySnapshot? _history;
+    private List<(DownloadDuplicateKey Key, bool Added)>? _changes;
 
-    public int HistoryCount { get; private set; }
+    public bool ActiveLoaded { get; private set; }
+    public int? HistoryCount => _history?.Count;
 
-    public DownloadDuplicateKind Find(DownloadDuplicateKey key)
+    public void RestoreActive(IReadOnlyList<DownloadTask> tasks)
     {
-        if (_active.ContainsKey(key)) return DownloadDuplicateKind.Active;
-        return _completed.ContainsKey(key) ? DownloadDuplicateKind.Completed : DownloadDuplicateKind.None;
+        _activeIds.Clear();
+        _active.Clear();
+        foreach (var task in tasks) SetActive(task);
+        ActiveLoaded = true;
+    }
+
+    public bool TryFind(DownloadDuplicateKey key, out DownloadDuplicateKind kind)
+    {
+        kind = DownloadDuplicateKind.None;
+        if (!ActiveLoaded || _history == null) return false;
+        if (_active.ContainsKey(key)) kind = DownloadDuplicateKind.Active;
+        else if (_history.Contains(key)) kind = DownloadDuplicateKind.Completed;
+        return true;
     }
 
     public void SetActive(DownloadTask task)
@@ -41,25 +54,61 @@ internal sealed class SqliteDownloadDuplicateIndex
         if (_activeIds.Remove(id, out var key)) Decrement(_active, key);
     }
 
-    public void AddHistory(DownloadHistoryRecord record) =>
-        AddHistory(DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent));
+    public void BeginHistoryScan() => _changes = [];
 
-    public void AddHistory(DownloadDuplicateKey key)
+    public void EndHistoryScan(HistorySnapshot? snapshot)
     {
-        _completed[key] = _completed.GetValueOrDefault(key) + 1;
-        HistoryCount++;
+        var changes = _changes;
+        _changes = null;
+        if (snapshot == null || changes == null) return;
+
+        // The reader sees the state at BeginHistoryScan. Replay later commits before making it visible.
+        foreach (var (key, added) in changes)
+        {
+            if (added) snapshot.Add(key);
+            else snapshot.Remove(key);
+        }
+        _history = snapshot;
+    }
+
+    public void AddHistory(DownloadHistoryRecord record)
+    {
+        var key = DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
+        _changes?.Add((key, true));
+        _history?.Add(key);
     }
 
     public void RemoveHistory(DownloadDuplicateKey key)
     {
-        if (Decrement(_completed, key)) HistoryCount--;
+        _changes?.Add((key, false));
+        _history?.Remove(key);
     }
 
     public void ClearHistory()
     {
-        _completed.Clear();
-        _completed.TrimExcess();
-        HistoryCount = 0;
+        _changes = null;
+        _history = new HistorySnapshot();
+    }
+
+    public void InvalidateHistory() => _history = null;
+
+    internal sealed class HistorySnapshot
+    {
+        private readonly Dictionary<DownloadDuplicateKey, int> _counts = new();
+
+        public int Count { get; private set; }
+        public bool Contains(DownloadDuplicateKey key) => _counts.ContainsKey(key);
+
+        public void Add(DownloadDuplicateKey key)
+        {
+            _counts[key] = _counts.GetValueOrDefault(key) + 1;
+            Count++;
+        }
+
+        public void Remove(DownloadDuplicateKey key)
+        {
+            if (Decrement(_counts, key)) Count--;
+        }
     }
 
     private static bool Decrement(Dictionary<DownloadDuplicateKey, int> counts, DownloadDuplicateKey key)

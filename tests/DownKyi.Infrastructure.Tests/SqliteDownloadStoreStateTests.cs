@@ -103,6 +103,7 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
 
         using var reopened = _fixture.CreateStore();
         Assert.Equal(paused.Id, Assert.Single(await reopened.GetUnfinishedAsync(token)).Id);
+        await reopened.WarmHistoryAsync(token);
         using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
         using var command = connection.CreateCommand();
         command.CommandText = """

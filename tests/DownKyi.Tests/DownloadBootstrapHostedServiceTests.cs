@@ -225,8 +225,14 @@ public sealed class DownloadBootstrapHostedServiceTests
     }
 
     [Fact]
-    public async Task StartupRestoresOnlyUnfinishedDownloads()
+    public async Task StartupRestoresOnlyUnfinishedDownloadsWhileHistoryIndexIsPending()
     {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(5);
+        var lookup = new BlockingHistoryLookup();
+        using var indexer = new DownloadHistoryIndexHostedService(
+            lookup,
+            NullLogger<DownloadHistoryIndexHostedService>.Instance);
         using var runtime = new RecordingDownloadRuntime();
         var dispatcher = new ImmediateUiDispatcher();
         var listState = new DownloadListState();
@@ -255,15 +261,22 @@ public sealed class DownloadBootstrapHostedServiceTests
             staging,
             new DownloadTaskFileService(NullLogger<DownloadTaskFileService>.Instance, staging, stateWriter));
 
-        await service.StartAsync(TestContext.Current.CancellationToken);
-        await service.StopAsync(TestContext.Current.CancellationToken);
+        await indexer.StartAsync(token).WaitAsync(timeout, token);
+        await lookup.Entered.Task.WaitAsync(timeout, token);
+        await service.StartAsync(token).WaitAsync(timeout, token);
+        Assert.Equal(queued.Id, Assert.Single(runtime.Enqueued));
+        var warmup = indexer.ExecuteTask;
+        Assert.NotNull(warmup);
+        Assert.False(warmup.IsCompleted);
+        await service.StopAsync(token);
+        await indexer.StopAsync(token).WaitAsync(timeout, token);
 
+        Assert.True(warmup.IsCompletedSuccessfully);
         Assert.True(runtime.Started);
         Assert.True(runtime.Ended);
         Assert.Equal(1, dispatcher.InvocationCount);
         Assert.Equal(0, taskStore.HistoryPageRequestCount);
         Assert.Equal(1, taskStore.UnfinishedRequestCount);
-        Assert.Equal(queued.Id, Assert.Single(runtime.Enqueued));
         Assert.Single(listState.Downloading);
         Assert.Empty(listState.Downloaded);
     }
@@ -1172,6 +1185,23 @@ public sealed class DownloadBootstrapHostedServiceTests
             DefaultTimeout = 5
         }.ToString());
         SqliteConnection.ClearPool(connection);
+    }
+
+    private sealed class BlockingHistoryLookup : IDownloadDuplicateLookup
+    {
+        public TaskCompletionSource Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WarmHistoryAsync(CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
+            DownloadDuplicateKey key,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class RecordingRuntimeFactory(IDownloadRuntime runtime) : IDownloadRuntimeFactory

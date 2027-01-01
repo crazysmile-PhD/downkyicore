@@ -257,22 +257,27 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
             {
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = """
-                    DELETE FROM download_history WHERE id = @id
-                    RETURNING cid, requested_content, NOT EXISTS (
+                const string delete = "DELETE FROM download_history WHERE id = @id RETURNING ";
+                const string visible = """
+                    , NOT EXISTS (
                         SELECT 1 FROM download_quarantine
-                        WHERE source_table = 'download_history' AND record_id = @id)
+                        WHERE source_table = 'download_history' AND record_id = @id) AS visible
                     """;
+                // Until the scan has validated this row, it may be a corrupt copy of a valid key.
+                var indexed = _database.DuplicateIndex.HistoryCount.HasValue;
+                if (indexed) command.CommandText = delete + "cid, requested_content" + visible;
+                else command.CommandText = delete + "*" + visible;
                 command.Parameters.AddWithValue("@id", taskId.Value);
                 using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
                 if (!await reader.ReadAsync(token).ConfigureAwait(false))
                     return DownloadStoreOperationResults.NotFound(taskId);
 
-                if (_database.DuplicateIndex != null && reader.GetBoolean(2))
+                if (reader.GetBoolean(reader.GetOrdinal("visible")))
                 {
                     try
                     {
-                        key = new DownloadHistoryRecordMapper().ReadDuplicateKey(reader);
+                        var mapper = new DownloadHistoryRecordMapper();
+                        key = indexed ? mapper.ReadDuplicateKey(reader) : mapper.ReadIndexEntry(reader);
                     }
                     catch (DownloadRecordCorruptException)
                     {
@@ -283,7 +288,7 @@ internal sealed class SqliteDownloadStoreCommands(SqliteDownloadStoreDatabase da
             },
             cancellationToken, index =>
             {
-                if (unreadable) _database.DuplicateIndex = null;
+                if (unreadable) index.InvalidateHistory();
                 else if (key.HasValue) index.RemoveHistory(key.Value);
             });
     }

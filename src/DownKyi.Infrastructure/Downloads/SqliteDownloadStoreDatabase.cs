@@ -34,13 +34,9 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
     private readonly AsyncOperationGate _duplicateGate = new(new SemaphoreSlim(1, 1));
     private volatile bool _initialized;
     private volatile bool _disposed;
-    private volatile SqliteDownloadDuplicateIndex? _duplicateIndex;
 
-    internal SqliteDownloadDuplicateIndex? DuplicateIndex
-    {
-        get => _duplicateIndex;
-        set => _duplicateIndex = value;
-    }
+    internal SqliteDownloadDuplicateIndex DuplicateIndex { get; } = new();
+    internal AsyncOperationGate HistoryScanGate { get; } = new(new SemaphoreSlim(1, 1));
 
     internal async ValueTask<IndexLease> LockIndexAsync(CancellationToken cancellationToken)
     {
@@ -142,6 +138,7 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
             _checkpoint.Dispose();
             _initializationGate.Dispose();
             _duplicateGate.Dispose();
+            HistoryScanGate.Dispose();
         }
     }
 
@@ -154,10 +151,10 @@ internal sealed class SqliteDownloadStoreDatabase : IDisposable
         if (onCommitted == null)
             return await ExecuteTransactionCoreAsync(operation, immediate, cancellationToken).ConfigureAwait(false);
 
-        // Serialize membership changes with the initial scan, including the gap between commit and publication.
+        // Keep the commit and its index change on the same side of the SQLite snapshot boundary.
         using var lease = await LockIndexAsync(cancellationToken).ConfigureAwait(false);
         var result = await ExecuteTransactionCoreAsync(operation, immediate, cancellationToken).ConfigureAwait(false);
-        if (result.IsSuccess && DuplicateIndex is { } index) onCommitted(index);
+        if (result.IsSuccess) onCommitted(DuplicateIndex);
         return result;
     }
 

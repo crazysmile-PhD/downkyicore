@@ -79,6 +79,7 @@ internal static class DownloadComposition
         services.AddSingleton<DownloadDiagnosticLogger>();
         services.AddSingleton<IDownloadRuntimeFactory, DownloadRuntimeFactory>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+        services.AddHostedService<DownloadHistoryIndexHostedService>();
         services.AddSingleton<DownloadBootstrapHostedService>();
         services.AddSingleton<IHostedService>(provider =>
             provider.GetRequiredService<DownloadBootstrapHostedService>());
