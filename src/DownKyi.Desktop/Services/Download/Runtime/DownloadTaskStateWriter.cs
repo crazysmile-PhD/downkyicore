@@ -66,10 +66,12 @@ internal sealed class DownloadTaskStateWriter
         CancellationToken cancellationToken = default) =>
         RequireAsync(_tasks.RetryAsync(taskId, cancellationToken));
 
-    public Task<DownloadTask> RecoverInterruptedAsync(
-        DownloadTaskId taskId,
-        CancellationToken cancellationToken = default) =>
-        RequireAsync(_tasks.RecoverInterruptedAsync(taskId, cancellationToken));
+    public async Task RecoverInterruptedAsync(DownloadTaskId taskId, CancellationToken cancellationToken)
+    {
+        var result = await _tasks.RecoverInterruptedAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess && result.Error?.Kind != OperationErrorKind.NotFound)
+            throw new InvalidOperationException(result.Error?.Message ?? "Download recovery could not be persisted.");
+    }
 
     public Task<DownloadTask> ReconcileInterruptedAsync(
         DownloadTaskId taskId,

@@ -74,6 +74,29 @@ internal sealed class SqliteDownloadStoreQueries(
         }
     }
 
+    public async Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken)
+    {
+        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT db.id
+            FROM download_base db INNER JOIN downloading dl ON dl.id = db.id
+            WHERE {SqliteDownloadStoreQuarantine.ExcludeDownloadingRecordSql}
+              AND (dl.phase IN (@downloading, @pausing)
+                   OR (dl.phase IS NULL AND dl.download_status IN (2, 4)))
+            """;
+        command.Parameters.AddWithValue("@downloading", (int)DownloadPhase.Downloading);
+        command.Parameters.AddWithValue("@pausing", (int)DownloadPhase.Pausing);
+        using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var ids = new List<DownloadTaskId>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var id = reader.GetString(0);
+            if (!string.IsNullOrWhiteSpace(id)) ids.Add(new DownloadTaskId(id));
+        }
+        return ids;
+    }
+
     public async Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(
         CancellationToken cancellationToken)
     {

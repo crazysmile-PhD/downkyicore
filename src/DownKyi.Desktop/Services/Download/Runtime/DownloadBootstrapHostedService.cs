@@ -63,6 +63,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
 
             var blocked = new HashSet<DownloadTaskId>();
             var refreshRequired = false;
+            HashSet<string>? deleted = null;
             foreach (var task in state.Tasks.Where(task =>
                          task.Transfer.HasLegacyProvenance))
             {
@@ -72,10 +73,9 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     continue;
                 }
 
-                refreshRequired = true;
                 if (_fileService == null)
                 {
-                    await MarkLegacyCleanupFailedAsync(task, cancellationToken).ConfigureAwait(false);
+                    refreshRequired |= !await TryMarkLegacyCleanupFailedAsync(task, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -84,7 +84,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     .ConfigureAwait(false);
                 if (!cleanup.Succeeded)
                 {
-                    await MarkLegacyCleanupFailedAsync(task, cancellationToken).ConfigureAwait(false);
+                    refreshRequired |= !await TryMarkLegacyCleanupFailedAsync(task, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -93,6 +93,7 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     await _stateWriter
                         .DeleteAsync(task.Id, cancellationToken)
                         .ConfigureAwait(false);
+                    (deleted ??= new(StringComparer.Ordinal)).Add(task.Id.Value);
                 }
                 else
                 {
@@ -110,17 +111,15 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                 {
                     try
                     {
-                        var (reconciled, canRun) = await _fileService
+                        var (_, canRun) = await _fileService
                             .ReconcileAtStartupAsync(task, cancellationToken)
                             .ConfigureAwait(false);
-                        refreshRequired |= reconciled.Version != task.Version;
                         if (!canRun)
                         {
                             blocked.Add(task.Id);
                             if (task.Phase is DownloadPhase.Queued or DownloadPhase.Downloading
                                 or DownloadPhase.Pausing or DownloadPhase.Failed)
                             {
-                                refreshRequired = true;
                                 await _stateWriter.FailAsync(task.Id, new DownloadFailure(
                                         "download.publish.reconcile",
                                         "Pending publication could not be safely reconciled.", false),
@@ -144,10 +143,15 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                 state = await _projectionStore.GetDownloadingStateAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            startupTasks = state.Tasks.Where(task => !blocked.Contains(task.Id)).ToArray();
+            startupTasks = state.Tasks
+                .Where(task => !blocked.Contains(task.Id))
+                .Select(task => task.Output.PublishingArtifact == null ? task : _projectionStore.GetRequiredSnapshot(task.Id))
+                .ToArray();
             await _uiDispatcher.InvokeAsync(() =>
             {
-                _downloadLists.AddDownloadingRange(state.Projections);
+                _downloadLists.AddDownloadingRange(deleted == null
+                    ? state.Projections
+                    : state.Projections.Where(item => !deleted.Contains(item.DownloadBase.Id)));
             }).ConfigureAwait(false);
 
             _downloadRuntime = _downloadRuntimeFactory.Create()
@@ -202,13 +206,13 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
         }
     }
 
-    private async Task MarkLegacyCleanupFailedAsync(
+    private async Task<bool> TryMarkLegacyCleanupFailedAsync(
         DownloadTask task,
         CancellationToken cancellationToken)
     {
         if (task.Phase is DownloadPhase.Failed or DownloadPhase.Canceled)
         {
-            return;
+            return true;
         }
 
         try
@@ -220,10 +224,12 @@ internal sealed class DownloadBootstrapHostedService : IHostedService, IDisposab
                     "The unfinished legacy download could not be removed safely.",
                     false),
                 cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (InvalidOperationException exception)
         {
             _logger.LogErrorMessage("Legacy download cleanup failure could not be persisted.", exception);
+            return false;
         }
     }
 

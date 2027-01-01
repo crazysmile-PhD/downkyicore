@@ -105,6 +105,59 @@ public sealed class DownloadShutdownCoordinatorTests
     }
 
     [Fact]
+    public async Task InterruptedLookupHonorsLegacyPhaseAndExcludesQuarantinedOrInactiveTasks()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory("downkyi-shutdown-");
+        var databasePath = Path.Combine(directory.FullName, "download.db");
+        try
+        {
+            var clock = new SystemClock();
+            using var store = new SqliteDownloadTaskStore(new SqliteDownloadTaskStoreOptions(databasePath), clock);
+            using var tasks = new DownloadTaskApplicationService(store, DownloadHistoryService.CreateForSharedStore(store), clock);
+            using var projections = new DownloadTaskProjectionStore(tasks, DownloadHistoryService.CreateForSharedStore(store), clock);
+            var writer = new DownloadTaskStateWriter(tasks);
+            foreach (var id in new[] { "active", "pausing", "paused", "queued", "old", "broken", "ignored" })
+            {
+                await projections.AddDownloadingAsync(new DownloadingItem
+                {
+                    DownloadBase = new DownloadBase { Id = id, FilePath = Path.Combine(directory.FullName, id) },
+                    Downloading = new Downloading { Id = id, DownloadStatus = DownloadStatus.WaitForDownload }
+                }, token);
+                if (id == "queued") continue;
+                var taskId = new DownloadTaskId(id);
+                await writer.StartAsync(taskId, token);
+                if (id is "pausing" or "paused") await writer.PauseAsync(taskId, token);
+                if (id == "paused") await writer.ConfirmPausedAsync(taskId, token);
+            }
+
+            using var connection = new SqliteConnection($"Data Source={databasePath};Pooling=False");
+            await connection.OpenAsync(token);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE downloading SET phase = NULL, download_status = 4 WHERE id = 'old';
+                UPDATE downloading SET download_status = 4 WHERE id = 'paused';
+                UPDATE download_base SET need_download_content = 'broken' WHERE id = 'broken';
+                INSERT INTO download_quarantine(source_table, record_id, field_name, reason, quarantined_at_utc)
+                    VALUES ('downloading', 'ignored', 'phase', 'test', 0);
+                """;
+            await command.ExecuteNonQueryAsync(token);
+            var ids = await tasks.GetInterruptedIdsAsync(token);
+            Assert.Equal(["active", "broken", "old", "pausing"], ids.Select(id => id.Value).Order(StringComparer.Ordinal));
+
+            await new DownloadTaskShutdownRecovery(tasks, writer).PersistAsync();
+
+            Assert.Empty(await tasks.GetInterruptedIdsAsync(token));
+            Assert.Equal(DownloadPhase.Paused, (await store.FindAsync(new DownloadTaskId("paused"), token))?.Phase);
+        }
+        finally
+        {
+            ClearOwnedSqlitePool(databasePath);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ShutdownRecoveryQueuesActiveDomainTaskAndPreservesResumeData()
     {
         var directory = Path.Combine(

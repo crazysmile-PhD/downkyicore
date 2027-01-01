@@ -62,6 +62,12 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         return _store.FindAsync(taskId, cancellationToken);
     }
 
+    public Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _store.GetInterruptedIdsAsync(cancellationToken);
+    }
+
     public Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

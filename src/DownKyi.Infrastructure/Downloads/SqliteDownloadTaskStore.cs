@@ -98,6 +98,9 @@ public sealed class SqliteDownloadTaskStore :
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _queries.FindAsync(taskId, cancellationToken), cancellationToken);
 
+    public Task<IReadOnlyList<DownloadTaskId>> GetInterruptedIdsAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _queries.GetInterruptedIdsAsync(cancellationToken), cancellationToken);
+
     public Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken) =>
         ExecuteAsync(() => _queries.GetUnfinishedAsync(cancellationToken), cancellationToken);
 

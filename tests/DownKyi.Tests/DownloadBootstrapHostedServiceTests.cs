@@ -269,7 +269,7 @@ public sealed class DownloadBootstrapHostedServiceTests
     }
 
     [Fact]
-    public async Task MixedLegacyAndPendingRecoveryShareOneRefreshAndQueueOnlyRunnableTasks()
+    public async Task MixedLegacyAndPendingRecoveryUsesOneReadAndQueuesOnlyRunnableTasks()
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory("downkyi-mixed-recovery-");
@@ -304,7 +304,7 @@ public sealed class DownloadBootstrapHostedServiceTests
             await service.StartAsync(token);
             await service.StopAsync(token);
 
-            Assert.Equal(2, store.UnfinishedRequestCount);
+            Assert.Equal(1, store.UnfinishedRequestCount);
             Assert.Equal([pending.Id, waiting.Id], runtime.Enqueued.OrderBy(id => id.Value, StringComparer.Ordinal));
             Assert.Equal(DownloadPhase.Failed, projections.GetRequiredSnapshot(legacy.Id).Phase);
             var recovered = projections.GetRequiredSnapshot(pending.Id);
@@ -764,7 +764,7 @@ public sealed class DownloadBootstrapHostedServiceTests
         Assert.Equal("download.transfer.legacy-backend-removed", failed.Failure?.Code);
         Assert.Null(failed.Transfer.BackendIdentity);
         Assert.True(failed.Transfer.IsLegacyTransfer);
-        Assert.Equal(2, taskStore.UnfinishedRequestCount);
+        Assert.Equal(1, taskStore.UnfinishedRequestCount);
         Assert.Empty(runtime.Enqueued);
         await Assert.ThrowsAsync<InvalidOperationException>(() => stateWriter.ResumeAsync(
             task.Id,
@@ -789,7 +789,7 @@ public sealed class DownloadBootstrapHostedServiceTests
             task.Id,
             TestContext.Current.CancellationToken));
         Assert.Equal(failed.Version, unchanged.Version);
-        Assert.Equal(3, taskStore.UnfinishedRequestCount);
+        Assert.Equal(2, taskStore.UnfinishedRequestCount);
         Assert.Empty(restartedRuntime.Enqueued);
         await restartedService.StopAsync(TestContext.Current.CancellationToken);
     }

@@ -62,6 +62,8 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         ["CompleteStagingCleanupAsync"] =
             "ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken)",
         ["FindAsync"] = "ExecuteAsync(() => _queries.FindAsync(taskId, cancellationToken), cancellationToken)",
+        ["GetInterruptedIdsAsync"] =
+            "ExecuteAsync(() => _queries.GetInterruptedIdsAsync(cancellationToken), cancellationToken)",
         ["GetUnfinishedAsync"] =
             "ExecuteAsync(() => _queries.GetUnfinishedAsync(cancellationToken), cancellationToken)",
         ["GetUnfinishedByCidAsync"] =
