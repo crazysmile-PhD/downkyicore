@@ -10,7 +10,8 @@ namespace DownKyi.Infrastructure.Downloads;
 
 internal sealed class SqliteDownloadStoreQueries(
     SqliteDownloadStoreDatabase database,
-    IClock clock)
+    IClock clock,
+    Func<CancellationToken, Task>? onSnapshotOpened = null)
 {
     private const int MaximumHistoryPageSize = 500;
     private readonly SqliteDownloadStoreDatabase _database = database;
@@ -70,7 +71,8 @@ internal sealed class SqliteDownloadStoreQueries(
                     _clock.UtcNow,
                     cancellationToken)
                 .ConfigureAwait(false);
-            _database.DuplicateIndex = null;
+            using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+            _database.DuplicateIndex.RemoveActive(taskId);
             return null;
         }
     }
@@ -102,38 +104,91 @@ internal sealed class SqliteDownloadStoreQueries(
         DownloadDuplicateKey key,
         CancellationToken cancellationToken)
     {
-        using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
-        var index = _database.DuplicateIndex ??= await BuildIndexInBackgroundAsync(cancellationToken).ConfigureAwait(false);
-        return index.Find(key);
+        while (true)
+        {
+            using (await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (_database.DuplicateIndex.TryFind(key, out var kind)) return kind;
+            }
+
+            await PrepareLookupAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    public async Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(
-        CancellationToken cancellationToken)
+    private Task PrepareLookupAsync(CancellationToken cancellationToken) =>
+        Task.Run(async () =>
+        {
+            using (await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var index = _database.DuplicateIndex;
+                if (!index.ActiveLoaded)
+                    index.RestoreActive(await ReadUnfinishedAsync(cancellationToken).ConfigureAwait(false));
+            }
+            await WarmHistoryAsync(cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public async Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(CancellationToken cancellationToken)
     {
         using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
         var tasks = await ReadUnfinishedAsync(cancellationToken).ConfigureAwait(false);
-        _database.DuplicateIndex ??= await BuildIndexAsync(tasks, cancellationToken).ConfigureAwait(false);
+        _database.DuplicateIndex.RestoreActive(tasks);
         return tasks;
     }
 
-    private Task<SqliteDownloadDuplicateIndex> BuildIndexInBackgroundAsync(CancellationToken cancellationToken) =>
-        Task.Run(() => BuildIndexAsync(null, cancellationToken), cancellationToken);
-
-    private async Task<SqliteDownloadDuplicateIndex> BuildIndexAsync(
-        IReadOnlyList<DownloadTask>? tasks, CancellationToken cancellationToken)
+    public async Task WarmHistoryAsync(CancellationToken cancellationToken)
     {
-        var index = new SqliteDownloadDuplicateIndex();
-        tasks ??= await ReadUnfinishedAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var task in tasks) index.SetActive(task);
+        await _database.HistoryScanGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LoadHistorySnapshotAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _database.HistoryScanGate.Release();
+        }
+    }
+
+    private const string SelectHistoryKeys = DownloadHistoryRecordMapper.SelectIndexColumns + "\nWHERE "
+        + SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql;
+
+    private async Task LoadHistorySnapshotAsync(CancellationToken cancellationToken)
+    {
+        var index = _database.DuplicateIndex;
+        using (await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (index.HistoryCount.HasValue) return;
+        }
 
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
-        command.CommandText = DownloadHistoryRecordMapper.SelectIndexColumns + "\nWHERE "
-            + SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql;
-        var mapper = new DownloadHistoryRecordMapper();
-        await ScanHistoryAsync(command, reader => index.AddHistory(mapper.ReadIndexEntry(reader)),
-            cancellationToken).ConfigureAwait(false);
-        return index;
+        command.CommandText = SelectHistoryKeys;
+        SqliteDataReader reader;
+        using (await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (index.HistoryCount.HasValue) return;
+            reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            index.BeginHistoryScan();
+        }
+
+        SqliteDownloadDuplicateIndex.HistorySnapshot? completed = null;
+        try
+        {
+            using (reader)
+            {
+                if (onSnapshotOpened != null) await onSnapshotOpened(cancellationToken).ConfigureAwait(false);
+                var snapshot = new SqliteDownloadDuplicateIndex.HistorySnapshot();
+                var mapper = new DownloadHistoryRecordMapper();
+                await ScanHistoryAsync(reader, row => snapshot.Add(mapper.ReadIndexEntry(row)), cancellationToken)
+                    .ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                completed = snapshot;
+            }
+        }
+        finally
+        {
+            using var lease = await _database.LockIndexAsync(CancellationToken.None).ConfigureAwait(false);
+            index.EndHistoryScan(completed);
+        }
     }
 
     private async Task<IReadOnlyList<DownloadTask>> ReadUnfinishedAsync(CancellationToken cancellationToken)
@@ -149,7 +204,8 @@ internal sealed class SqliteDownloadStoreQueries(
             command,
             "downloading",
             _clock.UtcNow,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            restoring: true).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DownloadTask>> GetUnfinishedByCidAsync(
@@ -202,9 +258,23 @@ internal sealed class SqliteDownloadStoreQueries(
     public async Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-        using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
-        var index = _database.DuplicateIndex ??= await BuildIndexAsync(null, cancellationToken).ConfigureAwait(false);
-        return Math.Min(index.HistoryCount, limit);
+        using (await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (_database.DuplicateIndex.HistoryCount is { } count) return Math.Min(count, limit);
+        }
+
+        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = SelectHistoryKeys;
+        using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var mapper = new DownloadHistoryRecordMapper();
+        var valid = 0;
+        await ScanHistoryAsync(reader, row =>
+        {
+            _ = mapper.ReadIndexEntry(row);
+            valid++;
+        }, cancellationToken, limit).ConfigureAwait(false);
+        return valid;
     }
 
     public async Task<DownloadHistoryPage> GetHistoryPageAsync(
@@ -331,39 +401,40 @@ internal sealed class SqliteDownloadStoreQueries(
     {
         var records = new List<DownloadHistoryRecord>();
         var mapper = new DownloadHistoryRecordMapper();
-        var rowsRead = await ScanHistoryAsync(command, reader => records.Add(mapper.Read(reader)),
+        using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var rowsRead = await ScanHistoryAsync(reader, row => records.Add(mapper.Read(row)),
             cancellationToken).ConfigureAwait(false);
         return (records, rowsRead);
     }
 
     private async Task<int> ScanHistoryAsync(
-        SqliteCommand command, Action<SqliteDataReader> accept, CancellationToken cancellationToken)
+        SqliteDataReader reader, Action<SqliteDataReader> accept, CancellationToken cancellationToken,
+        int limit = int.MaxValue)
     {
         var corrupt = new List<string>();
         var rowsRead = 0;
-        using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        while (rowsRead - corrupt.Count < limit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            rowsRead++;
+            try
             {
-                rowsRead++;
-                try
-                {
-                    accept(reader);
-                }
-                catch (DownloadRecordCorruptException)
-                {
-                    corrupt.Add(reader.GetString(reader.GetOrdinal("id")));
-                }
+                accept(reader);
+            }
+            catch (DownloadRecordCorruptException)
+            {
+                corrupt.Add(reader.GetString(reader.GetOrdinal("id")));
             }
         }
 
         if (corrupt.Count > 0)
         {
+            await reader.DisposeAsync().ConfigureAwait(false);
             await _database.ExecuteImmediateTransactionAsync(
                 (connection, transaction, token) =>
                     QuarantineCorruptHistoryAsync(connection, transaction, corrupt, _clock.UtcNow, token),
                 cancellationToken).ConfigureAwait(false);
-            _database.DuplicateIndex = null;
+            using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+            _database.DuplicateIndex.InvalidateHistory();
         }
 
         return rowsRead;
@@ -408,7 +479,8 @@ internal sealed class SqliteDownloadStoreQueries(
         SqliteCommand command,
         string sourceTable,
         DateTimeOffset quarantinedAtUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool restoring = false)
     {
         var tasks = new List<DownloadTask>();
         var corrupt = new List<(string RecordId, DownloadRecordCorruptException Error)>();
@@ -441,7 +513,15 @@ internal sealed class SqliteDownloadStoreQueries(
                 .ConfigureAwait(false);
         }
 
-        if (corrupt.Count > 0) _database.DuplicateIndex = null;
+        if (corrupt.Count > 0 && !restoring)
+        {
+            using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var item in corrupt)
+            {
+                if (!string.IsNullOrWhiteSpace(item.RecordId))
+                    _database.DuplicateIndex.RemoveActive(new DownloadTaskId(item.RecordId));
+            }
+        }
         return tasks;
     }
 }

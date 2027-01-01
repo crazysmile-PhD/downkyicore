@@ -2187,6 +2187,8 @@ public sealed class VideoTagLoadingTests : IDisposable
 
         public int? ExceptionOnAddCall { get; set; }
 
+        public Task WarmHistoryAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
         public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
             DownloadDuplicateKey key,
             CancellationToken cancellationToken)

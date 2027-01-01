@@ -94,6 +94,9 @@ public sealed class SqliteDownloadTaskStore :
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken);
 
+    public Task WarmHistoryAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(() => _queries.WarmHistoryAsync(cancellationToken), cancellationToken);
+
     public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
         DownloadDuplicateKey key,
         CancellationToken cancellationToken) =>
