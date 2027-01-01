@@ -17,6 +17,33 @@ namespace DownKyi.Tests;
 public sealed class MuxFailureRecoveryTests
 {
     [Fact]
+    public async Task TruncatedStagedOutputCannotBypassMuxOrPassValidation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var test = await MuxTestContext.CreateAsync().ConfigureAwait(true);
+        await using var testLifetime = test.ConfigureAwait(true);
+        var destination = test.Execution.Input.OutputBasePath + ".mp4";
+        await File.WriteAllTextAsync(destination, "existing", token);
+        test.Execution.StagingDirectory = Directory.CreateDirectory(
+            Path.Combine(test.Execution.StagingDirectory!, "private")).FullName;
+        var path = test.Execution.WorkingBasePath + ".mp4";
+        var fragment = new byte[24];
+        await File.WriteAllBytesAsync(path, fragment, token);
+        var stage = test.CreateStage(FfmpegOperationResult.Failure("injected mux failure"));
+
+        var result = await stage.ExecuteAsync(test.Execution, token);
+
+        Assert.False(result.IsSuccess);
+        Assert.NotNull(test.Muxer?.MergeEmbeddedAudioMode);
+        Assert.False(File.Exists(path));
+        Assert.Equal("existing", await File.ReadAllTextAsync(destination, token));
+        var saved = Assert.Single(Directory.GetFiles(test.Execution.StagingDirectory!, ".unverified-*"));
+        Assert.Equal(fragment, await File.ReadAllBytesAsync(saved, token));
+        Assert.False((await new ValidateStage().ExecuteAsync(test.Execution, token)).IsSuccess);
+        Assert.Null(test.Execution.ValidatedOutput);
+    }
+
+    [Fact]
     public async Task PublishedMediaKeepsVerifiedLengthWithoutMuxingOrWritingAgain()
     {
         var token = TestContext.Current.CancellationToken;

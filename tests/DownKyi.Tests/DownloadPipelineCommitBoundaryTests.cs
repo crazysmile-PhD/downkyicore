@@ -472,7 +472,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
             harness.Context.TaskId, "video-source", token).ConfigureAwait(true);
         harness.Store.OnMediaPublished = File.Delete;
         var pipeline = harness.CreatePipeline(
-            NullLogger.Instance, new ReuseStagedMediaStage(), new ValidateStage(), harness.FinalizeStage);
+            NullLogger.Instance, new ReuseStagedMediaStage(harness.Output), new ValidateStage(), harness.FinalizeStage);
 
         await pipeline.ExecuteAsync(harness.Context.TaskId, token).ConfigureAwait(true);
 
@@ -623,7 +623,7 @@ public sealed class DownloadPipelineCommitBoundaryTests
         harness.AssertSourcesAndSidecarsDeleted();
     }
 
-    private sealed class ReuseStagedMediaStage : IDownloadPipelineStage
+    private sealed class ReuseStagedMediaStage(string? muxedPath = null) : IDownloadPipelineStage
     {
         public string Name => nameof(ReuseStagedMediaStage);
 
@@ -632,7 +632,16 @@ public sealed class DownloadPipelineCommitBoundaryTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Assert.True(context.TryReuseStagedMedia());
+            if (muxedPath == null)
+            {
+                Assert.True(context.TryReuseStagedMedia());
+            }
+            else
+            {
+                Assert.False(context.TryReuseStagedMedia());
+                context.OutputMedia = muxedPath;
+                context.MediaSucceeded = true;
+            }
             return Task.FromResult(DownloadStageResult.Success(Name));
         }
     }

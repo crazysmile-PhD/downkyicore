@@ -19,7 +19,7 @@ namespace DownKyi.Tests;
 public sealed class DownloadMediaResumeTests
 {
     [Fact]
-    public async Task MediaStageReusesCompletedStagingInsteadOfTransferringAgain()
+    public async Task UnverifiedStagingCannotReplaceTheRequestedVideoTransfer()
     {
         using var fixture = await MediaStageFixture.CreateAsync(
             CreateVideoOnlyPlayUrl(), downloadAudio: false, downloadVideo: true);
@@ -27,15 +27,18 @@ public sealed class DownloadMediaResumeTests
             ".downkyi", "staging", "test-session", "test-task");
         Directory.CreateDirectory(staging);
         fixture.Context.StagingDirectory = staging;
-        var completedMedia = fixture.Context.WorkingBasePath + ".mp4";
-        await File.WriteAllBytesAsync(completedMedia, [7, 8, 9], TestContext.Current.CancellationToken);
+        var fragment = fixture.Context.WorkingBasePath + ".mp4";
+        await File.WriteAllBytesAsync(fragment, [7, 8, 9], TestContext.Current.CancellationToken);
 
         var result = await fixture.Stage.ExecuteAsync(
             fixture.Context, TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(completedMedia, fixture.Context.OutputMedia);
-        Assert.Empty(fixture.Backend.Requests);
+        Assert.Null(fixture.Context.OutputMedia);
+        Assert.NotNull(fixture.Context.VideoFile);
+        Assert.NotEqual(fragment, fixture.Context.VideoFile);
+        Assert.Single(fixture.Backend.Requests);
+        Assert.Equal(new byte[] { 7, 8, 9 }, await File.ReadAllBytesAsync(fragment, TestContext.Current.CancellationToken));
     }
 
     [Fact]

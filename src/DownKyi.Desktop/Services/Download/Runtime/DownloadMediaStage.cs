@@ -66,7 +66,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         }
 
         context.MediaKind = context.Input.RequestedContent.MediaKind!.Value;
-        if (context.TryReuseStagedMedia())
+        if (context.HasFinalMedia)
         {
             return DownloadStageResult.Success(Name);
         }
@@ -89,21 +89,17 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
             "Playback data does not contain a supported media stream.");
     }
 
-    internal static PlayUrlDashVideo? CreateDurlDownloadDescriptor(
-        IEnumerable<PlayUrlDurl> durls)
+    internal static PlayUrlDashVideo CreateDurlDownloadDescriptor(PlayUrlDurl durl)
     {
-        ArgumentNullException.ThrowIfNull(durls);
-        var durl = durls.OrderBy(item => item.Order).FirstOrDefault();
-        return durl == null
-            ? null
-            : new PlayUrlDashVideo
-            {
-                BackupUrl = durl.BackupUrl,
-                BaseAddress = durl.SourceAddress,
-                Codecs = "durl",
-                Id = durl.Order,
-                ExpectedSize = durl.Size
-            };
+        ArgumentNullException.ThrowIfNull(durl);
+        return new PlayUrlDashVideo
+        {
+            BackupUrl = durl.BackupUrl,
+            BaseAddress = durl.SourceAddress,
+            Codecs = "durl",
+            Id = durl.Order,
+            ExpectedSize = durl.Size
+        };
     }
 
     private async Task<OperationResult<DownloadStageResult>> DownloadDashAsync(
@@ -228,7 +224,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         {
             var result = await DownloadMediaFileAsync(
                 context,
-                CreateDurlDownloadDescriptor([orderedDurls[index]]),
+                CreateDurlDownloadDescriptor(orderedDurls[index]),
                 isAudio: false,
                 playUrl =>
                 {
@@ -239,7 +235,7 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
                     }
 
                     orderedDurls = refreshed;
-                    return CreateDurlDownloadDescriptor([refreshed[index]]);
+                    return CreateDurlDownloadDescriptor(refreshed[index]);
                 },
                 cancellationToken).ConfigureAwait(true);
             if (!result.TryGetValue(out var transfer))
@@ -480,22 +476,24 @@ internal sealed class DownloadMediaStage : IDownloadPipelineStage
         return OperationResult.Success(media);
     }
 
-    private static bool TryValidateAndOrderDurls(
+    internal static bool TryValidateAndOrderDurls(
         IEnumerable<PlayUrlDurl> source,
         out PlayUrlDurl[] orderedDurls)
     {
-        var durls = source.ToArray();
-        if (durls.GroupBy(durl => durl.Order).Any(group => group.Count() > 1) ||
-            durls.Any(durl =>
-                string.IsNullOrWhiteSpace(durl.SourceAddress) &&
-                !(durl.BackupUrl?.Any(address => !string.IsNullOrWhiteSpace(address)) ?? false)))
+        orderedDurls = source.OrderBy(durl => durl.Order).ToArray();
+        for (var i = 0; i < orderedDurls.Length; i++)
         {
-            orderedDurls = [];
-            return false;
+            var durl = orderedDurls[i];
+            if ((i > 0 && orderedDurls[i - 1].Order == durl.Order) ||
+                (string.IsNullOrWhiteSpace(durl.SourceAddress) &&
+                 !(durl.BackupUrl?.Any(address => !string.IsNullOrWhiteSpace(address)) ?? false)))
+            {
+                orderedDurls = [];
+                return false;
+            }
         }
 
-        orderedDurls = durls.OrderBy(durl => durl.Order).ToArray();
-        return true;
+        return orderedDurls.Length > 0;
     }
 
     private static List<string> CreateAddresses(PlayUrlDashVideo media)
