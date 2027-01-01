@@ -68,6 +68,11 @@ public sealed class SqliteDownloadStoreUpgradeTests : IDisposable
 
         await store.InitializeAsync(TestContext.Current.CancellationToken);
 
+        foreach (var table in DownloadStoreTargetSchema.Tables)
+        {
+            Assert.Equal<string>(table.Columns, await _fixture.ReadTableColumnsAsync(table.Name));
+        }
+
         Assert.True(await _fixture.TableExistsAsync("download_history"));
         Assert.False(await _fixture.TableExistsAsync("downloaded"));
         Assert.Equal(
@@ -82,6 +87,52 @@ public sealed class SqliteDownloadStoreUpgradeTests : IDisposable
         Assert.Contains(
             "is_legacy_transfer",
             await _fixture.ReadTableColumnsAsync("downloading"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public async Task UpgradedColumnsMatchFreshDatabaseDefinitions(int version)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fresh = new SqliteDownloadStoreFixture();
+        using var created = fresh.CreateStore();
+        await created.InitializeAsync(token);
+
+        _fixture.CopyHistoricalDatabase(version);
+        using var upgraded = _fixture.CreateStore();
+        await upgraded.InitializeAsync(token);
+
+        var expected = await ReadColumnsAsync(fresh);
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, await ReadColumnsAsync(_fixture));
+    }
+
+    private sealed record ColumnDefinition(
+        string Table, string Name, string Type, bool NotNull, string? DefaultValue, int PrimaryKeyPosition);
+
+    private static async Task<List<ColumnDefinition>> ReadColumnsAsync(SqliteDownloadStoreFixture fixture)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var connection = await fixture.OpenReadOnlyConnectionAsync().ConfigureAwait(true);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT t.name, c.name, c.type, c.[notnull], c.dflt_value, c.pk
+            FROM sqlite_master AS t CROSS JOIN pragma_table_info(t.name) AS c
+            WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*'
+            ORDER BY t.name, c.name
+            """;
+        using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(true);
+        var columns = new List<ColumnDefinition>();
+        while (await reader.ReadAsync(token).ConfigureAwait(true))
+        {
+            columns.Add(new ColumnDefinition(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3),
+                await reader.IsDBNullAsync(4, token).ConfigureAwait(true) ? null : reader.GetString(4),
+                reader.GetInt32(5)));
+        }
+
+        return columns;
     }
 
     [Fact]
