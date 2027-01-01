@@ -421,17 +421,32 @@ public sealed partial class SettingsManager : IDisposable, IAsyncDisposable
         var tempFile = await WriteTemporarySettingsFileAsync(json, cancellationToken).ConfigureAwait(false);
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (_settingsLock)
+            for (var retry = 0; ; retry++)
             {
-                if (_changeVersion != expectedVersion)
+                if (retry > 0)
                 {
-                    return false;
+                    var delay = TimeSpan.FromMilliseconds(25 << (retry - 1));
+                    await _delayAsync(delay, cancellationToken).ConfigureAwait(false);
                 }
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (_settingsLock)
+                {
+                    if (_changeVersion != expectedVersion)
+                    {
+                        return false;
+                    }
 
-                ReplaceSettingsFile(tempFile);
-                commitState();
-                return true;
+                    try
+                    {
+                        ReplaceSettingsFile(tempFile);
+                    }
+                    catch (IOException exception) when (retry < 3 && IsSharingViolation(exception))
+                    {
+                        continue;
+                    }
+                    commitState();
+                    return true;
+                }
             }
         }
         finally
@@ -490,6 +505,9 @@ public sealed partial class SettingsManager : IDisposable, IAsyncDisposable
             throw;
         }
     }
+
+    private static bool IsSharingViolation(IOException exception) =>
+        OperatingSystem.IsWindows() && (exception.HResult & 0xFFFF) is 32 or 33;
 
     private void ReplaceSettingsFile(string tempFile)
     {
