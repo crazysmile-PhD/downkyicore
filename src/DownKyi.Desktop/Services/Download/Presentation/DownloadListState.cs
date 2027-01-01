@@ -11,12 +11,7 @@ using DownKyi.ViewModels.DownloadManager;
 
 namespace DownKyi.Services.Download;
 
-internal interface IDownloadedListProjection
-{
-    void RemoveDownloaded(DownloadedItem item);
-}
-
-internal sealed class DownloadListState : ObservableObject, IDownloadedListProjection
+internal sealed class DownloadListState : ObservableObject
 {
     private readonly RangeObservableCollection<DownloadingItem> _downloading = new();
     private readonly RangeObservableCollection<DownloadedItem> _downloaded = new();
@@ -131,6 +126,12 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
             return;
         }
 
+        _downloaded.Insert(FindInsertionIndex(item), item);
+    }
+
+    private int FindInsertionIndex(DownloadedItem item)
+    {
+        if (_downloaded.Count == 0 || _finishedComparison(_downloaded[^1], item) <= 0) return _downloaded.Count;
         var low = 0;
         var high = _downloaded.Count;
         while (low < high)
@@ -146,7 +147,7 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
             }
         }
 
-        _downloaded.Insert(low, item);
+        return low;
     }
 
     public bool RemoveDownloaded(DownloadedItem item)
@@ -160,16 +161,12 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
         return _downloaded.Remove(loadedItem);
     }
 
-    void IDownloadedListProjection.RemoveDownloaded(DownloadedItem item)
-    {
-        RemoveDownloaded(item);
-    }
-
     public void ClearDownloaded()
     {
         _removedDownloadedIds.UnionWith(_downloadedIds);
         _downloadedIds.Clear();
         _previewCount = null;
+        _finishedComparison = GetFinishedComparison(_finishedSort);
         IsDownloadedHistoryLoaded = true;
         _downloaded.Clear();
         HasMoreDownloadedHistory = false;
@@ -179,7 +176,14 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
     {
         ArgumentNullException.ThrowIfNull(items);
         if (items.Length == 0) return;
-        var previous = _downloaded.LastOrDefault();
+        var index = FindInsertionIndex(items[0]);
+        if (index < _downloaded.Count && _finishedComparison(items[^1], _downloaded[index]) >= 0)
+        {
+            foreach (var item in items) AddDownloaded(item);
+            return;
+        }
+
+        DownloadedItem? previous = null;
         foreach (var item in items)
         {
             var id = GetTaskId(item);
@@ -193,7 +197,7 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
         }
 
         foreach (var item in items) _downloadedIds.Add(GetTaskId(item));
-        _downloaded.AppendRange(items);
+        _downloaded.InsertRange(index, items);
     }
 
     public void ReplaceDownloadedHistoryPage(IEnumerable<DownloadedItem> items, IReadOnlySet<string> precedingIds)

@@ -89,6 +89,40 @@ public sealed class DownloadListStateTests
     }
 
     [Fact]
+    public void ClearCommitsRequestedSortEvenWhenItsPageIsStillLoading()
+    {
+        var state = new DownloadListState(DownloadFinishedSort.DownloadAsc);
+        state.ReplaceDownloadedHistoryPage([CreateDownloadedItem("old", 0, 1)], state.CaptureDownloadedIds());
+        state.RequestDownloadedSort(DownloadFinishedSort.DownloadDesc);
+        state.ClearDownloaded();
+        var first = CreateDownloadedItem("A", 1, 10);
+        var second = CreateDownloadedItem("B", 2, 20);
+        state.AddDownloaded(first);
+        state.AddDownloaded(second);
+
+        Assert.Equal([second, first], state.Downloaded);
+    }
+
+    [Fact]
+    public void OrderedPageBeforeLiveCompletionIsInsertedInOneNotification()
+    {
+        var state = new DownloadListState(DownloadFinishedSort.DownloadAsc);
+        var items = Enumerable.Range(1, 201).Select(id => CreateDownloadedItem("episode", id, id)).ToArray();
+        state.ReplaceDownloadedHistoryPage(items[..100], state.CaptureDownloadedIds());
+        state.AddDownloaded(items[^1]);
+        var changes = new List<NotifyCollectionChangedEventArgs>();
+        ((INotifyCollectionChanged)state.Downloaded).CollectionChanged += (_, args) => changes.Add(args);
+
+        state.AppendDownloadedHistoryPage(items[100..200]);
+
+        Assert.Equal(items, state.Downloaded);
+        var change = Assert.Single(changes);
+        Assert.Equal(NotifyCollectionChangedAction.Add, change.Action);
+        Assert.Equal(100, change.NewStartingIndex);
+        Assert.Equal(100, change.NewItems?.Count);
+    }
+
+    [Fact]
     public void HistoryMergeAndClearKeepIdentityAndDelayedDeleteSemantics()
     {
         var state = new DownloadListState(DownloadFinishedSort.DownloadDesc);

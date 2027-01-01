@@ -64,8 +64,6 @@ internal static class DownloadComposition
         services.AddSingleton<DownloadTaskAdmissionService>();
         services.AddSingleton(provider => new DownloadListState(
             provider.GetRequiredService<ISettingsStore>().Current.Basic.DownloadFinishedSort));
-        services.AddSingleton<IDownloadedListProjection>(provider =>
-            provider.GetRequiredService<DownloadListState>());
         services.AddSingleton<DownloadTaskFileService>();
         services.AddSingleton<DownloadTaskStaging>();
         services.AddSingleton<IDownloadManagerCoordinator, DownloadManagerCoordinator>();

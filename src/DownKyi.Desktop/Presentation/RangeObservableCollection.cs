@@ -31,14 +31,20 @@ internal sealed class RangeObservableCollection<T> : ObservableCollection<T>
         RaiseReset();
     }
 
-    public void AppendRange(T[] items)
+    public void InsertRange(int start, T[] items)
     {
         ArgumentNullException.ThrowIfNull(items);
         if (items.Length == 0) return;
 
         CheckReentrancy();
-        var start = Count;
-        foreach (var item in items) Items.Add(item);
+        if (Items is List<T> list)
+        {
+            list.InsertRange(start, items);
+        }
+        else
+        {
+            for (var i = 0; i < items.Length; i++) Items.Insert(start + i, items[i]);
+        }
         OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
         OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, items, start));
