@@ -149,7 +149,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -374,7 +374,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -452,7 +452,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projectionStore, stateWriter),
+                new DownloadActivityPresenter(projectionStore),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,
@@ -586,7 +586,7 @@ public sealed class DurlDownloadIdentityTests
                 new TestWbiKeyProvider(),
                 TimeProvider.System,
                 client);
-            var presenter = new DownloadActivityPresenter(_projections, writer);
+            var presenter = new DownloadActivityPresenter(_projections);
             Stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
                 presenter,
@@ -671,7 +671,7 @@ public sealed class DurlDownloadIdentityTests
                 .ConfigureAwait(true);
             var stage = new ResolvePlaybackStage(
                 new TestDesktopInteractionContext().Notifications,
-                new DownloadActivityPresenter(projections, stateWriter),
+                new DownloadActivityPresenter(projections),
                 new DownloadPlaybackResolver(
                     new TestWbiKeyProvider(),
                     TimeProvider.System,

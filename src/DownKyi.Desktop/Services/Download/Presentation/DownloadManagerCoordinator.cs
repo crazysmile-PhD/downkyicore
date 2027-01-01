@@ -38,6 +38,8 @@ internal interface IDownloadManagerCoordinator : IDownloadSchedulerControl
 
     Task ClearDownloadedAsync(CancellationToken cancellationToken = default);
 
+    Task LoadDownloadedCountAsync();
+
     Task LoadDownloadedHistoryAsync();
 
     Task LoadMoreDownloadedHistoryAsync();
@@ -263,6 +265,30 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             await _uiDispatcher.InvokeAsync(_downloadLists.ClearDownloaded).ConfigureAwait(true);
         }, cancellationToken);
 
+    public async Task LoadDownloadedCountAsync()
+    {
+        var token = _applicationCancellation.ShutdownToken;
+        if (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0 || !_downloadLists.NeedsHistoryPreview) return;
+        try
+        {
+            await _storage.ApplyHistoryMutationAsync(async () =>
+            {
+                if (!_downloadLists.NeedsHistoryPreview) return;
+                var count = await _storage.GetHistoryPreviewCountAsync(DownloadListState.HistoryPageSize + 1, token)
+                    .ConfigureAwait(false);
+                await _uiDispatcher.InvokeAsync(() =>
+                {
+                    if (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                        _downloadLists.SetHistoryPreview(count);
+                }).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+    }
+
     public Task LoadDownloadedHistoryAsync() => LoadDownloadedPageAsync(loadMore: false);
 
     public Task LoadMoreDownloadedHistoryAsync() => LoadDownloadedPageAsync(loadMore: true);
@@ -293,7 +319,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
                 var reset = !_downloadLists.IsDownloadedHistoryLoaded || _loadedHistorySort != sort;
                 if (!reset && (!loadMore || _historyCursor == null)) return;
                 read = new HistoryRead(
-                    _storage.GetDownloadedPageAsync(reset ? null : _historyCursor, 100, sort, cancellationToken),
+                    _storage.GetDownloadedPageAsync(reset ? null : _historyCursor, DownloadListState.HistoryPageSize, sort, cancellationToken),
                     _historyGeneration, ++_historyReadVersion, sort, reset, precedingIds);
                 _downloadedHistoryRead = read;
             }

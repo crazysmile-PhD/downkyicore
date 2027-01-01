@@ -640,6 +640,11 @@ public sealed class LegacyDatabaseImportTests : IDisposable
             DownloadStagingCleanup cleanup,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<OperationResult> CompleteAsync(DownloadTask completedTask, long expectedVersion, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
+            IReadOnlyCollection<long> cids, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<DownloadHistoryPage> GetPageAsync(
             DownloadHistoryCursor? cursor, int pageSize, CancellationToken cancellationToken,
             DownloadFinishedSort sort = DownloadFinishedSort.DownloadDesc) => throw new NotSupportedException();

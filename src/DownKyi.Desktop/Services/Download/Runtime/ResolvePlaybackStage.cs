@@ -80,8 +80,7 @@ internal sealed class ResolvePlaybackStage : IDownloadPipelineStage
 
         context.DownloadDirectory = path;
         RestoreCompletedDashTransfers(context);
-        _presenter.Reset(context);
-        await _presenter.ShowParsingAsync(context, cancellationToken).ConfigureAwait(true);
+        _presenter.ShowParsing(context, cancellationToken);
 
         context.PlayUrl = null;
         if (!context.NeedsPendingMedia)

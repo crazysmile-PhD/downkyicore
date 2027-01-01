@@ -300,7 +300,7 @@ public sealed class BangumiEpisodeIdentityTests
             preparedPage.AvailableMedia,
             settings.Store.Current,
             requestedContent);
-        Assert.Equal(PlayStreamType.Bangumi, item.Downloading.PlayStreamType);
+        Assert.Equal(PlayStreamType.Bangumi, item.PlayStreamType);
         Assert.Equal(-1, item.DownloadBase.EpisodeId);
         Assert.Equal("https://example.test/season.png", item.DownloadBase.CoverUrl);
         Assert.Equal("https://example.test/entry.jpg", item.DownloadBase.PageCoverUrl);
@@ -310,7 +310,8 @@ public sealed class BangumiEpisodeIdentityTests
             TimeProvider.System,
             client);
         var result = await resolver.ResolveAsync(
-            DownloadExecutionContextTestFactory.Create(item, settings.Store.Current),
+            DownloadExecutionContextTestFactory.Create(
+                DownloadTaskProjectionMapper.ToDownloadingItem(item.CreateTask(DateTimeOffset.UnixEpoch)), settings.Store.Current),
             TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess, result.Error?.Message);

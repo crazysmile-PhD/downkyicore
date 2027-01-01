@@ -178,6 +178,8 @@ public sealed class DownloadFinishedHistoryLoadingTests
             return Task.CompletedTask;
         }
 
+        public Task LoadDownloadedCountAsync() => Task.CompletedTask;
+
         public Task LoadDownloadedHistoryAsync()
         {
             LoadCalls++;

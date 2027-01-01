@@ -54,7 +54,7 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
         Assert.Contains("LoadTagsAsync = currentToken =>", videoInfoSource, StringComparison.Ordinal);
         Assert.Contains("Func<CancellationToken, Task<IReadOnlyList<string>>> LoadTagsAsync", pageSource,
             StringComparison.Ordinal);
-        Assert.Contains("Task<MovieMetadata> BuildAsync(", metadataSource, StringComparison.Ordinal);
+        Assert.Contains("Task<DownloadNfoRequest> BuildAsync(", metadataSource, StringComparison.Ordinal);
         Assert.Contains("page.LoadTagsAsync(cancellationToken)", metadataSource, StringComparison.Ordinal);
     }
 
@@ -97,8 +97,8 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
 
         Assert.Contains("DownloadListState", admissionSource, StringComparison.Ordinal);
         Assert.Contains("DownloadTaskProjectionStore", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetUnfinishedByCidAsync", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetByCidAsync", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("GetActiveKeysAsync", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("GetCompletedKeysAsync", admissionSource, StringComparison.Ordinal);
         Assert.Contains("DuplicateKey.From", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IUserNotificationService", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IAppDialogService", admissionSource, StringComparison.Ordinal);

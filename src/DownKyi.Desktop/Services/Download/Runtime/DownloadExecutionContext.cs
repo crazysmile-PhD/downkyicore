@@ -165,6 +165,10 @@ internal sealed class DownloadExecutionContext
         }
     }
 
+    public long? PublishedMediaLength => PublishedMediaPath is { } path && _publishedStamps.TryGetValue(path, out var stamp)
+        ? stamp.Length
+        : null;
+
     public string? PublishedMediaPath => PublishedArtifacts.GetValueOrDefault("media");
 
     public bool HasFinalMedia => PublishedMediaPath != null || VerifiedPendingArtifact is { Key: "media" };

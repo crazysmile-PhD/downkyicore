@@ -931,25 +931,11 @@ public sealed class DownloadArtifactStageTests
             };
             downloadBase.NeedDownloadContent = DownloadContentSelection.None;
 
-            var admitted = new DownloadingItem
+            var admitted = new DownloadTaskDraft(downloadBase, default)
             {
-                DownloadBase = downloadBase,
-                Downloading = new Downloading
-                {
-                    Id = taskId.Value,
-                    DownloadBase = downloadBase,
-                    DownloadStatus = DownloadStatus.WaitForDownload
-                },
-                Metadata = new MovieMetadata
-                {
-                    Title = "Persisted title",
-                    Plot = "Persisted plot",
-                    Year = "2026",
-                    Premiered = "2026-09-09",
-                    BilibiliId = new UniqueId("bilibili", "BV1PERSISTED")
-                }
+                NfoRequest = new DownloadNfoRequest("Persisted title", "Persisted plot", "2026",
+                    ["Persisted genre"], [], [], new DownloadNfoUniqueId("bilibili", "BV1PERSISTED"), "2026-09-09", [])
             };
-            admitted.Metadata.Genres.Add("Persisted genre");
 
             using (var firstStore = CreateSqliteStore(databasePath))
             {
@@ -992,20 +978,19 @@ public sealed class DownloadArtifactStageTests
                 new SystemClock());
             var startup = await reopenedProjections.GetDownloadingStateAsync(
                 TestContext.Current.CancellationToken);
-            var reopenedItem = Assert.Single(startup.Projections);
+            Assert.Single(startup.Projections);
+            Assert.NotNull(Assert.Single(startup.Tasks).Plan.NfoRequest);
             var stateWriter = new DownloadTaskStateWriter(reopenedTasks);
             await stateWriter.ResumeAsync(taskId, TestContext.Current.CancellationToken);
-            var execution = DownloadExecutionContextTestFactory.Create(
-                reopenedItem,
-                settings.Current);
             await stateWriter.StartAsync(taskId, TestContext.Current.CancellationToken);
+            var execution = new DownloadExecutionContextFactory(reopenedProjections, settings).Create(taskId);
             var stage = new DownloadArtifactsStage(
                 new DownloadArtifactWriter(
                     new TestWbiKeyProvider(),
                     stateWriter,
                     NullLogger<DownloadArtifactWriter>.Instance,
                     new TestBilibiliApiClient()),
-                new DownloadActivityPresenter(reopenedProjections, stateWriter));
+                new DownloadActivityPresenter(reopenedProjections));
 
             var result = await stage.ExecuteAsync(execution, TestContext.Current.CancellationToken);
 
@@ -2589,14 +2574,9 @@ public sealed class DownloadArtifactStageTests
                     DownloadStatus = DownloadStatus.WaitForDownload
                 }
             };
-            if (generateMetadata)
-            {
-                downloading.Metadata = new MovieMetadata
-                {
-                    Title = "Owned metadata",
-                    Plot = "Deterministic ownership fixture"
-                };
-            }
+            var nfo = generateMetadata
+                ? new DownloadNfoRequest("Owned metadata", "Deterministic ownership fixture", "", [], [], [], null, "", [])
+                : null;
             var store = new SingleTaskStore();
             var historyService = DownloadHistoryService.CreateForSharedStore(store);
             var tasks = new DownloadTaskApplicationService(store, historyService, new SystemClock());
@@ -2607,10 +2587,9 @@ public sealed class DownloadArtifactStageTests
             var stateWriter = new DownloadTaskStateWriter(tasks);
             await projections.AddDownloadingAsync(
                 downloading,
-                TestContext.Current.CancellationToken).ConfigureAwait(true);
+                nfo, TestContext.Current.CancellationToken).ConfigureAwait(true);
             var execution = DownloadExecutionContextTestFactory.Create(
-                downloading,
-                settings.Current);
+                downloading, settings.Current, resolvedPlayUrl: null, nfo);
             await stateWriter.StartAsync(taskId, TestContext.Current.CancellationToken)
                 .ConfigureAwait(true);
             downloading.Downloading.DownloadStatus = DownloadStatus.Downloading;
@@ -2628,7 +2607,7 @@ public sealed class DownloadArtifactStageTests
                 execution,
                 new DownloadArtifactsStage(
                     writer,
-                    new DownloadActivityPresenter(projections, stateWriter)));
+                    new DownloadActivityPresenter(projections)));
         }
 
         public void Dispose()

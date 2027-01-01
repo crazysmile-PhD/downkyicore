@@ -53,16 +53,11 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
     }
 
     public async Task AddDownloadingAsync(
-        DownloadingItem? downloadingItem,
+        DownloadTaskDraft draft,
         CancellationToken cancellationToken = default)
     {
-        if (downloadingItem?.DownloadBase == null)
-        {
-            return;
-        }
-
-        var task = DownloadTaskProjectionMapper.CreateNewTask(downloadingItem, _clock.UtcNow);
-        _downloadingProjections[task.Id] = downloadingItem;
+        ArgumentNullException.ThrowIfNull(draft);
+        var task = draft.CreateTask(_clock.UtcNow);
         var result = await _tasks.AddAsync(task, cancellationToken).ConfigureAwait(true);
         if (result.IsSuccess)
         {
@@ -76,8 +71,18 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             return;
         }
 
-        _downloadingProjections.TryRemove(task.Id, out _);
         ThrowStoreFailure(result.Error?.Message);
+    }
+
+    public bool TryAttachDownloadingProjection(DownloadTaskId taskId, DownloadingItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        lock (_presentationGate)
+        {
+            if (_disposed || !_snapshots.TryGetValue(taskId, out var task)) return false;
+            DownloadTaskProjectionMapper.Apply(task, item);
+            return _downloadingProjections.TryAdd(taskId, item);
+        }
     }
 
     public async Task<DownloadTaskProjectionStartupState> GetDownloadingStateAsync(
@@ -103,6 +108,9 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             .ConfigureAwait(true);
         RequireSuccess(result.IsSuccess, result.Error?.Message);
     }
+
+    public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) =>
+        _history.GetHistoryPreviewCountAsync(limit, cancellationToken);
 
     public Task<DownloadHistoryPage> GetDownloadedPageAsync(
         DownloadHistoryCursor? cursor,
@@ -370,7 +378,8 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
             {
                 signal.TrySetResult();
             }
-            UpdatePresentation(task.Id, item => DownloadTaskProjectionMapper.Apply(task, item, preceding));
+            if (_downloadingProjections.ContainsKey(task.Id))
+                UpdatePresentation(task.Id, item => DownloadTaskProjectionMapper.Apply(task, item, preceding));
         }
     }
 

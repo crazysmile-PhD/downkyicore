@@ -24,6 +24,7 @@ internal class DownloadManagerViewModel : ViewModelBase
 
     public ObservableCollection<ContentDownloadBatch> PreparationBatches { get; }
     public ContentDownloadBatchOwner? PreparationOwner { get; }
+    private int _visit;
     private bool _isPreparationSelected;
     public bool IsPreparationSelected
     {
@@ -93,6 +94,7 @@ internal class DownloadManagerViewModel : ViewModelBase
     {
         SelectTabId = -1;
         IsPreparationSelected = true;
+        Navigation.ClearRegion(AppNavigationRegion.DownloadManager);
     });
 
     private RelayCommand? _backSpaceCommand;
@@ -139,12 +141,25 @@ internal class DownloadManagerViewModel : ViewModelBase
     {
         base.OnNavigatedTo(navigationContext);
 
-        RunFireAndForget(_downloadManagerCoordinator.LoadDownloadedHistoryAsync(),
-            nameof(IDownloadManagerCoordinator.LoadDownloadedHistoryAsync), _logger);
+        RunFireAndForget(_downloadManagerCoordinator.LoadDownloadedCountAsync(),
+            nameof(IDownloadManagerCoordinator.LoadDownloadedCountAsync), _logger);
 
         SelectTabId = 0;
 
+        var visit = ++_visit;
         PropertyChangeAsync(() =>
-            Navigation.NavigateRegion(AppNavigationRegion.DownloadManager, AppRoute.Downloading));
+        {
+            if (!IsDisposed && visit == _visit && SelectTabId == 0)
+            {
+                Navigation.NavigateRegion(AppNavigationRegion.DownloadManager, AppRoute.Downloading);
+            }
+        });
+    }
+
+    public override void OnNavigatedFrom(AppNavigationContext navigationContext)
+    {
+        _visit++;
+        Navigation.ClearRegion(AppNavigationRegion.DownloadManager);
+        base.OnNavigatedFrom(navigationContext);
     }
 }

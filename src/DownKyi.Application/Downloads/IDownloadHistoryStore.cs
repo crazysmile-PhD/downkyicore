@@ -6,9 +6,27 @@ namespace DownKyi.Application.Downloads;
 
 public interface IDownloadHistoryStore
 {
+    async Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
+        IReadOnlyCollection<long> cids,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(cids);
+        if (cids.Count == 0) return [];
+        var records = cids.Count == 1
+            ? await GetHistoryByCidAsync(cids.First(), cancellationToken).ConfigureAwait(false)
+            : await GetHistoryByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        return records.Select(record => DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent)).ToArray();
+    }
+
     Task<OperationResult> AddHistoryAsync(
         DownloadHistoryRecord history,
         CancellationToken cancellationToken);
+
+    async Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken)
+    {
+        var page = await GetHistoryPageAsync(null, limit, cancellationToken).ConfigureAwait(false);
+        return page.Items.Count;
+    }
 
     Task<DownloadHistoryPage> GetHistoryPageAsync(
         DownloadHistoryCursor? cursor,

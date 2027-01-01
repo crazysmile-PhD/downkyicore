@@ -23,6 +23,8 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
     private HashSet<string> _downloadedIds = new(StringComparer.Ordinal);
     private DownloadFinishedSort _finishedSort;
     private Comparison<DownloadedItem> _finishedComparison;
+    internal const int HistoryPageSize = 100;
+    private int? _previewCount;
     private bool _hasMoreDownloadedHistory;
 
     public DownloadListState() : this(DownloadFinishedSort.DownloadAsc)
@@ -58,8 +60,18 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
         }
     }
 
-    public string DownloadedCountDisplay => _downloaded.Count.ToString(CultureInfo.CurrentCulture)
-        + (HasMoreDownloadedHistory ? "+" : string.Empty);
+    internal bool NeedsHistoryPreview => !IsDownloadedHistoryLoaded && _previewCount == null;
+
+    internal void SetHistoryPreview(int count)
+    {
+        if (IsDownloadedHistoryLoaded) return;
+        _previewCount = count;
+        OnPropertyChanged(nameof(DownloadedCountDisplay));
+    }
+
+    public string DownloadedCountDisplay => _previewCount is { } count
+        ? Math.Min(count, HistoryPageSize).ToString(CultureInfo.CurrentCulture) + (count > HistoryPageSize ? "+" : string.Empty)
+        : _downloaded.Count.ToString(CultureInfo.CurrentCulture) + (HasMoreDownloadedHistory ? "+" : string.Empty);
 
     public IReadOnlySet<string> CaptureDownloadedIds() => new HashSet<string>(_downloadedIds, StringComparer.Ordinal);
 
@@ -106,6 +118,7 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
             }
         }
 
+        _previewCount++;
         _downloaded.Insert(low, item);
     }
 
@@ -116,7 +129,9 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
         _removedDownloadedIds.Add(taskId);
         _downloadedIds.Remove(taskId);
         var loadedItem = _downloaded.FirstOrDefault(candidate => GetTaskId(candidate) == taskId);
-        return loadedItem != null && _downloaded.Remove(loadedItem);
+        if (loadedItem == null) return false;
+        _previewCount--;
+        return _downloaded.Remove(loadedItem);
     }
 
     void IDownloadedListProjection.RemoveDownloaded(DownloadedItem item)
@@ -128,6 +143,7 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
     {
         _removedDownloadedIds.UnionWith(_downloadedIds);
         _downloadedIds.Clear();
+        _previewCount = null;
         _downloaded.Clear();
         IsDownloadedHistoryLoaded = true;
         HasMoreDownloadedHistory = false;
@@ -162,6 +178,7 @@ internal sealed class DownloadListState : ObservableObject, IDownloadedListProje
         }
 
         loadedItems.Sort(_finishedComparison);
+        _previewCount = null;
         _downloadedIds = loadedIds;
         ReplaceDownloadedCore(loadedItems);
         IsDownloadedHistoryLoaded = true;

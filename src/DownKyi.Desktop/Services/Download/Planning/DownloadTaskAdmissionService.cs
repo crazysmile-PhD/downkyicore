@@ -12,8 +12,8 @@ using DownKyi.ViewModels.DownloadManager;
 namespace DownKyi.Services.Download;
 
 internal sealed record DownloadDuplicateReview(
-    IReadOnlySet<string> ActiveDuplicateIds,
-    IReadOnlySet<string> CompletedDuplicateIds);
+    IReadOnlySet<int> ActiveDuplicateIndices,
+    IReadOnlySet<int> CompletedDuplicateIndices);
 
 internal sealed class DownloadTaskAdmissionService : IDisposable
 {
@@ -56,7 +56,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     }
 
     public async Task<bool> AdmitAsync(
-        DownloadingItem item,
+        DownloadTaskDraft item,
         CancellationToken cancellationToken,
         bool redownloadCompleted = false)
     {
@@ -65,10 +65,10 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         await _admissionGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
-            var key = DuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
+            var key = DownloadDuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
             var requestedClaims = DownloadActionClaims.From(
                 item.DownloadBase.NeedDownloadContent,
-                includesNfo: item.Metadata != null);
+                includesNfo: item.NfoRequest != null);
             var admittedBasePath = await ResolveNewTaskAsync(
                 key, item, requestedClaims, redownloadCompleted, cancellationToken)
                 .ConfigureAwait(true);
@@ -80,15 +80,17 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             var presentation = Task.CompletedTask;
             try
             {
-                if (_uiDispatcher == null) _downloadLists.AddDownloading(item);
-                else presentation = _uiDispatcher.InvokeAsync(() =>
+                void ShowCommittedTask()
                 {
+                    if (_disposed) return;
+                    var projection = new DownloadingItem { Downloading = new Models.Downloading() };
                     // A fast worker can finish before the UI processes this addition.
-                    if (!_disposed && _projections.TryGetSnapshot(taskId, out _))
-                    {
-                        _downloadLists.AddDownloading(item);
-                    }
-                });
+                    if (_projections.TryAttachDownloadingProjection(taskId, projection))
+                        _downloadLists.AddDownloading(projection);
+                }
+
+                if (_uiDispatcher == null) ShowCommittedTask();
+                else presentation = _uiDispatcher.InvokeAsync(ShowCommittedTask);
             }
             finally
             {
@@ -105,7 +107,7 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     }
 
     private async Task<string?> ResolveNewTaskAsync(
-        DuplicateKey key, DownloadingItem item, DownloadActionClaims claims, bool redownloadCompleted,
+        DownloadDuplicateKey key, DownloadTaskDraft item, DownloadActionClaims claims, bool redownloadCompleted,
         CancellationToken cancellationToken)
     {
         if (await IsDuplicateAsync(key, redownloadCompleted, cancellationToken).ConfigureAwait(false))
@@ -128,62 +130,59 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             mediaExtension: mediaExtension).ConfigureAwait(false);
     }
 
+    public Task<bool> IsDuplicateAsync(DownloadDuplicateKey key, CancellationToken cancellationToken) =>
+        IsDuplicateAsync(key, redownloadCompleted: false, cancellationToken);
+
     private async Task<bool> IsDuplicateAsync(
-        DuplicateKey key,
+        DownloadDuplicateKey key,
         bool redownloadCompleted,
         CancellationToken cancellationToken)
     {
-        var active = await _tasks.GetUnfinishedByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
-        if (active.Any(task => DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent) == key))
-        {
-            return true;
-        }
-
+        long[] cids = [key.Cid];
+        var active = await _tasks.GetActiveKeysAsync(cids, cancellationToken).ConfigureAwait(false);
+        if (active.Contains(key)) return true;
         if (redownloadCompleted) return false;
 
-        var completed = await _history.GetByCidAsync(key.Cid, cancellationToken).ConfigureAwait(false);
-        return completed.Any(record => DuplicateKey.From(record.Cid, record.EffectiveRequestedContent) == key);
+        var completed = await _history.GetCompletedKeysAsync(cids, cancellationToken).ConfigureAwait(false);
+        return completed.Contains(key);
     }
 
     public async Task<DownloadDuplicateReview> ReviewDuplicatesAsync(
-        IReadOnlyList<DownloadingItem> items,
+        IReadOnlyList<DownloadDuplicateKey> items,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(items);
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        var activeDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
-        var completedDuplicateIds = new HashSet<string>(StringComparer.Ordinal);
-        var review = new DownloadDuplicateReview(activeDuplicateIds, completedDuplicateIds);
+        var activeDuplicateIndices = new HashSet<int>();
+        var completedDuplicateIndices = new HashSet<int>();
+        var review = new DownloadDuplicateReview(activeDuplicateIndices, completedDuplicateIndices);
         if (items.Count == 0) return review;
 
-        var pending = new Dictionary<DuplicateKey, string>(items.Count);
+        var pending = new Dictionary<DownloadDuplicateKey, int>(items.Count);
         var cids = new HashSet<long>();
-        foreach (var item in items)
+        for (var id = 0; id < items.Count; id++)
         {
-            var download = item.DownloadBase;
-            var key = DuplicateKey.From(download.Cid, download.NeedDownloadContent);
-            if (pending.TryAdd(key, download.Id)) cids.Add(key.Cid);
-            else activeDuplicateIds.Add(download.Id);
+            var key = items[id];
+            if (pending.TryAdd(key, id)) cids.Add(key.Cid);
+            else activeDuplicateIndices.Add(id);
         }
 
-        var active = await _tasks.GetUnfinishedByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        var active = await _tasks.GetActiveKeysAsync(cids, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var task in active)
+        foreach (var key in active)
         {
-            var key = DuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent);
-            if (pending.Remove(key, out var id)) activeDuplicateIds.Add(id);
+            if (pending.Remove(key, out var id)) activeDuplicateIndices.Add(id);
         }
 
         if (pending.Count == 0) return review;
 
         if (active.Count > 0) cids = pending.Keys.Select(key => key.Cid).ToHashSet();
-        var completed = await _history.GetByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
+        var completed = await _history.GetCompletedKeysAsync(cids, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var record in completed)
+        foreach (var key in completed)
         {
-            var key = DuplicateKey.From(record.Cid, record.EffectiveRequestedContent);
-            if (pending.Remove(key, out var id)) completedDuplicateIds.Add(id);
+            if (pending.Remove(key, out var id)) completedDuplicateIndices.Add(id);
         }
 
         return review;
@@ -199,25 +198,5 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         _disposed = true;
         _admissionGate.Dispose();
         GC.SuppressFinalize(this);
-    }
-
-    private readonly record struct DuplicateKey(
-        long Cid,
-        bool Audio,
-        bool Video,
-        bool Danmaku,
-        bool Subtitle,
-        bool Cover)
-    {
-        public static DuplicateKey From(long cid, DownloadContentSelection content)
-        {
-            return new DuplicateKey(
-                cid,
-                content.Audio,
-                content.Video,
-                content.Danmaku,
-                content.Subtitle,
-                content.Cover);
-        }
     }
 }

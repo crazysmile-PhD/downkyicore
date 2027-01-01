@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using DownKyi.Application.Media;
 using DownKyi.Domain.Downloads;
 using DownKyi.Domain.Results;
@@ -16,31 +15,17 @@ namespace DownKyi.Services.Download;
 internal sealed class DownloadActivityPresenter
 {
     private readonly DownloadTaskProjectionStore _projectionStore;
-    private readonly DownloadTaskStateWriter _stateWriter;
 
-    public DownloadActivityPresenter(
-        DownloadTaskProjectionStore projectionStore,
-        DownloadTaskStateWriter stateWriter)
+    public DownloadActivityPresenter(DownloadTaskProjectionStore projectionStore)
     {
         _projectionStore = projectionStore ?? throw new ArgumentNullException(nameof(projectionStore));
-        _stateWriter = stateWriter ?? throw new ArgumentNullException(nameof(stateWriter));
     }
 
-    public void Reset(DownloadExecutionContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        _projectionStore.UpdatePresentation(context.TaskId, downloading =>
-        {
-            downloading.DownloadStatusTitle = string.Empty;
-            downloading.DownloadContent = string.Empty;
-        });
-    }
-
-    public Task ShowParsingAsync(
+    public void ShowParsing(
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        return ShowActivityAsync(
+        ShowActivity(
             context,
             contentResourceKey: null,
             titleResourceKey: "Parsing",
@@ -48,11 +33,11 @@ internal sealed class DownloadActivityPresenter
             cancellationToken);
     }
 
-    public Task ShowMuxingAsync(
+    public void ShowMuxing(
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        return ShowActivityAsync(
+        ShowActivity(
             context,
             "DownloadingVideo",
             "MixedFlow",
@@ -60,11 +45,11 @@ internal sealed class DownloadActivityPresenter
             cancellationToken);
     }
 
-    public Task ShowConcatenatingAsync(
+    public void ShowConcatenating(
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        return ShowActivityAsync(
+        ShowActivity(
             context,
             "DownloadingVideo",
             "ConcatVideos",
@@ -72,13 +57,13 @@ internal sealed class DownloadActivityPresenter
             cancellationToken);
     }
 
-    public Task ShowDownloadingArtifactAsync(
+    public void ShowDownloadingArtifact(
         DownloadExecutionContext context,
         string contentResourceKey,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(contentResourceKey);
-        return ShowActivityAsync(
+        ShowActivity(
             context,
             contentResourceKey,
             "WhileDownloading",
@@ -356,6 +341,8 @@ internal sealed class DownloadActivityPresenter
         var resuming = IsResuming(transferKey) || pairedTransferKey != null && IsResuming(pairedTransferKey);
         _projectionStore.UpdatePresentation(context.TaskId, downloading =>
         {
+            if (!_projectionStore.TryGetSnapshot(context.TaskId, out var task) || task.Phase != DownloadPhase.Downloading)
+                return;
             downloading.DownloadStatusTitle = DictionaryResource.GetString("WhileDownloading");
             downloading.DownloadContent = DictionaryResource.GetString(pairedTransferKey != null
                 ? "DownloadAudioAndVideo" : isAudio ? "DownloadingAudio" : "DownloadingVideo");
@@ -370,7 +357,7 @@ internal sealed class DownloadActivityPresenter
         });
     }
 
-    private async Task ShowActivityAsync(
+    private void ShowActivity(
         DownloadExecutionContext context,
         string? contentResourceKey,
         string titleResourceKey,
@@ -378,17 +365,17 @@ internal sealed class DownloadActivityPresenter
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
         var title = DictionaryResource.GetString(titleResourceKey);
         var content = contentResourceKey == null
             ? string.Empty
             : DictionaryResource.GetString(contentResourceKey);
-        await _stateWriter.UpdateActivityAsync(
-            context.TaskId,
-            content,
-            title,
-            cancellationToken).ConfigureAwait(true);
         _projectionStore.UpdatePresentation(context.TaskId, downloading =>
         {
+            if (!_projectionStore.TryGetSnapshot(context.TaskId, out var task) || task.Phase != DownloadPhase.Downloading)
+                return;
+            downloading.DownloadContent = content;
+            downloading.DownloadStatusTitle = title;
             downloading.SpeedDisplay = string.Empty;
             if (resetProgress && context.Input.TransferFiles.Count > context.Input.CompletedTransferKeys.Count)
             {

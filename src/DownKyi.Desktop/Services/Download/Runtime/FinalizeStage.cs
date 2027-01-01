@@ -73,12 +73,13 @@ internal sealed class FinalizeStage : IDownloadPipelineStage
             return OperationResult.Failure<DownloadStageResult>(published.Error!);
         }
 
-        var completion = CreateCompletionSummary(
-            _projectionStore
-                .GetRequiredSnapshot(context.TaskId)
-                .Transfer
-                .MaximumBytesPerSecond,
-            _timeProvider);
+        var snapshot = _projectionStore.GetRequiredSnapshot(context.TaskId);
+        var completion = CreateCompletionSummary(snapshot.Transfer.MaximumBytesPerSecond, _timeProvider);
+        if (snapshot.Output.FileSizeText == null && context.PublishedMediaLength is { } length)
+        {
+            // Older tasks may have published the media before recording its size.
+            completion = completion with { RecoveredFileSizeText = Format.FormatFileSize(length) };
+        }
 
         DownloadTask? completedTask = null;
         try

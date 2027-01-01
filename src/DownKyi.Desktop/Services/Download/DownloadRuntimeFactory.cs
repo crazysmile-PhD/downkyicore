@@ -101,7 +101,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
         var shutdownRecovery = new DownloadTaskShutdownRecovery(
             _taskLookup,
             _stateWriter);
-        var presenter = new DownloadActivityPresenter(_projectionStore, _stateWriter);
+        var presenter = new DownloadActivityPresenter(_projectionStore);
         var contextFactory = new DownloadExecutionContextFactory(
             _projectionStore,
             _settingsStore,
@@ -143,8 +143,7 @@ internal sealed class DownloadRuntimeFactory : IDownloadRuntimeFactory
             artifacts,
             new MuxStage(
                 presenter,
-                _ffmpegProcessor,
-                _stateWriter),
+                _ffmpegProcessor),
             new ValidateStage()
         ];
         var finalize = new FinalizeStage(

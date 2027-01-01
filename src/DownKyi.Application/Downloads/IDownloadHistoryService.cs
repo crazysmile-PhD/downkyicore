@@ -6,6 +6,10 @@ namespace DownKyi.Application.Downloads;
 
 public interface IDownloadHistoryService
 {
+    Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
+        IReadOnlyCollection<long> cids,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
         CancellationToken cancellationToken);
 
@@ -21,6 +25,8 @@ public interface IDownloadHistoryService
         DownloadTask completedTask,
         long expectedVersion,
         CancellationToken cancellationToken);
+
+    Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken);
 
     Task<DownloadHistoryPage> GetPageAsync(
         DownloadHistoryCursor? cursor,

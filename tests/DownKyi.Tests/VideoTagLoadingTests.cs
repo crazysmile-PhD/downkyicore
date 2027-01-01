@@ -21,6 +21,7 @@ using DownKyi.Services;
 using DownKyi.Services.Download;
 using DownKyi.Services.Video;
 using DownKyi.Utils;
+using DownKyi.ViewModels.DownloadManager;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
@@ -36,6 +37,51 @@ public sealed class VideoTagLoadingTests : IDisposable
             Path.GetTempPath(),
             "downkyi-video-tag-tests",
             Guid.NewGuid().ToString("N")));
+
+    [Fact]
+    public async Task TagsAreFetchedOnlyOnceForActiveDuplicate()
+    {
+        using var context = CreateContext(generateMetadata: true);
+        var content = DownloadContentSelection.None with { Video = true };
+        var tagCalls = 0;
+        var page = CreatePage(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            tagCalls++;
+            return Task.FromResult<IReadOnlyList<string>>(["tag"]);
+        });
+        var prepared = await context.PrepareAsync(content, page);
+        var selection = CreateSelection(_directory, content);
+        var first = await context.AddToDownloadResultAsync(selection, prepared,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(1, first.AddedCount);
+        Assert.Equal(1, tagCalls);
+        var second = await context.AddToDownloadResultAsync(selection, prepared,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(0, second.AddedCount);
+        Assert.Equal(1, second.DuplicateCount);
+        Assert.Equal(1, tagCalls);
+    }
+
+    [Fact]
+    public async Task TagsAreFetchedOnlyOnceForSameBatchDuplicate()
+    {
+        using var context = CreateContext(generateMetadata: true);
+        var content = DownloadContentSelection.None with { Video = true };
+        var tagCalls = 0;
+        Task<IReadOnlyList<string>> LoadTags(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            tagCalls++;
+            return Task.FromResult<IReadOnlyList<string>>(["tag"]);
+        }
+        var prepared = await context.PrepareAsync(content, CreatePage(LoadTags), CreatePage(LoadTags));
+        var result = await context.AddToDownloadResultAsync(CreateSelection(_directory, content),
+            prepared, isAll: true, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.AddedCount);
+        Assert.Equal(1, result.DuplicateCount);
+        Assert.Equal(1, tagCalls);
+    }
 
     [Fact]
     public async Task VideoPageUsesCurrentOperationAfterOriginalParseWasCanceled()
@@ -99,7 +145,7 @@ public sealed class VideoTagLoadingTests : IDisposable
 
         Assert.Equal(1, added);
         Assert.Equal(operation.Token, observedToken);
-        Assert.Equal("current", Assert.Single(Assert.Single(context.ListState.Downloading).Metadata!.Tags));
+        Assert.Equal("current", Assert.Single(context.GetNfo(Assert.Single(context.ListState.Downloading))!.Tags));
         Assert.Single(context.Queue.Enqueued);
     }
 
@@ -218,7 +264,7 @@ public sealed class VideoTagLoadingTests : IDisposable
             .ConfigureAwait(true);
 
         Assert.Equal(1, added);
-        Assert.Empty(Assert.Single(context.ListState.Downloading).Metadata!.Tags);
+        Assert.Empty(context.GetNfo(Assert.Single(context.ListState.Downloading))!.Tags);
         var warning = Assert.Single(context.Logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.IsType<HttpRequestException>(warning.Exception);
@@ -449,7 +495,7 @@ public sealed class VideoTagLoadingTests : IDisposable
             .ConfigureAwait(true);
 
         Assert.Equal(1, added);
-        Assert.Equal(["one", "two"], Assert.Single(context.ListState.Downloading).Metadata!.Tags);
+        Assert.Equal(["one", "two"], context.GetNfo(Assert.Single(context.ListState.Downloading))!.Tags);
     }
 
     [Fact]
@@ -485,7 +531,7 @@ public sealed class VideoTagLoadingTests : IDisposable
             .ConfigureAwait(true);
 
         Assert.Equal(1, added);
-        Assert.Equal(["kept"], Assert.Single(context.ListState.Downloading).Metadata!.Tags);
+        Assert.Equal(["kept"], context.GetNfo(Assert.Single(context.ListState.Downloading))!.Tags);
         Assert.Single(context.Queue.Enqueued);
     }
 
@@ -509,7 +555,7 @@ public sealed class VideoTagLoadingTests : IDisposable
 
         Assert.Equal(1, added);
         Assert.Equal(0, loadCount);
-        Assert.Null(Assert.Single(context.ListState.Downloading).Metadata);
+        Assert.Null(context.GetNfo(Assert.Single(context.ListState.Downloading)));
     }
 
     [Fact]
@@ -630,7 +676,7 @@ public sealed class VideoTagLoadingTests : IDisposable
         Assert.Equal(0, result.DuplicateCount);
         Assert.Equal(1, loadCount);
         var download = Assert.Single(context.ListState.Downloading);
-        Assert.Equal(["kept"], download.Metadata!.Tags);
+        Assert.Equal(["kept"], context.GetNfo(download)!.Tags);
         Assert.Equal(Path.Combine(oldDirectory, page.Name + "(1)"), download.DownloadBase.FilePath);
         Assert.Equal("previous-quality", await File.ReadAllTextAsync(oldPath, TestContext.Current.CancellationToken));
         Assert.Single(context.Dialogs.Requests);
@@ -1499,8 +1545,8 @@ public sealed class VideoTagLoadingTests : IDisposable
             Assert.Equal(expectedName, item.DownloadBase.Name);
             Assert.Equal(expected.Pic, item.DownloadBase.CoverUrl);
             Assert.Equal(published, page.OriginalPublishTime);
-            Assert.Equal(expected.Desc, item.Metadata!.Plot);
-            Assert.Equal(published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.Metadata.Premiered);
+            Assert.Equal(expected.Desc, context.GetNfo(item)!.Plot);
+            Assert.Equal(published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), context.GetNfo(item)!.Premiered);
             Assert.Equal(
                 Path.Combine(_directory, useCollectionTemplate ? "collection-title" : section.Title,
                     useCollectionTemplate ? section.Title : expected.Title, expectedName, page.PublishTime),
@@ -1761,6 +1807,9 @@ public sealed class VideoTagLoadingTests : IDisposable
         }
 
         public AddToDownloadService Service { get; }
+
+        public DownloadNfoRequest? GetNfo(DownloadingItem item) =>
+            _projectionStore.GetRequiredSnapshot(new DownloadTaskId(item.DownloadBase.Id)).Plan.NfoRequest;
 
         public DownloadListState ListState { get; }
 

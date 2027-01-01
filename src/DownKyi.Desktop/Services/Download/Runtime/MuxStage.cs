@@ -13,16 +13,13 @@ internal sealed class MuxStage : IDownloadPipelineStage
 {
     private readonly DownloadActivityPresenter _presenter;
     private readonly IFfmpegMediaMuxer _ffmpegProcessor;
-    private readonly DownloadTaskStateWriter _stateWriter;
 
     public MuxStage(
         DownloadActivityPresenter presenter,
-        IFfmpegMediaMuxer ffmpegProcessor,
-        DownloadTaskStateWriter stateWriter)
+        IFfmpegMediaMuxer ffmpegProcessor)
     {
         _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
         _ffmpegProcessor = ffmpegProcessor ?? throw new ArgumentNullException(nameof(ffmpegProcessor));
-        _stateWriter = stateWriter ?? throw new ArgumentNullException(nameof(stateWriter));
     }
 
     public string Name => nameof(MuxStage);
@@ -41,16 +38,10 @@ internal sealed class MuxStage : IDownloadPipelineStage
 
         if (context.TryReuseStagedMedia())
         {
-            if (context.PublishedMediaPath is { } media)
-            {
-                await DownloadOutputRecorder.RecordFileSizeAsync(
-                    context.TaskId, media, _stateWriter, cancellationToken).ConfigureAwait(true);
-            }
-
             return DownloadStageResult.Success(Name);
         }
 
-        var result = context.MediaKind switch
+        return context.MediaKind switch
         {
             DownloadMediaKind.Dash => await MuxDashAsync(
                 context,
@@ -62,20 +53,13 @@ internal sealed class MuxStage : IDownloadPipelineStage
                 "download.mux.media-kind",
                 "The resolved media type cannot be finalized.")
         };
-        if (!context.IsInteractive)
-        {
-            await DownloadOutputRecorder.RecordFileSizeAsync(
-                context.TaskId, context.OutputMedia, _stateWriter, cancellationToken).ConfigureAwait(true);
-        }
-
-        return result;
     }
 
     private async Task<OperationResult<DownloadStageResult>> MuxDashAsync(
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        await _presenter.ShowMuxingAsync(context, cancellationToken).ConfigureAwait(true);
+        _presenter.ShowMuxing(context, cancellationToken);
         var finalFile = DownloadOutputLayout.GetDashMediaPath(
             context.WorkingBasePath,
             context.VideoFile != null,
@@ -111,7 +95,7 @@ internal sealed class MuxStage : IDownloadPipelineStage
 
         if (context.DurlDownloads.Count == 1)
         {
-            await _presenter.ShowMuxingAsync(context, cancellationToken).ConfigureAwait(true);
+            _presenter.ShowMuxing(context, cancellationToken);
             var finalFile = DownloadOutputLayout.GetDurlMediaPath(context.WorkingBasePath);
             var mergeResult = await _ffmpegProcessor.MergeMediaAsync(
                 audio: null,
@@ -131,7 +115,7 @@ internal sealed class MuxStage : IDownloadPipelineStage
                     "The media segment could not be finalized.");
         }
 
-        await _presenter.ShowConcatenatingAsync(context, cancellationToken).ConfigureAwait(true);
+        _presenter.ShowConcatenating(context, cancellationToken);
         var outputPath = DownloadOutputLayout.GetDurlMediaPath(context.WorkingBasePath);
         var segments = context.DurlDownloads
             .OrderBy(download => download.Durl.Order)

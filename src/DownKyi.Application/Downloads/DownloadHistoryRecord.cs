@@ -97,7 +97,7 @@ public sealed record DownloadHistoryRecord
             task.Metadata.Resolution.Id,
             task.Metadata.Resolution.Name,
             task.Metadata.AudioCodec.Name,
-            task.Output.FileSizeText,
+            task.Output.FileSizeText ?? task.Completion.RecoveredFileSizeText,
             task.Output.PublishedArtifacts,
             task.Completion.FinishedTimestamp,
             task.Completion.FinishedTimeText,

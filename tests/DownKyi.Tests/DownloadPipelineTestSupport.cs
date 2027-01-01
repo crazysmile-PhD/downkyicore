@@ -346,7 +346,7 @@ internal static class DownloadPipelineTestSupport
             context.DownloadDirectory = directory;
             context.StagingDirectory = directory;
             var backend = new RecordingMediaBackend(backendResults);
-            var presenter = new DownloadActivityPresenter(projections, stateWriter);
+            var presenter = new DownloadActivityPresenter(projections);
             var stage = new DownloadMediaStage(
                 projections,
                 stateWriter,

@@ -22,6 +22,51 @@ namespace DownKyi.Desktop.Tests;
 public sealed class DownloadNavigationVisibilityTests
 {
     [AvaloniaFact]
+    public void HiddenAndRapidlyClosedQueuesStopListeningAndRebuildFromCurrentState()
+    {
+        DesktopTestResources.EnsureProductThemeResources();
+        DesktopTestResources.EnsureDownloadProjectionResources();
+        var state = new DownloadListState();
+        var coordinator = new Coordinator(state);
+        DesktopInteractionContext? interactions = null;
+        using var navigation = new AvaloniaNavigationService(route => route switch
+        {
+            AppRoute.Downloading => new DownloadingViewModel(interactions!, state, coordinator, NullLogger<DownloadingViewModel>.Instance),
+            _ => throw new InvalidOperationException($"Unexpected route {route}")
+        }, action => action());
+        interactions = new DesktopInteractionContext(new Notifications(), navigation, new Dialogs());
+        using var manager = new DownloadManagerViewModel(interactions, state, coordinator, NullLogger<DownloadManagerViewModel>.Instance);
+        var visit = new AppNavigationContext(AppNavigationRegion.Main, AppRoute.DownloadManager, AppRoute.Index, null, new AppNavigationParameters());
+        manager.OnNavigatedTo(visit);
+        manager.OnNavigatedFrom(visit);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(navigation.GetActiveView(AppNavigationRegion.DownloadManager));
+
+        manager.OnNavigatedTo(visit);
+        Dispatcher.UIThread.RunJobs();
+        var original = Assert.IsType<DownloadingViewModel>(navigation.GetActiveView(AppNavigationRegion.DownloadManager));
+        original.SearchText = "episode";
+        manager.OnNavigatedFrom(visit);
+        var changes = 0;
+        original.PropertyChanged += (_, _) => changes++;
+        var item = new DownloadingItem();
+        item.DownloadBase.Name = "episode";
+        state.AddDownloading(item);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, changes);
+        Assert.Null(navigation.GetActiveView(AppNavigationRegion.DownloadManager));
+
+        manager.OnNavigatedTo(visit);
+        Dispatcher.UIThread.RunJobs();
+        var restored = Assert.IsType<DownloadingViewModel>(navigation.GetActiveView(AppNavigationRegion.DownloadManager));
+        Assert.NotSame(original, restored);
+        Assert.Equal("episode", restored.SearchText);
+        Assert.Contains(item, restored.QueueRows);
+        manager.ShowPreparationCommand.Execute(null);
+        Assert.Null(navigation.GetActiveView(AppNavigationRegion.DownloadManager));
+    }
+
+    [AvaloniaFact]
     public void QueueAndHistoryRemainVisibleAcrossCompletionNavigationAndResize()
     {
         var application = DesktopTestResources.EnsureProductThemeResources();
@@ -50,7 +95,8 @@ public sealed class DownloadNavigationVisibilityTests
                 AppRoute.VideoDetail, null, new AppNavigationParameters()));
             window.Show();
             Settle(window);
-            Assert.True(state.IsDownloadedHistoryLoaded);
+            Assert.False(state.IsDownloadedHistoryLoaded);
+            Assert.Empty(state.Downloaded);
             AssertCounts(view, "0", "1");
             var pending = new DownloadingItem();
             pending.DownloadBase.Id = "new-task";
@@ -72,6 +118,7 @@ public sealed class DownloadNavigationVisibilityTests
             window.MouseUp(blank, MouseButton.Left);
             Settle(window);
             Assert.Equal(1, viewModel.SelectTabId);
+            Assert.True(state.IsDownloadedHistoryLoaded);
             foreach (var size in new[] { new Size(798, 518), new Size(960, 1000), new Size(1920, 1080), new Size(800, 550) })
             {
                 window.Width = size.Width;
@@ -163,6 +210,12 @@ public sealed class DownloadNavigationVisibilityTests
         {
             state.AddDownloaded(Finished("next-page"));
             state.HasMoreDownloadedHistory = false;
+            return Task.CompletedTask;
+        }
+
+        public Task LoadDownloadedCountAsync()
+        {
+            state.SetHistoryPreview(1);
             return Task.CompletedTask;
         }
 

@@ -120,7 +120,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         }
 
         Assert.True(await admitting.WaitAsync(TimeSpan.FromSeconds(5), token));
-        if (outcome == "queued") Assert.Same(item, Assert.Single(state.Downloading));
+        if (outcome == "queued") Assert.Equal(item.DownloadBase.Id, Assert.Single(state.Downloading).DownloadBase.Id);
         else Assert.Empty(state.Downloading);
     }
 
@@ -316,9 +316,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 
         if (reviewBatch)
         {
-            var review = await admission.ReviewDuplicatesAsync([duplicate], TestContext.Current.CancellationToken);
-            Assert.Equal(duplicate.DownloadBase.Id, Assert.Single(review.ActiveDuplicateIds));
-            Assert.Empty(review.CompletedDuplicateIds);
+            var review = await admission.ReviewDuplicatesAsync([Candidate(duplicate)], TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(review.ActiveDuplicateIndices));
+            Assert.Empty(review.CompletedDuplicateIndices);
         }
         else
         {
@@ -351,16 +351,16 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
         await projections.AddDownloadingAsync(active, token);
         await projections.AddDownloadingAsync(audio, token);
 
-        var allActive = await admission.ReviewDuplicatesAsync([active, audio], token);
-        Assert.True(allActive.ActiveDuplicateIds.SetEquals(["active", "audio"]));
-        Assert.Empty(allActive.CompletedDuplicateIds);
+        var allActive = await admission.ReviewDuplicatesAsync([Candidate(active), Candidate(audio)], token);
+        Assert.True(allActive.ActiveDuplicateIndices.SetEquals([0, 1]));
+        Assert.Empty(allActive.CompletedDuplicateIndices);
         Assert.Empty(store.HistoryQueries);
 
         var first = CreateItem("first", Path.Combine(_directory, "first"), 2);
         var repeated = CreateItem("repeated", Path.Combine(_directory, "repeated"), 2);
-        var mixed = await admission.ReviewDuplicatesAsync([active, audio, first, repeated], token);
-        Assert.True(mixed.ActiveDuplicateIds.SetEquals(["active", "audio", "repeated"]));
-        Assert.Equal("first", Assert.Single(mixed.CompletedDuplicateIds));
+        var mixed = await admission.ReviewDuplicatesAsync([Candidate(active), Candidate(audio), Candidate(first), Candidate(repeated)], token);
+        Assert.True(mixed.ActiveDuplicateIndices.SetEquals([0, 1, 3]));
+        Assert.Equal(2, Assert.Single(mixed.CompletedDuplicateIndices));
         Assert.Equal(2L, Assert.Single(Assert.Single(store.HistoryQueries)));
     }
 
@@ -386,9 +386,9 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
 
         if (reviewBatch)
         {
-            var review = await admission.ReviewDuplicatesAsync([duplicate], TestContext.Current.CancellationToken);
-            Assert.Equal(duplicate.DownloadBase.Id, Assert.Single(review.CompletedDuplicateIds));
-            Assert.Empty(review.ActiveDuplicateIds);
+            var review = await admission.ReviewDuplicatesAsync([Candidate(duplicate)], TestContext.Current.CancellationToken);
+            Assert.Equal(0, Assert.Single(review.CompletedDuplicateIndices));
+            Assert.Empty(review.ActiveDuplicateIndices);
         }
         else
         {
@@ -895,7 +895,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             "foreign-metadata",
             TestContext.Current.CancellationToken);
         var item = CreateItem("nfo-conflict", basePath);
-        item.Metadata = new MovieMetadata { Title = "new metadata" };
+        item.NfoRequest = new DownloadNfoRequest("new metadata", "", "", [], [], [], null, "", []);
 
         await admission.AdmitAsync(
             item,
@@ -1095,7 +1095,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             frozenBasePath,
             projections.GetRequiredSnapshot(taskId).Output.BasePath,
             ignoreCase: false);
-        Assert.Same(item, Assert.Single(listState.Downloading));
+        Assert.Equal(item.DownloadBase.Id, Assert.Single(listState.Downloading).DownloadBase.Id);
         Assert.Equal(taskId, Assert.Single(queue.Enqueued));
         Assert.Equal([frozenBasePath], queue.ObservedPaths);
         Assert.DoesNotContain(
@@ -1223,7 +1223,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             new DownloadTaskId(item.DownloadBase.Id),
             TestContext.Current.CancellationToken));
         Assert.Equal(DownloadPhase.Queued, persisted.Phase);
-        Assert.Same(item, Assert.Single(listState.Downloading));
+        Assert.Equal(item.DownloadBase.Id, Assert.Single(listState.Downloading).DownloadBase.Id);
         Assert.Equal(
             persisted.Id,
             Assert.Single(gateway.MarkFaulted(
@@ -1575,7 +1575,7 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
     private static async Task CompleteItemAsync(
         DownloadTaskProjectionStore projections,
         IDownloadTaskApplicationService tasks,
-        DownloadingItem item)
+        DownloadTaskDraft item)
     {
         await projections.AddDownloadingAsync(item, TestContext.Current.CancellationToken).ConfigureAwait(true);
         var stateWriter = new DownloadTaskStateWriter(tasks);
@@ -1587,26 +1587,21 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
             TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
-    private static DownloadingItem CreateItem(string id, string basePath, long? cid = null)
+    private static DownloadTaskDraft CreateItem(string id, string basePath, long? cid = null)
     {
-        return new DownloadingItem
+        return new DownloadTaskDraft(new DownloadBase
         {
-            DownloadBase = new DownloadBase
-            {
-                Id = id,
-                Bvid = $"BV-{id}",
-                Cid = cid ?? CreateCid(id),
-                MainTitle = id,
-                Name = id,
-                FilePath = basePath
-            },
-            Downloading = new Downloading
-            {
-                Id = id,
-                DownloadStatus = DownloadStatus.WaitForDownload
-            }
-        };
+            Id = id,
+            Bvid = $"BV-{id}",
+            Cid = cid ?? CreateCid(id),
+            MainTitle = id,
+            Name = id,
+            FilePath = basePath
+        }, default);
     }
+
+    private static DownloadDuplicateKey Candidate(DownloadTaskDraft item) =>
+        DownloadDuplicateKey.From(item.DownloadBase.Cid, item.DownloadBase.NeedDownloadContent);
 
     private static long CreateCid(string id)
     {
@@ -1735,12 +1730,12 @@ public sealed class DownloadTaskAdmissionServiceTests : IDisposable
                 cancellationToken);
         }
 
-        public Task<IReadOnlyList<DownloadHistoryRecord>> GetHistoryByCidsAsync(
+        public Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
             IReadOnlyCollection<long> cids,
             CancellationToken cancellationToken)
         {
             HistoryQueries.Add(cids.ToArray());
-            return _history.GetHistoryByCidsAsync(cids, cancellationToken);
+            return _history.GetCompletedKeysAsync(cids, cancellationToken);
         }
 
         public Task<DownloadHistoryPage> GetHistoryPageAsync(

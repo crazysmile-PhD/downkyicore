@@ -97,6 +97,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             {
                 Assert.Null(reconciled.Output.PublishingArtifact);
                 Assert.Equal(destination, reconciled.Output.PublishedArtifacts[DownloadArtifactIdentity.InteractivePackageKey]);
+                Assert.Equal(Format.FormatFileSize(pending.Output.PublishingArtifact.Length), reconciled.Output.FileSizeText);
             }
         }
         finally
@@ -231,6 +232,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
         {
             Assert.Null(reconciled.Output.PublishingArtifact);
             Assert.Equal(destination, reconciled.Output.PublishedArtifacts["media"]);
+            Assert.Equal(Format.FormatFileSize(originalBytes.Length), reconciled.Output.FileSizeText);
         }
 
         reopenedStaging.CleanupCurrentSession();
@@ -510,8 +512,7 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             Downloading = new Downloading
             {
                 Id = taskId.Value,
-                DownloadBase = downloadBase,
-                DownloadFiles = new Dictionary<string, string> { ["media"] = published }
+                DownloadBase = downloadBase
             }
         };
         var service = new DownloadTaskFileService(

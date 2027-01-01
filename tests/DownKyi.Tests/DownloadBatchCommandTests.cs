@@ -125,6 +125,8 @@ public sealed class DownloadBatchCommandTests
         public Task ClearDownloadedAsync(CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        public Task LoadDownloadedCountAsync() => Task.CompletedTask;
+
         public Task LoadDownloadedHistoryAsync() => Task.CompletedTask;
 
         public Task LoadMoreDownloadedHistoryAsync() => Task.CompletedTask;

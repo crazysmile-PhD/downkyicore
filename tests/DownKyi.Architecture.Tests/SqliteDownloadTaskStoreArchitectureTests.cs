@@ -77,6 +77,12 @@ public sealed class SqliteDownloadTaskStoreArchitectureTests
         ["HasOutputClaimConflictAsync"] =
             "ExecuteAsync(() => _outputReservations.HasOutputClaimConflictAsync(" +
             "basePath, requestedCid, requestedClaims, ignoreCase, cancellationToken), cancellationToken)",
+        ["GetActiveKeysAsync"] =
+            "ExecuteAsync(() => _queries.GetDuplicateKeysAsync(cids, history: false, cancellationToken), cancellationToken)",
+        ["GetCompletedKeysAsync"] =
+            "ExecuteAsync(() => _queries.GetDuplicateKeysAsync(cids, history: true, cancellationToken), cancellationToken)",
+        ["GetHistoryPreviewCountAsync"] =
+            "ExecuteAsync(() => _queries.GetHistoryPreviewCountAsync(limit, cancellationToken), cancellationToken)",
         ["GetHistoryPageAsync"] =
             "ExecuteAsync(() => _queries.GetHistoryPageAsync(cursor, pageSize, cancellationToken, sort), cancellationToken)",
         ["GetHistoryByCidAsync"] =

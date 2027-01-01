@@ -82,6 +82,9 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal([101L, 303L], candidates.Select(task => task.Metadata.Media.Cid).Order().ToArray());
+        var keys = await store.GetActiveKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
+        Assert.Equal(candidates.Select(task => DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent))
+            .OrderBy(key => key.Cid), keys.OrderBy(key => key.Cid));
     }
 
     [Fact]
@@ -103,6 +106,9 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             corrupt,
             TestContext.Current.CancellationToken)).IsSuccess);
         await _fixture.CorruptRequestedAssetsAsync("cid-corrupt", "not-json");
+
+        var key = Assert.Single(await store.GetActiveKeysAsync([101], TestContext.Current.CancellationToken));
+        Assert.Equal(DownloadDuplicateKey.From(valid.Metadata.Media.Cid, valid.Plan.RequestedContent), key);
 
         var candidates = await store.GetUnfinishedByCidAsync(
             101,

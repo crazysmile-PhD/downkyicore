@@ -62,13 +62,13 @@ public sealed class DownloadAddOwnerTests : IDisposable
         Assert.Equal(page.Cid, item.DownloadBase.Cid);
         Assert.Equal(page.EpisodeId, item.DownloadBase.EpisodeId);
         Assert.Equal(page.Page, item.DownloadBase.Page);
-        Assert.Equal(0, item.Resolution.Id);
-        Assert.Equal(string.Empty, item.Resolution.Name);
-        Assert.Equal(string.Empty, item.VideoCodecName);
+        Assert.Equal(0, item.DownloadBase.Resolution.Id);
+        Assert.Equal(string.Empty, item.DownloadBase.Resolution.Name);
+        Assert.Equal(string.Empty, item.DownloadBase.VideoCodecName);
         Assert.Equal(
             DownKyi.Core.BiliApi.VideoStream.PlayStreamType.Cheese,
-            item.Downloading.PlayStreamType);
-        Assert.Equal(DownKyi.Models.DownloadStatus.NotStarted, item.Downloading.DownloadStatus);
+            item.PlayStreamType);
+        Assert.Equal(DownloadPhase.Queued, item.CreateTask(DateTimeOffset.UnixEpoch).Phase);
         Assert.Equal(
             content with
             {
@@ -275,9 +275,9 @@ public sealed class DownloadAddOwnerTests : IDisposable
             DownloadContentSelection.None with { Audio = true });
 
         Assert.Equal(DownloadMediaKind.Dash, item.DownloadBase.NeedDownloadContent.MediaKind);
-        Assert.Equal(0, item.Resolution.Id);
-        Assert.Equal(string.Empty, item.VideoCodecName);
-        Assert.Equal(30280, item.AudioCodec.Id);
+        Assert.Equal(0, item.DownloadBase.Resolution.Id);
+        Assert.Equal(string.Empty, item.DownloadBase.VideoCodecName);
+        Assert.Equal(30280, item.DownloadBase.AudioCodec.Id);
     }
 
     [Fact]
@@ -314,9 +314,9 @@ public sealed class DownloadAddOwnerTests : IDisposable
             DownloadContentSelection.None with { Audio = true, Video = true });
 
         Assert.Equal(DownloadMediaKind.Dash, item.DownloadBase.NeedDownloadContent.MediaKind);
-        Assert.Equal(80, item.Resolution.Id);
-        Assert.Equal("H.264/AVC", item.VideoCodecName);
-        Assert.Equal(30280, item.AudioCodec.Id);
+        Assert.Equal(80, item.DownloadBase.Resolution.Id);
+        Assert.Equal("H.264/AVC", item.DownloadBase.VideoCodecName);
+        Assert.Equal(30280, item.DownloadBase.AudioCodec.Id);
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public sealed class DownloadAddOwnerTests : IDisposable
             DownloadContentSelection.None with { Video = true });
 
         Assert.Equal(DownloadMediaKind.Durl, item.DownloadBase.NeedDownloadContent.MediaKind);
-        Assert.Equal(0, item.AudioCodec.Id);
+        Assert.Equal(0, item.DownloadBase.AudioCodec.Id);
         Assert.Contains(
             page.PlaybackAvailability!.Video,
             video => video.StreamKind == PlayUrlStreamKind.Durl);
@@ -387,8 +387,8 @@ public sealed class DownloadAddOwnerTests : IDisposable
             DownloadContentSelection.None with { Video = true });
 
         Assert.Equal(DownloadMediaKind.Durl, item.DownloadBase.NeedDownloadContent.MediaKind);
-        Assert.Equal("H.264/AVC", item.VideoCodecName);
-        Assert.Equal(80, item.Resolution.Id);
+        Assert.Equal("H.264/AVC", item.DownloadBase.VideoCodecName);
+        Assert.Equal(80, item.DownloadBase.Resolution.Id);
     }
 
     public void Dispose()
@@ -399,7 +399,7 @@ public sealed class DownloadAddOwnerTests : IDisposable
         }
     }
 
-    private static DownloadingItem CreateDraft(
+    private static DownloadTaskDraft CreateDraft(
         string directory,
         VideoInfoView video,
         VideoSection section,

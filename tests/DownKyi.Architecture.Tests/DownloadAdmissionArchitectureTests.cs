@@ -59,8 +59,8 @@ public sealed class DownloadAdmissionArchitectureTests
         Assert.Contains("_runtimeAvailability.EnsureAcceptingTasks();", admissionService, StringComparison.Ordinal);
         Assert.Contains("IDownloadTaskLookup", admissionService, StringComparison.Ordinal);
         Assert.Contains("IDownloadHistoryService", admissionService, StringComparison.Ordinal);
-        Assert.Contains("GetUnfinishedByCidAsync", admissionService, StringComparison.Ordinal);
-        Assert.Contains("GetByCidAsync", admissionService, StringComparison.Ordinal);
+        Assert.Contains("GetActiveKeysAsync", admissionService, StringComparison.Ordinal);
+        Assert.Contains("GetCompletedKeysAsync", admissionService, StringComparison.Ordinal);
         Assert.Contains("DuplicateKey.From", admissionService, StringComparison.Ordinal);
         Assert.Contains("_projections.AddDownloadingAsync", admissionService, StringComparison.Ordinal);
         Assert.Contains("_database.ExecuteImmediateTransactionAsync", reservations, StringComparison.Ordinal);

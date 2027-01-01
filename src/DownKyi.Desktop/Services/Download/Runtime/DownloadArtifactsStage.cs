@@ -46,10 +46,10 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
 
         if (context.NeedsDanmaku)
         {
-            await _presenter.ShowDownloadingArtifactAsync(
+            _presenter.ShowDownloadingArtifact(
                 context,
                 "DownloadingDanmaku",
-                cancellationToken).ConfigureAwait(true);
+                cancellationToken);
             var danmakuOutputs = DownloadOutputLayout.GetDanmakuOutputPaths(
                 context.WorkingBasePath,
                 input.DanmakuSettings.OutputFormat);
@@ -83,10 +83,10 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         context.EnsureActive(cancellationToken);
         if (context.NeedsSubtitle)
         {
-            await _presenter.ShowDownloadingArtifactAsync(
+            _presenter.ShowDownloadingArtifact(
                 context,
                 "DownloadingSubtitle",
-                cancellationToken).ConfigureAwait(true);
+                cancellationToken);
             var subtitleResult = await _artifactWriter.DownloadSubtitleAsync(
                 context, GetReusableSubtitles(context), cancellationToken).ConfigureAwait(true);
             if (!subtitleResult.TryGetValue(out var subtitles))
@@ -132,10 +132,10 @@ internal sealed class DownloadArtifactsStage : IDownloadPipelineStage
         DownloadExecutionContext context,
         CancellationToken cancellationToken)
     {
-        await _presenter.ShowDownloadingArtifactAsync(
+        _presenter.ShowDownloadingArtifact(
             context,
             "DownloadingCover",
-            cancellationToken).ConfigureAwait(true);
+            cancellationToken);
         var metadata = context.Input.Metadata;
         var pageCover = new CoverCandidate(
             DownloadArtifactIdentity.PageCoverTransferKey,

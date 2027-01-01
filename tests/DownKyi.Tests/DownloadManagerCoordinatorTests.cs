@@ -124,9 +124,9 @@ public sealed class DownloadManagerCoordinatorTests
             MediaKind = DownloadMediaKind.Durl
         };
         item.DownloadBase.CoverUrl = "https://example.test/cover.jpg";
-        if (sidecars) item.Metadata = new MovieMetadata { Title = "story metadata" };
+        var nfo = sidecars ? new DownloadNfoRequest("story metadata", "", "", [], [], [], null, "", []) : null;
         item.Downloading.PlayStreamType = PlayStreamType.InteractiveVideo;
-        await manager.Storage.AddDownloadingAsync(item, token);
+        await manager.Storage.AddDownloadingAsync(item, nfo, token);
         var taskId = new DownloadTaskId(item.DownloadBase.Id);
         await manager.StateWriter.StartAsync(taskId, token);
         var requestedPlayback = new List<string>();
@@ -453,7 +453,7 @@ public sealed class DownloadManagerCoordinatorTests
         var keys = new TestWbiKeyProvider();
         var writer = new DownloadArtifactWriter(keys, manager.StateWriter, NullLogger<DownloadArtifactWriter>.Instance, api);
         var stage = new InteractiveDownloadStage(api, keys, [], new DownloadArtifactsStage(writer,
-            new DownloadActivityPresenter(manager.Storage, manager.StateWriter)));
+            new DownloadActivityPresenter(manager.Storage)));
         var execution = new DownloadExecutionContextFactory(manager.Storage, settings.Store, manager.Staging).Create(id);
         var failure = await stage.ExecuteAsync(execution, token);
         Assert.Equal(DownKyi.Domain.Results.OperationErrorKind.Network, failure.Error!.Kind);
@@ -616,7 +616,7 @@ public sealed class DownloadManagerCoordinatorTests
             _ => new DownloadRetryPolicyTests.StubAddressResolver(
                 new DownloadAddressAccepted(server.Url, new DownloadRequestHeaders([], "test", false)), addresses));
         var resolver = new DownloadPlaybackResolver(new TestWbiKeyProvider(), TimeProvider.System, api);
-        var presenter = new DownloadActivityPresenter(manager.Storage, manager.StateWriter);
+        var presenter = new DownloadActivityPresenter(manager.Storage);
         var resolve = new ResolvePlaybackStage(new TestDesktopInteractionContext().Notifications, presenter, resolver, logger);
         var media = new DownloadMediaStage(manager.Storage, manager.StateWriter,
             new DownloadTransferArtifactInvalidator(manager.StateWriter, NullLogger<DownloadTransferArtifactInvalidator>.Instance),
@@ -991,9 +991,10 @@ public sealed class DownloadManagerCoordinatorTests
     {
         using var context = new CoordinatorContext();
         var item = context.CreateDownloadingItem("delete-retry", DownloadStatus.WaitForDownload);
-        item.Downloading.DownloadFiles["video"] = "delete-retry.mp4";
         context.State.AddDownloading(item);
         await context.Storage.AddDownloadingAsync(item, TestContext.Current.CancellationToken);
+        await context.StateWriter.RecordTransferFileAsync(new DownloadTaskId(item.DownloadBase.Id),
+            "video", "delete-retry.mp4", TestContext.Current.CancellationToken);
         await context.StateWriter.CancelAsync(
             new DownloadTaskId(item.DownloadBase.Id),
             TestContext.Current.CancellationToken);
@@ -1017,9 +1018,10 @@ public sealed class DownloadManagerCoordinatorTests
         using var context = new CoordinatorContext();
         var item = context.CreateDownloadingItem("delete-complete", DownloadStatus.WaitForDownload);
         item.DownloadBase.NeedDownloadContent = DownloadContentSelection.None;
-        item.Downloading.DownloadFiles["video"] = "delete-complete.mp4";
         context.State.AddDownloading(item);
         await context.Storage.AddDownloadingAsync(item, TestContext.Current.CancellationToken);
+        await context.StateWriter.RecordTransferFileAsync(new DownloadTaskId(item.DownloadBase.Id),
+            "video", "delete-complete.mp4", TestContext.Current.CancellationToken);
         var media = context.CreateFile("delete-complete.mp4", "partial media");
         var sidecar = context.CreateFile("delete-complete.mp4.legacy-partial", "resume state");
 
@@ -1170,9 +1172,10 @@ public sealed class DownloadManagerCoordinatorTests
     {
         using var context = new CoordinatorContext();
         var item = context.CreateDownloadingItem("delete-canceled", DownloadStatus.WaitForDownload);
-        item.Downloading.DownloadFiles["video"] = "delete-canceled.mp4";
         context.State.AddDownloading(item);
         await context.Storage.AddDownloadingAsync(item, TestContext.Current.CancellationToken);
+        await context.StateWriter.RecordTransferFileAsync(new DownloadTaskId(item.DownloadBase.Id),
+            "video", "delete-canceled.mp4", TestContext.Current.CancellationToken);
         var media = context.CreateFile("delete-canceled.mp4", "partial media");
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
@@ -1340,6 +1343,11 @@ public sealed class DownloadManagerCoordinatorTests
             "part", "00:01", "avc1", 80, "1080P", "AAC", null, [], index, "finished", null)).ToArray();
         foreach (var record in records)
             Assert.True((await context.Store.AddHistoryAsync(record, TestContext.Current.CancellationToken)).IsSuccess);
+
+        await context.Coordinator.LoadDownloadedCountAsync();
+        Assert.Equal("100+", context.State.DownloadedCountDisplay);
+        Assert.False(context.State.IsDownloadedHistoryLoaded);
+        Assert.Empty(context.State.Downloaded);
 
         await context.Coordinator.LoadDownloadedHistoryAsync();
         Assert.Equal(records.Take(100).Select(record => record.Id), context.State.Downloaded.Select(item => item.HistoryRecord.Id));

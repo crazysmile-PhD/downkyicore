@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using DownKyi.Core.BiliApi.VideoStream;
 
 namespace DownKyi.Models;
@@ -6,11 +5,6 @@ namespace DownKyi.Models;
 internal class Downloading
 {
     public string Id { get; set; } = null!;
-
-
-    public IDictionary<string, string> DownloadFiles { get; internal set; } = new Dictionary<string, string>();
-
-    public IList<string> DownloadedFiles { get; internal set; } = new List<string>();
 
     public PlayStreamType PlayStreamType { get; set; }
 
