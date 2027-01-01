@@ -319,6 +319,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
                 var reset = !_downloadLists.IsDownloadedHistoryLoaded || _loadedHistorySort != sort;
                 if (!reset && (!loadMore || _historyCursor == null)) return;
                 read = new HistoryRead(
+                    _downloadLists.UnloadedCompletions,
                     _storage.GetDownloadedPageAsync(reset ? null : _historyCursor, DownloadListState.HistoryPageSize, sort, cancellationToken),
                     _historyGeneration, ++_historyReadVersion, sort, reset, precedingIds);
                 _downloadedHistoryRead = read;
@@ -335,11 +336,12 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
                 {
                     if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0
                         || read.Generation != _historyGeneration || read.Sort != _downloadLists.FinishedSort
-                        || read.Version <= _appliedHistoryReadVersion) return;
+                        || read.Version <= _appliedHistoryReadVersion
+                        || read.UnloadedCompletions != _downloadLists.UnloadedCompletions) return;
                     var items = page.Items.Select(DownloadTaskProjectionMapper.ToDownloadedItem).ToArray();
                     _appliedHistoryReadVersion = read.Version;
                     if (read.Reset) _downloadLists.ReplaceDownloadedHistoryPage(items, read.PrecedingIds);
-                    else foreach (var item in items) _downloadLists.AddDownloaded(item);
+                    else _downloadLists.AppendDownloadedHistoryPage(items);
                     _historyCursor = page.NextCursor;
                     _loadedHistorySort = read.Sort;
                     _downloadLists.HasMoreDownloadedHistory = page.NextCursor != null;
@@ -478,6 +480,6 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         return new DownloadTaskId(item.DownloadBase.Id);
     }
 
-    private sealed record HistoryRead(Task<DownloadHistoryPage> Task, long Generation, long Version,
+    private sealed record HistoryRead(long UnloadedCompletions, Task<DownloadHistoryPage> Task, long Generation, long Version,
         DownloadFinishedSort Sort, bool Reset, IReadOnlySet<string> PrecedingIds);
 }

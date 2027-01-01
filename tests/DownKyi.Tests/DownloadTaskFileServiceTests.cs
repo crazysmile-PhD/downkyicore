@@ -381,7 +381,8 @@ public sealed class DownloadTaskFileServiceTests : IDisposable
             }
             else
             {
-                Assert.Single(lists.Downloaded);
+                Assert.Empty(lists.Downloaded);
+                Assert.Equal("1", lists.DownloadedCountDisplay);
                 Assert.Null(await tasks.FindAsync(taskId, token));
                 var completed = Assert.Single(await history.GetByCidAsync(2, token));
                 Assert.Equal(taskId, completed.Id);

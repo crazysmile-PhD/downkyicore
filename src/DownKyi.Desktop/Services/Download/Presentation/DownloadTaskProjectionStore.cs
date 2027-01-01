@@ -130,23 +130,6 @@ internal sealed class DownloadTaskProjectionStore : IDisposable, IAsyncDisposabl
         return page;
     }
 
-    public async Task<IReadOnlyList<DownloadedItem>> GetDownloadedAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var items = new List<DownloadedItem>();
-        DownloadHistoryCursor? cursor = null;
-        do
-        {
-            var page = await GetDownloadedPageAsync(cursor, 500, cancellationToken)
-                .ConfigureAwait(false);
-            items.AddRange(page.Items.Select(DownloadTaskProjectionMapper.ToDownloadedItem));
-            cursor = page.NextCursor;
-        }
-        while (cursor != null);
-
-        return items;
-    }
-
     internal async Task ApplyHistoryMutationAsync(Func<Task> change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(change);

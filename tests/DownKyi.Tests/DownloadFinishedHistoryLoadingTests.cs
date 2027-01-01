@@ -216,7 +216,9 @@ public sealed class DownloadFinishedHistoryLoadingTests
 
         private async Task LoadCoreAsync()
         {
-            state.LoadDownloadedHistory(await readHistory().ConfigureAwait(true));
+            var items = await readHistory().ConfigureAwait(true);
+            if (!state.IsDownloadedHistoryLoaded)
+                state.ReplaceDownloadedHistoryPage(items, state.CaptureDownloadedIds());
         }
     }
 

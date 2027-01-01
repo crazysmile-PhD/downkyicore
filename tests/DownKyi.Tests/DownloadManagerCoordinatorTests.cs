@@ -735,6 +735,8 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.Equal("original media", await File.ReadAllTextAsync(media, token));
         if (coverState is "missing" or "valid")
         {
+            Assert.Empty(manager.State.Downloaded);
+            await manager.Coordinator.LoadDownloadedHistoryAsync();
             var history = Assert.Single(manager.State.Downloaded).HistoryRecord;
             Assert.Equal(media, history.PublishedArtifacts["media"]);
             Assert.Equal(cover, history.PublishedArtifacts["cover"]);
@@ -1270,8 +1272,8 @@ public sealed class DownloadManagerCoordinatorTests
             TestContext.Current.CancellationToken);
 
         Assert.Empty(context.State.Downloaded);
-        Assert.Empty(await context.Storage.GetDownloadedAsync(
-            TestContext.Current.CancellationToken));
+        Assert.Empty((await context.Storage.GetDownloadedPageAsync(
+            null, 1, TestContext.Current.CancellationToken)).Items);
     }
 
     [Fact]
@@ -1334,16 +1336,25 @@ public sealed class DownloadManagerCoordinatorTests
             item => item.HistoryRecord.Id == new DownloadTaskId("history-after-load"));
     }
 
-    [Fact]
-    public async Task HistoryLoadsBoundedPagesAndChangingSortReloadsTheGlobalFirstPage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoryLoadsBoundedPagesAndChangingSortReloadsTheGlobalFirstPage(bool background)
     {
         using var context = new CoordinatorContext();
         var records = Enumerable.Range(0, 205).Select(index => new DownloadHistoryRecord(
             new DownloadTaskId($"history-{index:D3}"), index + 1, 0, index % 3, $"Title-{index % 5}",
             "part", "00:01", "avc1", 80, "1080P", "AAC", null, [], index, "finished", null)).ToArray();
+        if (background) await context.Coordinator.LoadDownloadedCountAsync();
+        var events = new List<NotifyCollectionChangedEventArgs>();
+        ((INotifyCollectionChanged)context.State.Downloaded).CollectionChanged += (_, e) => events.Add(e);
         foreach (var record in records)
+        {
             Assert.True((await context.Store.AddHistoryAsync(record, TestContext.Current.CancellationToken)).IsSuccess);
+            if (background) Assert.True(context.State.TryCountUnloadedCompletion());
+        }
 
+        Assert.Empty(events);
         await context.Coordinator.LoadDownloadedCountAsync();
         Assert.Equal("100+", context.State.DownloadedCountDisplay);
         Assert.False(context.State.IsDownloadedHistoryLoaded);
@@ -1354,21 +1365,57 @@ public sealed class DownloadManagerCoordinatorTests
         Assert.Equal("100+", context.State.DownloadedCountDisplay);
         Assert.Equal(records[^1].Id, Assert.Single(await context.Store.GetHistoryByCidAsync(
             records[^1].Cid, TestContext.Current.CancellationToken)).Id);
+        events.Clear();
         await context.Coordinator.LoadMoreDownloadedHistoryAsync();
         Assert.Equal(200, context.State.Downloaded.Count);
+        var append = Assert.Single(events);
+        Assert.Equal(NotifyCollectionChangedAction.Add, append.Action);
+        Assert.Equal(100, append.NewStartingIndex);
+        Assert.Equal(100, append.NewItems?.Count);
+        Assert.Equal("200+", context.State.DownloadedCountDisplay);
         await context.Coordinator.LoadMoreDownloadedHistoryAsync();
         Assert.Equal(205, context.State.Downloaded.Count);
         Assert.False(context.State.HasMoreDownloadedHistory);
 
-        context.State.SortDownloaded(DownloadFinishedSort.DownloadDesc);
+        Assert.Equal("205", context.State.DownloadedCountDisplay);
+        Assert.Equal(records.Select(record => record.Id), context.State.Downloaded.Select(item => item.HistoryRecord.Id));
+        events.Clear();
+        context.State.RequestDownloadedSort(DownloadFinishedSort.DownloadDesc);
+        Assert.Empty(events);
         await context.Coordinator.LoadDownloadedHistoryAsync();
+        Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(events).Action);
         Assert.Equal(records.Reverse().Take(100).Select(record => record.Id),
             context.State.Downloaded.Select(item => item.HistoryRecord.Id));
-        context.State.SortDownloaded(DownloadFinishedSort.Number);
+        context.State.RequestDownloadedSort(DownloadFinishedSort.Number);
         await context.Coordinator.LoadDownloadedHistoryAsync();
         Assert.Equal(records.OrderBy(record => record.MainTitle, StringComparer.Ordinal).ThenBy(record => record.Order)
             .ThenBy(record => record.Id.Value, StringComparer.Ordinal).Take(100).Select(record => record.Id),
             context.State.Downloaded.Select(item => item.HistoryRecord.Id));
+    }
+
+    [Fact]
+    public async Task CompletionDuringFirstReadInvalidatesTheOldPageWithoutLosingTheNewRecord()
+    {
+        var dispatcher = new BlockingUiDispatcher();
+        using var context = new CoordinatorContext(uiDispatcher: dispatcher);
+        var token = TestContext.Current.CancellationToken;
+        var load = context.Coordinator.LoadDownloadedHistoryAsync();
+        await dispatcher.Invoked.WaitAsync(token);
+        try
+        {
+            var record = new DownloadHistoryRecord(new DownloadTaskId("during-read"), 1, 0, 1, "Title",
+                "part", "00:01", "avc1", 80, "1080P", "AAC", null, [], 10, "finished", null);
+            Assert.True((await context.Store.AddHistoryAsync(record, token)).IsSuccess);
+            Assert.True(context.State.TryCountUnloadedCompletion());
+            Assert.Empty(context.State.Downloaded);
+        }
+        finally
+        {
+            dispatcher.Release();
+        }
+        await load.WaitAsync(token);
+        Assert.Equal("during-read", Assert.Single(context.State.Downloaded).HistoryRecord.Id.Value);
+        Assert.Equal("1", context.State.DownloadedCountDisplay);
     }
 
     [Fact]

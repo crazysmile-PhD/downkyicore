@@ -303,7 +303,8 @@ public sealed class DownloadPipelineCommitBoundaryTests
     public async Task CommittedCompletionCleansOnlyTransferInputsAndSidecars()
     {
         using var harness = await CommitBoundaryHarness.CreateAsync().ConfigureAwait(true);
-        harness.Lists.SortDownloaded(DownloadFinishedSort.DownloadDesc);
+        harness.Lists.RequestDownloadedSort(DownloadFinishedSort.DownloadDesc);
+        harness.Lists.ReplaceDownloadedHistoryPage([], harness.Lists.CaptureDownloadedIds());
         var resets = 0;
         ((INotifyCollectionChanged)harness.Lists.Downloaded).CollectionChanged += (_, args) =>
         {

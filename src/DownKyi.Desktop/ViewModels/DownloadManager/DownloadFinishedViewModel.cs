@@ -60,7 +60,7 @@ internal class DownloadFinishedViewModel : ViewModelBase
             DownloadFinishedSort.Number => 2,
             _ => 0
         };
-        _downloadLists.SortDownloaded(finishedSort);
+        _downloadLists.RequestDownloadedSort(finishedSort);
     }
 
     #region 命令申明
@@ -75,25 +75,14 @@ internal class DownloadFinishedViewModel : ViewModelBase
             return;
         }
 
-        switch (index)
+        var sort = index switch
         {
-            case 0:
-                _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadAsc);
-                SetDownloadFinishedSort(DownloadFinishedSort.DownloadAsc);
-                break;
-            case 1:
-                _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadDesc);
-                SetDownloadFinishedSort(DownloadFinishedSort.DownloadDesc);
-                break;
-            case 2:
-                _downloadLists.SortDownloaded(DownloadFinishedSort.Number);
-                SetDownloadFinishedSort(DownloadFinishedSort.Number);
-                break;
-            default:
-                _downloadLists.SortDownloaded(DownloadFinishedSort.DownloadAsc);
-                SetDownloadFinishedSort(DownloadFinishedSort.DownloadAsc);
-                break;
-        }
+            1 => DownloadFinishedSort.DownloadDesc,
+            2 => DownloadFinishedSort.Number,
+            _ => DownloadFinishedSort.DownloadAsc
+        };
+        _downloadLists.RequestDownloadedSort(sort);
+        SetDownloadFinishedSort(sort);
         RunFireAndForget(EnsureDownloadedHistoryLoadedAsync(), nameof(EnsureDownloadedHistoryLoadedAsync), _logger);
     }
 

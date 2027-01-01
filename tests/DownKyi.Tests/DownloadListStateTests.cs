@@ -18,7 +18,7 @@ public sealed class DownloadListStateTests
         state.AddDownloaded(later);
         state.AddDownloaded(earlier);
 
-        state.SortDownloaded(DownloadFinishedSort.DownloadAsc);
+        state.RequestDownloadedSort(DownloadFinishedSort.DownloadAsc);
 
         Assert.Same(collection, state.Downloaded);
         Assert.Equal([earlier, later], state.Downloaded);
@@ -35,7 +35,9 @@ public sealed class DownloadListStateTests
         state.AddDownloaded(otherTitle);
         state.AddDownloaded(firstEpisode);
 
-        state.SortDownloaded(DownloadFinishedSort.Number);
+        state.RequestDownloadedSort(DownloadFinishedSort.Number);
+        Assert.Equal([secondEpisode, firstEpisode, otherTitle], state.Downloaded);
+        state.ReplaceDownloadedHistoryPage([otherTitle, firstEpisode, secondEpisode], state.CaptureDownloadedIds());
 
         Assert.Equal([otherTitle, firstEpisode, secondEpisode], state.Downloaded);
     }
@@ -72,15 +74,15 @@ public sealed class DownloadListStateTests
     {
         ArgumentNullException.ThrowIfNull(expectedIds);
         var state = new DownloadListState();
-        state.LoadDownloadedHistory([
-            CreateDownloadedItem("B", 2, 20), CreateDownloadedItem("A", 1, 10)]);
-        state.SortDownloaded(sort);
+        state.RequestDownloadedSort(sort);
+        state.ReplaceDownloadedHistoryPage([
+            CreateDownloadedItem("B", 2, 20), CreateDownloadedItem("A", 1, 10)], state.CaptureDownloadedIds());
         var changes = new List<NotifyCollectionChangedAction>();
         ((INotifyCollectionChanged)state.Downloaded).CollectionChanged += (_, args) => changes.Add(args.Action);
 
         state.AddDownloaded(CreateDownloadedItem("C", 3, 15));
         state.AddDownloaded(CreateDownloadedItem("C", 3, 99));
-        state.SortDownloaded(sort);
+        state.RequestDownloadedSort(sort);
 
         Assert.Equal(expectedIds.Split(','), state.Downloaded.Select(item => item.DownloadBase.Id));
         Assert.Equal([NotifyCollectionChangedAction.Add], changes);
@@ -95,7 +97,7 @@ public sealed class DownloadListStateTests
         var removed = CreateDownloadedItem("removed", 3, 30);
         state.AddDownloaded(first);
         state.RemoveDownloaded(removed);
-        state.LoadDownloadedHistory([first, first, second, removed]);
+        state.ReplaceDownloadedHistoryPage([first, first, second, removed], state.CaptureDownloadedIds());
         Assert.Equal([second, first], state.Downloaded);
         state.AddDownloaded(second);
         Assert.Equal(2, state.Downloaded.Count);
@@ -105,6 +107,28 @@ public sealed class DownloadListStateTests
         state.AddDownloaded(CreateDownloadedItem("new", 4, 40));
 
         Assert.Equal("new-4", Assert.Single(state.Downloaded).DownloadBase.Id);
+    }
+
+    [Fact]
+    public void LatePageSkipsRemovedAndLiveItemsAndPreservesCurrentOrderUntilSortArrives()
+    {
+        var state = new DownloadListState();
+        var first = CreateDownloadedItem("Z", 1, 10);
+        var last = CreateDownloadedItem("B", 2, 30);
+        var live = CreateDownloadedItem("C", 3, 20);
+        var removed = CreateDownloadedItem("D", 4, 40);
+        state.ReplaceDownloadedHistoryPage([first], state.CaptureDownloadedIds());
+        state.AddDownloaded(live);
+        state.RemoveDownloaded(removed);
+        state.AppendDownloadedHistoryPage([live, last, removed]);
+        Assert.Equal([first, live, last], state.Downloaded);
+        var oldIds = state.CaptureDownloadedIds();
+        state.RequestDownloadedSort(DownloadFinishedSort.Number);
+        var during = CreateDownloadedItem("A", 5, 25);
+        state.AddDownloaded(during);
+        Assert.Equal([first, live, during, last], state.Downloaded);
+        state.ReplaceDownloadedHistoryPage([last, live, first], oldIds);
+        Assert.Equal([during, last, live, first], state.Downloaded);
     }
 
     private static DownloadedItem CreateDownloadedItem(

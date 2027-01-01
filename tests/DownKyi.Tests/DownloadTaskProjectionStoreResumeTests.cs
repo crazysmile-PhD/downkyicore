@@ -468,8 +468,8 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
             reopenedClock);
         var startup = await reopened.GetDownloadingStateAsync(TestContext.Current.CancellationToken);
         Assert.Empty(startup.Projections);
-        var restored = Assert.Single(
-            await reopened.GetDownloadedAsync(TestContext.Current.CancellationToken));
+        var page = await reopened.GetDownloadedPageAsync(null, 1, TestContext.Current.CancellationToken);
+        var restored = DownloadTaskProjectionMapper.ToDownloadedItem(Assert.Single(page.Items));
         Assert.Equal("complete-task-01", restored.DownloadBase.Id);
         Assert.Equal(1234, restored.Downloaded.FinishedTimestamp);
     }

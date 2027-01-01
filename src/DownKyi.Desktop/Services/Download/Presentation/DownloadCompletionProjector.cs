@@ -30,11 +30,13 @@ internal sealed class DownloadCompletionProjector
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(completedTask);
-        var downloadedItem = DownloadTaskProjectionMapper.ToDownloadedItem(
-            DownloadHistoryRecord.FromCompletedTask(completedTask));
         return _uiDispatcher.InvokeAsync(() =>
         {
-            _downloadLists.AddDownloaded(downloadedItem);
+            if (!_downloadLists.TryCountUnloadedCompletion())
+            {
+                _downloadLists.AddDownloaded(DownloadTaskProjectionMapper.ToDownloadedItem(
+                    DownloadHistoryRecord.FromCompletedTask(completedTask)));
+            }
             if (_projectionStore.TryRemoveDownloadingProjection(context.TaskId, out var downloadingItem))
             {
                 _downloadLists.RemoveDownloading(downloadingItem);
