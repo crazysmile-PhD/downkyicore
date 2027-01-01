@@ -171,7 +171,7 @@ public sealed class StartupDiagnosticsDialogLayoutTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            Assert.Equal("已导入 2 条下载记录。另有 1 条因数据不完整而无法导入。旧数据库已保留在原位置。", viewModel.Message);
+            Assert.Equal("已导入 2 条下载记录。另有 1 条因数据不完整或损坏而无法导入。旧数据库已保留在原位置。", viewModel.Message);
             Assert.False(viewModel.IsProgressVisible);
             var loading = Assert.Single(view.GetVisualDescendants().OfType<DownKyi.CustomControl.Loading>());
             Assert.False(loading.IsActive);

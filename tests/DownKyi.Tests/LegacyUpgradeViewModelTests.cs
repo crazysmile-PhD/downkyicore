@@ -212,7 +212,7 @@ public sealed class LegacyUpgradeViewModelTests
         Assert.False(viewModel.IsMigrationActive);
         Assert.False(viewModel.IsProgressVisible);
         Assert.True(viewModel.CanCloseDialog());
-        Assert.Equal("已导入 12 条下载记录。另有 3 条因数据不完整而无法导入。旧数据库已保留在原位置。", viewModel.Message);
+        Assert.Equal("已导入 12 条下载记录。另有 3 条因数据不完整或损坏而无法导入。旧数据库已保留在原位置。", viewModel.Message);
 
         viewModel.RequestCancelMigrationCommand.Execute(null);
 

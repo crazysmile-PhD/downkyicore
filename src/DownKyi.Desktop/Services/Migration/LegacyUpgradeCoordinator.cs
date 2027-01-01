@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Formats.Nrbf;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -51,8 +50,6 @@ internal interface ILegacyUpgradeCoordinator
 internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
 {
     private readonly LoginHelper _loginHelper;
-
-    private const int BatchSize = 200;
     private readonly IDownloadHistoryService _history;
     private readonly IClock _clock;
     private readonly ILogger<LegacyUpgradeCoordinator> _logger;
@@ -153,10 +150,10 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                     return new LegacyUpgradeResult(LegacyUpgradeOutcome.NoMigration);
                 }
 
-                var (records, skipped) = ReadLegacyRecords(database, cancellationToken);
+                var (records, skipped) = ReadLegacyRecords(database, _clock.UtcNow, cancellationToken);
                 if (records.Count == 0)
                 {
-                    throw new InvalidDataException($"All {skipped} legacy downloads are missing history or detail data.");
+                    throw new InvalidDataException($"None of the {skipped} legacy download records could be decoded.");
                 }
 
                 await PersistRecordsAsync(records, progress, cancellationToken).ConfigureAwait(false);
@@ -165,7 +162,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 if (skipped > 0)
                 {
                     SqliteDatabase.RecordMigration(partialReceipt);
-                    _logger.LogWarningMessage($"Legacy download import preserved the source. Imported {imported}, missing data for {skipped}.");
+                    _logger.LogWarningMessage($"Legacy download import preserved the source. Imported {imported}, skipped {skipped} incomplete or invalid records.");
                     return new LegacyUpgradeResult(LegacyUpgradeOutcome.PartiallyCompleted,
                         ImportedCount: imported, SkippedCount: skipped);
                 }
@@ -381,11 +378,13 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         return hasDownloads;
     }
 
-    private static (Dictionary<string, DownloadedWithData> Records, int Skipped) ReadLegacyRecords(
+    private static (List<DownloadHistoryRecord> Records, int Skipped) ReadLegacyRecords(
         SqliteDatabase database,
+        DateTimeOffset migratedAtUtc,
         CancellationToken cancellationToken)
     {
-        var records = new Dictionary<string, DownloadedWithData>(StringComparer.Ordinal);
+        var records = new List<DownloadHistoryRecord>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var skipped = 0;
         database.ExecuteQuery(
             command => command.CommandText = """
@@ -395,106 +394,98 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 """,
             reader =>
             {
+                var idColumn = reader.GetOrdinal("id");
                 var historyColumn = reader.GetOrdinal("downloaded_data");
                 var detailColumn = reader.GetOrdinal("download_base_data");
                 while (reader.Read())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (reader.IsDBNull(historyColumn) || reader.IsDBNull(detailColumn))
+                    if (reader.GetValue(idColumn) is not string id || string.IsNullOrWhiteSpace(id))
                     {
                         skipped++;
                         continue;
                     }
 
-                    using var stream = new MemoryStream(reader.GetFieldValue<byte[]>(historyColumn));
-                    var record = NrbfDecoder.DecodeClassRecord(stream);
-                    if (!record.TypeNameMatches(typeof(Downloaded)))
+                    if (!seen.Add(id))
                     {
-                        throw new InvalidDataException("不支持的旧下载记录格式");
+                        throw new InvalidDataException("Duplicate legacy download identifiers make the history ambiguous.");
                     }
 
-                    var id = reader.GetString(reader.GetOrdinal("id"));
-                    records[id] = new DownloadedWithData(
-                        new Downloaded
-                        {
-                            Id = id,
-                            MaxSpeedDisplay = record.GetString($"<{nameof(Downloaded.MaxSpeedDisplay)}>k__BackingField"),
-                            FinishedTime = record.GetString($"<{nameof(Downloaded.FinishedTime)}>k__BackingField") ?? string.Empty,
-                            FinishedTimestamp = record.GetInt64($"<{nameof(Downloaded.FinishedTimestamp)}>k__BackingField")
-                        },
-                        reader.GetFieldValue<byte[]>(detailColumn));
+                    if (reader.GetValue(historyColumn) is not byte[] history ||
+                        reader.GetValue(detailColumn) is not byte[] detail)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    try
+                    {
+                        var downloaded = ConvertDownload(id, history, detail);
+                        records.Add(DownloadHistoryRecord.FromCompletedTask(
+                            LegacyDownloadHistoryTaskFactory.Create(downloaded, migratedAtUtc)));
+                    }
+                    catch (Exception exception) when (IsLegacyRecordException(exception) ||
+                        exception is EndOfStreamException or InvalidOperationException or OverflowException)
+                    {
+                        skipped++;
+                    }
                 }
             });
         return (records, skipped);
     }
 
-    private async Task PersistRecordsAsync(
-        Dictionary<string, DownloadedWithData> records,
+    internal async Task PersistRecordsAsync(
+        IReadOnlyCollection<DownloadHistoryRecord> records,
         IProgress<LegacyUpgradeProgress> progress,
         CancellationToken cancellationToken)
     {
-        var batch = new List<DownloadHistoryRecord>(Math.Min(BatchSize, records.Count));
-        var visited = 0;
-        foreach (var item in records.Values)
+        var persisted = 0;
+        var lastPercent = 0;
+        foreach (var history in records)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            visited++;
-            var downloaded = ConvertDownload(item);
-            batch.Add(DownloadHistoryRecord.FromCompletedTask(
-                LegacyDownloadHistoryTaskFactory.Create(downloaded, _clock.UtcNow)));
-
-            if (batch.Count >= BatchSize)
-            {
-                await PersistBatchAsync(batch, cancellationToken).ConfigureAwait(false);
-                batch.Clear();
-            }
-
-            var percent = records.Count == 0 ? 100 : visited / (double)records.Count * 100;
-            progress.Report(new LegacyUpgradeProgress(
-                DictionaryResource.Format("MigrationDownloadProgress", "正在迁移下载信息({0}/{1})", visited, records.Count),
-                percent));
-        }
-
-        if (batch.Count > 0)
-        {
-            await PersistBatchAsync(batch, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    internal async Task PersistBatchAsync(
-        IEnumerable<DownloadHistoryRecord> batch,
-        CancellationToken cancellationToken)
-    {
-        foreach (var history in batch)
-        {
             var result = await _history.AddAsync(history, cancellationToken).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
                 throw new InvalidOperationException(result.Error?.Message ?? "Download storage operation failed.");
             }
+
+            persisted++;
+            var percent = (int)(persisted * 100L / records.Count);
+            if (percent == lastPercent || percent == 100) continue;
+            lastPercent = percent;
+            progress.Report(new LegacyUpgradeProgress(
+                DictionaryResource.Format("MigrationDownloadProgress", "正在迁移下载信息({0}/{1})", persisted, records.Count),
+                percent));
         }
     }
 
-    private static Downloaded ConvertDownload(DownloadedWithData item)
+    private static ClassRecord ReadRecord<T>(byte[] data)
     {
-        using var stream = new MemoryStream(item.DownloadBaseData);
+        using var stream = new MemoryStream(data, writable: false);
         var record = NrbfDecoder.DecodeClassRecord(stream);
-        if (!record.TypeNameMatches(typeof(DownloadBase)))
+        if (!record.TypeNameMatches(typeof(T)))
         {
-            throw new InvalidDataException("不支持的旧下载详情格式");
+            throw new InvalidDataException("Unsupported legacy download record type.");
         }
+        return record;
+    }
 
+    private static Downloaded ConvertDownload(string id, byte[] historyData, byte[] detailData)
+    {
+        var history = ReadRecord<Downloaded>(historyData);
+        var record = ReadRecord<DownloadBase>(detailData);
         var needDownloadContentRecord = record.GetClassRecord(
             $"<{nameof(DownloadBase.NeedDownloadContent)}>k__BackingField");
         return new Downloaded
         {
-            Id = item.Downloaded.Id,
-            MaxSpeedDisplay = item.Downloaded.MaxSpeedDisplay,
-            FinishedTime = item.Downloaded.FinishedTime,
-            FinishedTimestamp = item.Downloaded.FinishedTimestamp,
+            Id = id,
+            MaxSpeedDisplay = history.GetString($"<{nameof(Downloaded.MaxSpeedDisplay)}>k__BackingField"),
+            FinishedTime = ReadString(history, nameof(Downloaded.FinishedTime)),
+            FinishedTimestamp = history.GetInt64($"<{nameof(Downloaded.FinishedTimestamp)}>k__BackingField"),
             DownloadBase = new DownloadBase
             {
-                Id = item.Downloaded.Id,
+                Id = id,
                 NeedDownloadContent = needDownloadContentRecord == null
                     ? DownloadContentSelection.None
                     : DownloadContentSelection.FromLegacyMap(
@@ -569,6 +560,4 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             or ArgumentException or KeyNotFoundException or NotSupportedException
             or System.Runtime.Serialization.SerializationException or System.Text.Json.JsonException;
     }
-
-    private sealed record DownloadedWithData(Downloaded Downloaded, byte[] DownloadBaseData);
 }

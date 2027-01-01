@@ -67,7 +67,7 @@ public sealed class LegacyUpgradeCoordinatorTests
             return Task.FromResult(OperationResult.Success());
         });
 
-        await CreateCoordinator(history).PersistBatchAsync(records, cancellationToken);
+        await CreateCoordinator(history).PersistRecordsAsync(records, new Progress<LegacyUpgradeProgress>(), cancellationToken);
 
         Assert.Equal(records, written);
     }
@@ -86,9 +86,9 @@ public sealed class LegacyUpgradeCoordinatorTests
         });
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CreateCoordinator(history).PersistBatchAsync(
+            CreateCoordinator(history).PersistRecordsAsync(
                 [CreateHistory("first"), CreateHistory("failed"), CreateHistory("remaining")],
-                TestContext.Current.CancellationToken));
+                new Progress<LegacyUpgradeProgress>(), TestContext.Current.CancellationToken));
 
         Assert.Equal("History write failed.", failure.Message);
         Assert.True(LegacyUpgradeCoordinator.IsMigrationException(failure));
@@ -109,8 +109,8 @@ public sealed class LegacyUpgradeCoordinatorTests
         });
 
         var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            CreateCoordinator(history).PersistBatchAsync(
-                [CreateHistory("canceled"), CreateHistory("remaining")], cancellation.Token));
+            CreateCoordinator(history).PersistRecordsAsync(
+                [CreateHistory("canceled"), CreateHistory("remaining")], new Progress<LegacyUpgradeProgress>(), cancellation.Token));
 
         Assert.Equal(cancellation.Token, failure.CancellationToken);
         Assert.False(LegacyUpgradeCoordinator.IsMigrationException(failure));

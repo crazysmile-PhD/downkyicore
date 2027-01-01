@@ -591,7 +591,7 @@
     <system:String x:Key="MigrationContinue">Continue migration</system:String>
     <system:String x:Key="MigrationInProgress">Migrating data. To stop, select “Cancel migration”.</system:String>
     <system:String x:Key="MigrationDownloadComplete">Download information migration completed</system:String>
-    <system:String x:Key="MigrationDownloadPartial">DownKyi imported {0} of your download records. It skipped {1} because some details were missing. The old database remains in place.</system:String>
+    <system:String x:Key="MigrationDownloadPartial">DownKyi imported {0} of your download records. It skipped {1} because some data was missing or damaged. The old database remains in place.</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">Data migration failed. Check the logs.</system:String>
     <system:String x:Key="MigrationRestartFailed">Could not restart the app. Check the logs.</system:String>
     <system:String x:Key="OpenVideoFailed">Could not open the video file</system:String>
