@@ -46,6 +46,37 @@ public sealed class DownloadFinishedHistoryLoadingTests
     }
 
     [Fact]
+    public void PrefetchWaitsForTheCurrentPageAndIgnoresHiddenAndExhaustedHistory()
+    {
+        var state = new DownloadListState();
+        state.ReplaceDownloadedHistoryPage([], state.CaptureDownloadedIds());
+        state.HasMoreDownloadedHistory = true;
+        var page = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new RecordingCoordinator(state, () => throw new InvalidOperationException())
+        {
+            NextPage = page.Task
+        };
+        using var settings = new TestSettingsStore();
+        using var viewModel = CreateViewModel(
+            new TestDesktopInteractionContext(), state, settings.Store, coordinator);
+        var navigation = CreateNavigationContext();
+        viewModel.LoadMoreHistoryCommand.Execute(null);
+        Assert.Equal(0, coordinator.LoadMoreCalls);
+        viewModel.OnNavigatedTo(navigation);
+        viewModel.LoadMoreHistoryCommand.Execute(null);
+        viewModel.LoadMoreHistoryCommand.Execute(null);
+        Assert.Equal(1, coordinator.LoadMoreCalls);
+        page.SetResult();
+        state.HasMoreDownloadedHistory = false;
+        viewModel.LoadMoreHistoryCommand.Execute(null);
+        Assert.Equal(1, coordinator.LoadMoreCalls);
+        state.HasMoreDownloadedHistory = true;
+        viewModel.OnNavigatedFrom(navigation);
+        viewModel.LoadMoreHistoryCommand.Execute(null);
+        Assert.Equal(1, coordinator.LoadMoreCalls);
+    }
+
+    [Fact]
     public async Task LeavingPageDoesNotCancelTheInitialHistoryPageLoad()
     {
         var history = new TaskCompletionSource<IReadOnlyList<DownloadedItem>>(
@@ -198,7 +229,15 @@ public sealed class DownloadFinishedHistoryLoadingTests
             return LastLoad;
         }
 
-        public Task LoadMoreDownloadedHistoryAsync() => Task.CompletedTask;
+        public int LoadMoreCalls { get; private set; }
+
+        public Task NextPage { get; init; } = Task.CompletedTask;
+
+        public Task LoadMoreDownloadedHistoryAsync()
+        {
+            LoadMoreCalls++;
+            return NextPage;
+        }
 
         public Task RemoveDownloadedAsync(
             DownloadedItem item,

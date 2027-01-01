@@ -20,12 +20,11 @@ internal class DownloadFinishedViewModel : ViewModelBase
     private readonly DownloadListState _downloadLists;
     private readonly ILogger<DownloadFinishedViewModel> _logger;
     private readonly ISettingsStore _settingsStore;
+    private Task? _historyRead;
 
     #region 页面属性申明
 
     public ReadOnlyObservableCollection<DownloadedItem> DownloadedList { get; }
-
-    public DownloadListState DownloadLists => _downloadLists;
 
     private int _finishedSortBy;
 
@@ -70,7 +69,7 @@ internal class DownloadFinishedViewModel : ViewModelBase
 
     private void ExecuteFinishedSortCommand(object parameter)
     {
-        if (parameter is not int index)
+        if (IsDisposed || _historyRead == null || parameter is not int index || index < 0)
         {
             return;
         }
@@ -81,9 +80,10 @@ internal class DownloadFinishedViewModel : ViewModelBase
             2 => DownloadFinishedSort.Number,
             _ => DownloadFinishedSort.DownloadAsc
         };
+        if (_downloadLists.FinishedSort == sort) return;
         _downloadLists.RequestDownloadedSort(sort);
         SetDownloadFinishedSort(sort);
-        RunFireAndForget(EnsureDownloadedHistoryLoadedAsync(), nameof(EnsureDownloadedHistoryLoadedAsync), _logger);
+        LoadHistory(loadMore: false);
     }
 
     private void SetDownloadFinishedSort(DownloadFinishedSort sort)
@@ -192,15 +192,27 @@ internal class DownloadFinishedViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(navigationContext);
         base.OnNavigatedTo(navigationContext);
 
-        RunFireAndForget(
-            EnsureDownloadedHistoryLoadedAsync(),
-            nameof(EnsureDownloadedHistoryLoadedAsync),
-            _logger);
+        LoadHistory(loadMore: false);
     }
 
-    private DownKyiAsyncDelegateCommand? _loadMoreHistoryCommand;
-    public DownKyiAsyncDelegateCommand LoadMoreHistoryCommand => _loadMoreHistoryCommand ??= new(
-        _downloadManagerCoordinator.LoadMoreDownloadedHistoryAsync, _logger);
+    public override void OnNavigatedFrom(AppNavigationContext navigationContext)
+    {
+        _historyRead = null;
+        base.OnNavigatedFrom(navigationContext);
+    }
 
-    private Task EnsureDownloadedHistoryLoadedAsync() => _downloadManagerCoordinator.LoadDownloadedHistoryAsync();
+    private RelayCommand? _loadMoreHistoryCommand;
+    public RelayCommand LoadMoreHistoryCommand => _loadMoreHistoryCommand ??= new(() =>
+    {
+        if (!IsDisposed && _historyRead is { IsCompleted: true } && _downloadLists.HasMoreDownloadedHistory)
+            LoadHistory(loadMore: true);
+    });
+
+    private void LoadHistory(bool loadMore)
+    {
+        _historyRead = loadMore
+            ? _downloadManagerCoordinator.LoadMoreDownloadedHistoryAsync()
+            : _downloadManagerCoordinator.LoadDownloadedHistoryAsync();
+        RunFireAndForget(_historyRead, nameof(LoadHistory), _logger);
+    }
 }

@@ -129,19 +129,7 @@ public sealed class DownloadNavigationVisibilityTests
                 AssertCounts(view, "0", "2");
                 AssertVisibleItem<ViewDownloadFinished>(view, "DownloadedList", finished);
             }
-            state.HasMoreDownloadedHistory = true;
-            Settle(window);
-            AssertCounts(view, "0", "2+");
-            var loadMore = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "NameLoadMoreHistory");
-            Assert.True(loadMore.IsEffectivelyVisible);
-            var historyList = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "DownloadedList");
-            historyList.SelectedItem = finished;
-            loadMore.Command!.Execute(null);
-            Settle(window);
-            AssertCounts(view, "0", "4");
-            Assert.Same(finished, historyList.SelectedItem);
-            Assert.Equal(4, historyList.ItemCount);
-            Assert.False(loadMore.IsVisible);
+            AssertHistoryPrefetch(window, view, state, coordinator, finished);
 
             using var preparationGate = new SemaphoreSlim(1, 1);
             var batches = Enumerable.Range(1, 60).Select(i => new ContentDownloadBatch(
@@ -177,6 +165,45 @@ public sealed class DownloadNavigationVisibilityTests
             application.Styles.Remove(fluent);
         }
     }
+
+    private static void AssertHistoryPrefetch(
+        Window window, ViewDownloadManager view, DownloadListState state, Coordinator coordinator, DownloadedItem selected)
+    {
+        var list = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "DownloadedList");
+        list.SelectedItem = selected;
+        var rowHeight = list.ContainerFromItem(selected)!.Bounds.Height;
+        var scroll = Assert.Single(list.GetVisualDescendants().OfType<ScrollViewer>());
+        state.AppendDownloadedHistoryPage(HistoryRows(2, DownloadListState.HistoryPageSize - 2));
+        state.HasMoreDownloadedHistory = true;
+        Settle(window);
+        AssertCounts(view, "0", "100+");
+
+        void ScrollToRemaining(int rows)
+        {
+            scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height - rows * rowHeight);
+            Settle(window);
+        }
+
+        ScrollToRemaining(21);
+        Assert.Equal(0, coordinator.LoadMoreCalls);
+        ScrollToRemaining(20);
+        Assert.Equal(1, coordinator.LoadMoreCalls);
+        AssertCounts(view, "0", "200+");
+        Assert.Same(selected, list.SelectedItem);
+
+        window.Height = 900;
+        Settle(window);
+        ScrollToRemaining(21);
+        Assert.Equal(1, coordinator.LoadMoreCalls);
+        ScrollToRemaining(20);
+        AssertCounts(view, "0", "300");
+        ScrollToRemaining(0);
+        Assert.Equal(2, coordinator.LoadMoreCalls);
+        Assert.Same(selected, list.SelectedItem);
+    }
+
+    private static DownloadedItem[] HistoryRows(int start, int count) =>
+        Enumerable.Range(start, count).Select(index => Finished($"page-{index:D3}")).ToArray();
 
     private static DownloadedItem Finished(string id)
     {
@@ -214,10 +241,13 @@ public sealed class DownloadNavigationVisibilityTests
     {
         public DownloadedItem? Completion { get; set; }
 
+        public int LoadMoreCalls { get; private set; }
+
         public Task LoadMoreDownloadedHistoryAsync()
         {
-            state.AppendDownloadedHistoryPage([Finished("page-1"), Finished("page-2")]);
-            state.HasMoreDownloadedHistory = false;
+            LoadMoreCalls++;
+            state.AppendDownloadedHistoryPage(HistoryRows(state.Downloaded.Count, DownloadListState.HistoryPageSize));
+            state.HasMoreDownloadedHistory = LoadMoreCalls < 2;
             return Task.CompletedTask;
         }
 

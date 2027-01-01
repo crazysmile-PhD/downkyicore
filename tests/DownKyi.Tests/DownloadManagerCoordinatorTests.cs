@@ -1388,9 +1388,18 @@ public sealed class DownloadManagerCoordinatorTests
             context.State.Downloaded.Select(item => item.HistoryRecord.Id));
         context.State.RequestDownloadedSort(DownloadFinishedSort.Number);
         await context.Coordinator.LoadDownloadedHistoryAsync();
-        Assert.Equal(records.OrderBy(record => record.MainTitle, StringComparer.Ordinal).ThenBy(record => record.Order)
-            .ThenBy(record => record.Id.Value, StringComparer.Ordinal).Take(100).Select(record => record.Id),
+        var byTitle = records.OrderBy(record => record.MainTitle, StringComparer.Ordinal).ThenBy(record => record.Order)
+            .ThenBy(record => record.Id.Value, StringComparer.Ordinal).ToArray();
+        Assert.Equal(byTitle.Take(100).Select(record => record.Id),
             context.State.Downloaded.Select(item => item.HistoryRecord.Id));
+
+        foreach (var live in byTitle.Skip(100).Take(100))
+            context.State.AddDownloaded(DownloadTaskProjectionMapper.ToDownloadedItem(live));
+        events.Clear();
+        await context.Coordinator.LoadMoreDownloadedHistoryAsync();
+        Assert.Equal(5, Assert.Single(events).NewItems?.Count);
+        Assert.False(context.State.HasMoreDownloadedHistory);
+        Assert.Equal(byTitle.Select(record => record.Id), context.State.Downloaded.Select(item => item.HistoryRecord.Id));
     }
 
     [Fact]

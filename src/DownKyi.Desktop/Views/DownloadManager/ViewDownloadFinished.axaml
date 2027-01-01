@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DownKyi.Views.DownloadManager.ViewDownloadFinished"
+             xmlns:customAction="clr-namespace:DownKyi.CustomAction"
              xmlns:images="clr-namespace:DownKyi.Images"
              xmlns:vmdm="clr-namespace:DownKyi.ViewModels.DownloadManager"
              x:DataType="vmdm:DownloadFinishedViewModel"
@@ -214,6 +215,10 @@
                 BorderThickness="0"
                 ItemContainerTheme="{StaticResource DownloadedStyle}"
                 ItemsSource="{Binding DownloadedList}">
+                <Interaction.Behaviors>
+                    <customAction:InfiniteScrollBehavior RemainingItemsThreshold="20"
+                                                         LoadMoreCommand="{Binding LoadMoreHistoryCommand}" />
+                </Interaction.Behaviors>
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
                         <VirtualizingStackPanel />
@@ -285,9 +290,6 @@
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="10">
-                        <Button Name="NameLoadMoreHistory" Content="{DynamicResource LoadMoreHistory}"
-                                IsVisible="{Binding DownloadLists.HasMoreDownloadedHistory}"
-                                Command="{Binding LoadMoreHistoryCommand}" />
                         <ComboBox
                             Name="NameFinishedSort"
                             MinWidth="120"

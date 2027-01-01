@@ -293,7 +293,7 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
 
     public Task LoadMoreDownloadedHistoryAsync() => LoadDownloadedPageAsync(loadMore: true);
 
-    private async Task LoadDownloadedPageAsync(bool loadMore)
+    private async Task LoadDownloadedPageAsync(bool loadMore, long? continueAfterVersion = null)
     {
         var cancellationToken = _applicationCancellation.ShutdownToken;
         if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0) return;
@@ -309,6 +309,8 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
         lock (_downloadedHistoryLoadGate)
         {
             if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0) return;
+            if (continueAfterVersion.HasValue && (continueAfterVersion != _appliedHistoryReadVersion ||
+                _loadedHistorySort != _downloadLists.FinishedSort || _historyCursor == null)) return;
             if (_downloadedHistoryRead != null)
             {
                 read = _downloadedHistoryRead;
@@ -326,26 +328,14 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
             }
         }
 
+        var advancePastDuplicates = false;
         try
         {
             var page = await read.Task.ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0) return;
             await _uiDispatcher.InvokeAsync(() =>
             {
-                lock (_downloadedHistoryLoadGate)
-                {
-                    if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0
-                        || read.Generation != _historyGeneration || read.Sort != _downloadLists.FinishedSort
-                        || read.Version <= _appliedHistoryReadVersion
-                        || read.UnloadedCompletions != _downloadLists.UnloadedCompletions) return;
-                    var items = page.Items.Select(DownloadTaskProjectionMapper.ToDownloadedItem).ToArray();
-                    _appliedHistoryReadVersion = read.Version;
-                    if (read.Reset) _downloadLists.ReplaceDownloadedHistoryPage(items, read.PrecedingIds);
-                    else _downloadLists.AppendDownloadedHistoryPage(items);
-                    _historyCursor = page.NextCursor;
-                    _loadedHistorySort = read.Sort;
-                    _downloadLists.HasMoreDownloadedHistory = page.NextCursor != null;
-                }
+                advancePastDuplicates = ApplyHistoryPage(read, page, cancellationToken);
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -362,6 +352,34 @@ internal sealed class DownloadManagerCoordinator : IDownloadManagerCoordinator, 
 
         if (_loadedHistorySort != _downloadLists.FinishedSort)
             await LoadDownloadedPageAsync(loadMore: false).ConfigureAwait(false);
+        else if (advancePastDuplicates)
+            await LoadDownloadedPageAsync(loadMore: true, continueAfterVersion: read.Version).ConfigureAwait(false);
+    }
+
+    private bool ApplyHistoryPage(HistoryRead read, DownloadHistoryPage page, CancellationToken cancellationToken)
+    {
+        var advancePastDuplicates = false;
+        lock (_downloadedHistoryLoadGate)
+        {
+            if (cancellationToken.IsCancellationRequested || Volatile.Read(ref _disposed) != 0
+                || read.Generation != _historyGeneration || read.Sort != _downloadLists.FinishedSort
+                || read.Version <= _appliedHistoryReadVersion
+                || read.UnloadedCompletions != _downloadLists.UnloadedCompletions) return false;
+            var items = page.Items.Select(DownloadTaskProjectionMapper.ToDownloadedItem).ToArray();
+            _appliedHistoryReadVersion = read.Version;
+            if (read.Reset) _downloadLists.ReplaceDownloadedHistoryPage(items, read.PrecedingIds);
+            else
+            {
+                var count = _downloadLists.Downloaded.Count;
+                _downloadLists.AppendDownloadedHistoryPage(items);
+                advancePastDuplicates = _downloadLists.Downloaded.Count == count &&
+                    page.NextCursor != null && page.NextCursor != _historyCursor;
+            }
+            _historyCursor = page.NextCursor;
+            _loadedHistorySort = read.Sort;
+            _downloadLists.HasMoreDownloadedHistory = page.NextCursor != null;
+        }
+        return advancePastDuplicates;
     }
 
     public async Task RemoveDownloadedAsync(
