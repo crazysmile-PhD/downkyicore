@@ -461,7 +461,7 @@
     <system:String x:Key="StartupDownloadStoreFailureDescription">现有下载资料库无法投影为当前结构。可以先保留完整备份，再建立空白资料库。</system:String>
     <system:String x:Key="StartupDownloadStoreFailureImpact">重建前无法使用下载功能。重建后旧记录不会显示，原始数据库的备份将保留三天。</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureTitle">旧版数据迁移失败</system:String>
-    <system:String x:Key="StartupLegacyMigrationFailureDescription">部分旧版下载记录无法导入，原始数据已保留。</system:String>
+    <system:String x:Key="StartupLegacyMigrationFailureDescription">无法完成旧版下载记录的导入。原始数据已保留。</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureImpact">新版下载功能不依赖旧数据迁移；关闭此提示即可继续使用。</system:String>
     <system:String x:Key="ViewFullErrorDetails">查看完整错误详情</system:String>
     <system:String x:Key="DatabaseBackups">数据库备份</system:String>
@@ -591,6 +591,7 @@
     <system:String x:Key="MigrationContinue">继续迁移</system:String>
     <system:String x:Key="MigrationInProgress">数据迁移中；如需停止，请使用“取消迁移”</system:String>
     <system:String x:Key="MigrationDownloadComplete">下载信息迁移完成</system:String>
+    <system:String x:Key="MigrationDownloadPartial">已导入 {0} 条下载记录。另有 {1} 条因数据不完整而无法导入。旧数据库已保留在原位置。</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">数据迁移失败，请查看日志</system:String>
     <system:String x:Key="MigrationRestartFailed">无法重新启动应用，请查看日志</system:String>
     <system:String x:Key="OpenVideoFailed">无法打开视频文件</system:String>

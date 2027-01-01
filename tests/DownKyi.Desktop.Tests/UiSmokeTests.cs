@@ -183,10 +183,10 @@ public sealed class UiSmokeTests
     {
         public int Checks { get; private set; }
 
-        public bool IsUpgradeRequired()
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken)
         {
             Checks++;
-            return false;
+            return Task.FromResult(false);
         }
 
         public Task<DownKyi.Services.Migration.LegacyUpgradeResult> UpgradeAsync(

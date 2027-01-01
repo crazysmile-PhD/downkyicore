@@ -46,6 +46,7 @@
                             Width="40"
                             Height="40"
                             HorizontalAlignment="Left"
+                            IsVisible="{Binding IsMigrationActive}"
                             IsActive="{Binding IsMigrationActive}" />
                         <TextBlock Text="{Binding Message}" FontSize="16" TextWrapping="Wrap" />
                         <StackPanel IsVisible="{Binding IsProgressVisible}" Spacing="8">
@@ -73,6 +74,13 @@
                             IsVisible="{Binding IsMigrationActive}"
                             Command="{Binding RequestCancelMigrationCommand}"
                             Content="{DynamicResource MigrationCancel}"
+                            MinWidth="104" />
+                        <Button
+                            Name="CloseMigrationButton"
+                            Classes="studio-primary"
+                            IsVisible="{Binding !IsMigrationActive}"
+                            Command="{Binding RequestCancelMigrationCommand}"
+                            Content="{DynamicResource Close}"
                             MinWidth="104" />
                     </WrapPanel>
                     <WrapPanel IsVisible="{Binding CancelConfirmationVisible}" HorizontalAlignment="Right">

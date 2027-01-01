@@ -177,9 +177,8 @@ public sealed class LegacyUpgradeViewModelTests
         bool hasMigration,
         AppDialogOutcome expectedDialogOutcome)
     {
-        var viewModel = new UpgradingDialogViewModel(
-            new CompletedLegacyUpgradeCoordinator(hasMigration ? LegacyUpgradeOutcome.Completed : LegacyUpgradeOutcome.NoMigration),
-            NullLogger<UpgradingDialogViewModel>.Instance);
+        var outcome = hasMigration ? LegacyUpgradeOutcome.Completed : LegacyUpgradeOutcome.NoMigration;
+        var viewModel = CreateViewModel(new CompletedLegacyUpgradeCoordinator(new LegacyUpgradeResult(outcome)));
         await using var viewModelScope = viewModel.ConfigureAwait(true);
         var closed = new TaskCompletionSource<AppDialogResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -195,6 +194,31 @@ public sealed class LegacyUpgradeViewModelTests
         Assert.True(viewModel.CanCloseDialog());
         Assert.Empty(result.Parameters);
 
+        await viewModel.OnDialogClosedAsync().ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task PartialMigrationShowsCountsUntilDismissedWithoutAnErrorReport()
+    {
+        var result = new LegacyUpgradeResult(LegacyUpgradeOutcome.PartiallyCompleted, ImportedCount: 12, SkippedCount: 3);
+        var viewModel = CreateViewModel(new CompletedLegacyUpgradeCoordinator(result));
+        await using var viewModelScope = viewModel.ConfigureAwait(true);
+        AppDialogResult? closed = null;
+        viewModel.CloseRequested += (_, response) => closed = response;
+
+        viewModel.OnDialogOpened(new AppDialogRequest(AppDialog.LegacyUpgrade));
+
+        Assert.Null(closed);
+        Assert.False(viewModel.IsMigrationActive);
+        Assert.False(viewModel.IsProgressVisible);
+        Assert.True(viewModel.CanCloseDialog());
+        Assert.Equal("已导入 12 条下载记录。另有 3 条因数据不完整而无法导入。旧数据库已保留在原位置。", viewModel.Message);
+
+        viewModel.RequestCancelMigrationCommand.Execute(null);
+
+        Assert.NotNull(closed);
+        Assert.Equal(AppDialogOutcome.Accepted, closed.Outcome);
+        Assert.Empty(closed.Parameters);
         await viewModel.OnDialogClosedAsync().ConfigureAwait(true);
     }
 
@@ -257,7 +281,7 @@ public sealed class LegacyUpgradeViewModelTests
     {
         private IProgress<LegacyUpgradeProgress>? _progress;
 
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -316,7 +340,7 @@ public sealed class LegacyUpgradeViewModelTests
 
     private sealed class FaultingLegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -334,22 +358,22 @@ public sealed class LegacyUpgradeViewModelTests
         }
     }
 
-    private sealed class CompletedLegacyUpgradeCoordinator(LegacyUpgradeOutcome outcome) : ILegacyUpgradeCoordinator
+    private sealed class CompletedLegacyUpgradeCoordinator(LegacyUpgradeResult result) : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<LegacyUpgradeResult> UpgradeAsync(
             IProgress<LegacyUpgradeProgress> progress,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(new LegacyUpgradeResult(outcome));
+            return Task.FromResult(result);
         }
     }
 
     private sealed class FailedLegacyUpgradeCoordinator(Exception failure) : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<LegacyUpgradeResult> UpgradeAsync(
             IProgress<LegacyUpgradeProgress> progress,

@@ -461,7 +461,7 @@
     <system:String x:Key="StartupDownloadStoreFailureDescription">現有下載資料庫無法依目前的資料結構讀取。可先完整備份，再建立空白資料庫。</system:String>
     <system:String x:Key="StartupDownloadStoreFailureImpact">重建前無法使用下載功能。重建後舊記錄不會顯示，原資料庫的備份將保留三天。</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureTitle">舊版資料移轉失敗</system:String>
-    <system:String x:Key="StartupLegacyMigrationFailureDescription">部分舊版下載記錄無法匯入，原始資料已保留。</system:String>
+    <system:String x:Key="StartupLegacyMigrationFailureDescription">無法完成舊版下載記錄的匯入。原始資料已保留。</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureImpact">新版下載功能不依賴舊資料移轉；關閉此提示即可繼續使用。</system:String>
     <system:String x:Key="ViewFullErrorDetails">檢視完整錯誤詳情</system:String>
     <system:String x:Key="DatabaseBackups">資料庫備份</system:String>
@@ -591,6 +591,7 @@
     <system:String x:Key="MigrationContinue">繼續移轉</system:String>
     <system:String x:Key="MigrationInProgress">資料移轉中；如需停止，請按「取消移轉」。</system:String>
     <system:String x:Key="MigrationDownloadComplete">下載資訊移轉完成</system:String>
+    <system:String x:Key="MigrationDownloadPartial">已匯入 {0} 筆下載記錄。另有 {1} 筆因資料不完整而無法匯入。舊資料庫已保留在原處。</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">資料移轉失敗，請查看日誌。</system:String>
     <system:String x:Key="MigrationRestartFailed">無法重新啟動程式，請查看日誌。</system:String>
     <system:String x:Key="OpenVideoFailed">無法開啟影片檔案</system:String>

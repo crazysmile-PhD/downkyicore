@@ -529,7 +529,7 @@ public sealed class StartupDialogOrderingTests
     private sealed class LegacyUpgradeCoordinatorStub(bool required = true)
         : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => required;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(required);
 
         public Task<LegacyUpgradeResult> UpgradeAsync(
             IProgress<LegacyUpgradeProgress> progress,
