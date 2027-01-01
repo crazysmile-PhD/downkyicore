@@ -155,7 +155,7 @@ internal sealed class UpgradingDialogViewModel : BaseDialogViewModel, IAsyncDisp
                     IsProgressVisible = false;
                     Message = DictionaryResource.Format(
                         "MigrationDownloadPartial",
-                        "已导入 {0} 条下载记录。另有 {1} 条因数据不完整而无法导入。旧数据库已保留在原位置。",
+                        "已导入 {0} 条下载记录。另有 {1} 条因数据不完整或损坏而无法导入。旧数据库已保留在原位置。",
                         result.ImportedCount,
                         result.SkippedCount);
                     break;

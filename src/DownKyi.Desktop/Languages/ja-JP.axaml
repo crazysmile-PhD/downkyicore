@@ -591,7 +591,7 @@
     <system:String x:Key="MigrationContinue">移行を継続する</system:String>
     <system:String x:Key="MigrationInProgress">データを移行中です。停止する場合は「移行をキャンセル」を選んでください。</system:String>
     <system:String x:Key="MigrationDownloadComplete">ダウンロード情報の移行が完了しました</system:String>
-    <system:String x:Key="MigrationDownloadPartial">ダウンロード履歴を {0} 件取り込みました。データが不足しているため、{1} 件は取り込めませんでした。旧データベースは元の場所に残っています。</system:String>
+    <system:String x:Key="MigrationDownloadPartial">ダウンロード履歴を {0} 件取り込みました。データの不足または破損により、{1} 件は取り込めませんでした。旧データベースは元の場所に残っています。</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">データの移行に失敗しました。ログを確認してください。</system:String>
     <system:String x:Key="MigrationRestartFailed">アプリを再起動できません。ログを確認してください。</system:String>
     <system:String x:Key="OpenVideoFailed">動画ファイルを開けませんでした</system:String>

@@ -591,7 +591,7 @@
     <system:String x:Key="MigrationContinue">继续迁移</system:String>
     <system:String x:Key="MigrationInProgress">数据迁移中；如需停止，请使用“取消迁移”</system:String>
     <system:String x:Key="MigrationDownloadComplete">下载信息迁移完成</system:String>
-    <system:String x:Key="MigrationDownloadPartial">已导入 {0} 条下载记录。另有 {1} 条因数据不完整而无法导入。旧数据库已保留在原位置。</system:String>
+    <system:String x:Key="MigrationDownloadPartial">已导入 {0} 条下载记录。另有 {1} 条因数据不完整或损坏而无法导入。旧数据库已保留在原位置。</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">数据迁移失败，请查看日志</system:String>
     <system:String x:Key="MigrationRestartFailed">无法重新启动应用，请查看日志</system:String>
     <system:String x:Key="OpenVideoFailed">无法打开视频文件</system:String>
