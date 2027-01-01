@@ -130,8 +130,23 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
             mediaExtension: mediaExtension).ConfigureAwait(false);
     }
 
-    public Task<bool> IsDuplicateAsync(DownloadDuplicateKey key, CancellationToken cancellationToken) =>
-        IsDuplicateAsync(key, redownloadCompleted: false, cancellationToken);
+    public Task<bool> IsBatchDuplicateAsync(
+        DownloadDuplicateKey key,
+        IReadOnlyDictionary<DownloadDuplicateKey, DownloadTaskId> committed,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(committed);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (committed.TryGetValue(key, out var id) &&
+            _projections.TryGetSnapshot(id, out var task) &&
+            task.Phase is not (DownloadPhase.Completed or DownloadPhase.Deleted) &&
+            DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent) == key)
+        {
+            return Task.FromResult(true);
+        }
+
+        return IsDuplicateAsync(key, redownloadCompleted: false, cancellationToken);
+    }
 
     private async Task<bool> IsDuplicateAsync(
         DownloadDuplicateKey key,

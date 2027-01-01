@@ -75,11 +75,13 @@ public sealed class VideoTagLoadingTests : IDisposable
             tagCalls++;
             return Task.FromResult<IReadOnlyList<string>>(["tag"]);
         }
-        var prepared = await context.PrepareAsync(content, CreatePage(LoadTags), CreatePage(LoadTags));
+        var prepared = await context.PrepareAsync(content, Enumerable.Range(0, 100).Select(_ => CreatePage(LoadTags)).ToArray());
         var result = await context.AddToDownloadResultAsync(CreateSelection(_directory, content),
             prepared, isAll: true, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, result.AddedCount);
-        Assert.Equal(1, result.DuplicateCount);
+        Assert.Equal(99, result.DuplicateCount);
+        Assert.Equal(2, context.Store.UnfinishedByCidRequestCount);
+        Assert.Equal(2, context.Store.HistoryByCidRequestCount);
         Assert.Equal(1, tagCalls);
     }
 

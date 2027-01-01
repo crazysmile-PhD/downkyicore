@@ -182,6 +182,8 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                 }
             }
 
+            Dictionary<DownloadDuplicateKey, DownloadTaskId>? committed =
+                review.ActiveDuplicateIndices.Count > 0 ? new() : null;
             for (var id = 0; id < pending.Count; id++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -193,9 +195,8 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                     continue;
                 }
 
-                // The first item in the batch could have failed or been removed during the dialog.
-                if (review.ActiveDuplicateIndices.Contains(id)
-                    && await _admission.IsDuplicateAsync(download.Key, cancellationToken).ConfigureAwait(true))
+                if (committed != null && review.ActiveDuplicateIndices.Contains(id) &&
+                    await _admission.IsBatchDuplicateAsync(download.Key, committed, cancellationToken).ConfigureAwait(true))
                 {
                     duplicateCount++;
                     continue;
@@ -226,6 +227,8 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                         continue;
                     }
 
+                    if (committed != null)
+                        committed[download.Key] = new DownloadTaskId(draft.DownloadBase.Id);
                     addedCount++;
                 }
                 catch (DownloadRuntimeUnavailableException exception)
