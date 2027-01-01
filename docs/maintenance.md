@@ -116,7 +116,8 @@ cross-platform stress proof，不得移除。
 - **Owner**：Application 擁有 `ISettingsStore.Current` snapshot 與 typed `Update` 契約；Infrastructure 擁有 `SettingsStore`、`SettingsManager` 與 `SettingsSchemaMigrator`；資料目錄選擇、舊資料搬移及維護由 Infrastructure 的 `ApplicationDataPaths`／`ApplicationStorage` 擁有。
 - **Invariant**：correlated fields 一次 `Update`；operation 中途不重讀。Schema 逐版升級並保留 JSON names；newer schema byte-for-byte 不動；DES 只讀 legacy。
 - **Do**：malformed → 唯一 `.invalid-*`；寫入：debounce → async gate → temp UTF-8 JSON → parse → flush → atomic replace；shutdown await `FlushAsync`／`DisposeAsync`。
-- **Proof**：`SettingsStoreTests`、`SettingsArchitectureTests`、Host smoke、strict build。
+- **新增設定**時，在儲存模型與應用快照使用同名、同型別的屬性。Mapperly 編譯時會產生雙向映射。只有名稱不同或需要轉換時才調整 `SettingsSnapshotModelMapper`。沿用舊 JSON 鍵名可在儲存模型指定 `JsonProperty`。
+- **Proof**：`SettingsStoreTests`、`SettingsRoundtripCompletenessTests`、`SettingsArchitectureTests`、Host smoke、strict build。
 - **Stop**：第二 settings owner、無 migration 改 JSON、operation 中途重讀。
 - **Details**：[Architecture：Compatibility invariant](../ARCHITECTURE.md#compatibility-invariant)。
 

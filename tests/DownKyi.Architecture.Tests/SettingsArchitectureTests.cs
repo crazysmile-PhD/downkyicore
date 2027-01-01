@@ -221,7 +221,10 @@ public sealed class SettingsArchitectureTests
         Assert.Contains("FlushAsync(CancellationToken", managerSource, StringComparison.Ordinal);
         Assert.Contains("SettingsSnapshotModelMapper.ToSnapshot(_appSettings", snapshotSource, StringComparison.Ordinal);
         Assert.DoesNotMatch(@"\bGet[A-Z]\w*\(\)", snapshotSource);
-        Assert.Contains("CustomNetworkProxy = settings.Network.CustomNetworkProxy", mapperSource, StringComparison.Ordinal);
+        Assert.Contains("RequiredMappingStrategy.Both", mapperSource, StringComparison.Ordinal);
+        Assert.Contains("partial ApplicationSettings MapSnapshot(", mapperSource, StringComparison.Ordinal);
+        Assert.Contains("partial AppSettings MapModel(", mapperSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("CustomNetworkProxy", mapperSource, StringComparison.Ordinal);
         Assert.Contains("switch (settings.SchemaVersion)", migratorSource, StringComparison.Ordinal);
     }
 
