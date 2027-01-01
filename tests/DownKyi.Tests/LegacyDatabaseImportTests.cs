@@ -18,6 +18,9 @@ internal enum LegacyImportFixture
     EmptyWithoutDetails,
     MissingDetailTable,
     MissingDetailRecord,
+    NullHistory,
+    NullDetail,
+    MixedHistory,
     CorruptHistory,
     CorruptDetail,
     UnsupportedHistory,
@@ -237,8 +240,101 @@ public sealed class LegacyDatabaseImportTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IncompleteRowsDoNotBlockCompleteHistoryOrRetireTheSource(bool encrypted)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = CreateDatabase(encrypted, missingTable: false, fixtureData: LegacyImportFixture.MixedHistory);
+        var original = await File.ReadAllBytesAsync(path, token);
+        var wal = await File.ReadAllBytesAsync(path + "-wal", token);
+        var history = new HistoryService();
+
+        var result = await CreateCoordinator(history).UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+
+        Assert.Null(result.Failure);
+        Assert.Equal(LegacyUpgradeOutcome.PartiallyCompleted, result.Outcome);
+        Assert.Equal(2, result.ImportedCount);
+        Assert.Equal(3, result.SkippedCount);
+        Assert.Equal(["legacy-01", "legacy-05"], history.Records.Select(record => record.Id.Value).Order(StringComparer.Ordinal));
+        Assert.Equal(original, await File.ReadAllBytesAsync(path, token));
+        Assert.Equal(wal, await File.ReadAllBytesAsync(path + "-wal", token));
+        Assert.False(File.Exists(SqliteDatabase.GetMigrationReceiptPath(path)));
+        Assert.True(File.Exists(SqliteDatabase.GetPartialMigrationReceiptPath(path)));
+        Assert.False(Directory.Exists(Path.Combine(_directory, "Backup")));
+
+        var nextStartup = new HistoryService();
+        var unchanged = await CreateCoordinator(nextStartup).UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+        Assert.Equal(LegacyUpgradeOutcome.NoMigration, unchanged.Outcome);
+        Assert.Empty(nextStartup.Records);
+    }
+
+    [Fact]
+    public async Task OpeningACheckpointedDatabaseDoesNotCauseAnotherPartialImport()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = CreateDatabase(encrypted: false, missingTable: false, fixtureData: LegacyImportFixture.MixedHistory);
+        using (var writer = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Pooling = false
+        }.ToString()))
+        {
+            await writer.OpenAsync(token);
+            using var command = writer.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            await command.ExecuteNonQueryAsync(token);
+        }
+        Assert.False(File.Exists(path + "-wal"));
+        var history = new HistoryService();
+        var coordinator = CreateCoordinator(history);
+        var partial = await coordinator.UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+        Assert.Equal(LegacyUpgradeOutcome.PartiallyCompleted, partial.Outcome);
+
+        var unchanged = await coordinator.UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+
+        Assert.Equal(LegacyUpgradeOutcome.NoMigration, unchanged.Outcome);
+        Assert.Equal(2, history.Records.Count);
+    }
+
+    [Fact]
+    public async Task RepairingIncompleteRowsInTheWalAllowsTheNextImport()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = CreateDatabase(encrypted: false, missingTable: false, fixtureData: LegacyImportFixture.MixedHistory);
+        var history = new HistoryService();
+        var coordinator = CreateCoordinator(history);
+        var partial = await coordinator.UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+        Assert.Equal(LegacyUpgradeOutcome.PartiallyCompleted, partial.Outcome);
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Pooling = false
+        }.ToString());
+        await writer.OpenAsync(token);
+        using var command = writer.CreateCommand();
+        command.CommandText = """
+            INSERT INTO download_base SELECT 'legacy-02', data FROM download_base WHERE id = 'legacy-01';
+            UPDATE downloaded SET data = (SELECT data FROM downloaded WHERE id = 'legacy-01') WHERE data IS NULL;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+        history.Records.Clear();
+
+        var result = await coordinator.UpgradeDatabaseAsync(path, new ProgressRecorder(), token);
+
+        Assert.Equal(LegacyUpgradeOutcome.PartiallyCompleted, result.Outcome);
+        Assert.Equal(4, result.ImportedCount);
+        Assert.Equal(1, result.SkippedCount);
+        Assert.Contains(history.Records, record => record.Id.Value == "legacy-02");
+        Assert.Contains(history.Records, record => record.Id.Value == "legacy-03");
+    }
+
+    [Theory]
     [InlineData(LegacyImportFixture.MissingDetailTable)]
     [InlineData(LegacyImportFixture.MissingDetailRecord)]
+    [InlineData(LegacyImportFixture.NullHistory)]
+    [InlineData(LegacyImportFixture.NullDetail)]
     [InlineData(LegacyImportFixture.CorruptHistory)]
     [InlineData(LegacyImportFixture.CorruptDetail)]
     [InlineData(LegacyImportFixture.UnsupportedHistory)]
@@ -255,6 +351,7 @@ public sealed class LegacyDatabaseImportTests : IDisposable
 
         Assert.Equal(LegacyUpgradeOutcome.Failed, result.Outcome);
         Assert.NotNull(result.Failure);
+        Assert.IsNotType<InvalidCastException>(result.Failure);
         Assert.NotNull(result.ErrorMessage);
         Assert.DoesNotContain("尝试备用连接方式", progress.Messages);
         Assert.Empty(history.Records);
@@ -284,10 +381,13 @@ public sealed class LegacyDatabaseImportTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_directory, "Backup")));
     }
 
-    [Fact]
-    public async Task PersistenceFailurePreservesTheCompleteSource()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PersistenceFailurePreservesTheCompleteSource(bool hasIncompleteRows)
     {
-        var path = CreateDatabase(encrypted: true, missingTable: false);
+        var path = CreateDatabase(encrypted: true, missingTable: false,
+            fixtureData: hasIncompleteRows ? LegacyImportFixture.MixedHistory : LegacyImportFixture.Complete);
         var original = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
         var wal = await File.ReadAllBytesAsync(path + "-wal", TestContext.Current.CancellationToken);
         var history = new HistoryService
@@ -301,6 +401,8 @@ public sealed class LegacyDatabaseImportTests : IDisposable
 
         Assert.Equal(LegacyUpgradeOutcome.Failed, result.Outcome);
         Assert.Equal("History write failed.", result.Failure?.Message);
+        Assert.False(File.Exists(SqliteDatabase.GetMigrationReceiptPath(path)));
+        Assert.False(File.Exists(SqliteDatabase.GetPartialMigrationReceiptPath(path)));
         Assert.Equal(original, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal(wal, await File.ReadAllBytesAsync(path + "-wal", TestContext.Current.CancellationToken));
         Assert.False(Directory.Exists(Path.Combine(_directory, "Backup")));
@@ -425,6 +527,21 @@ public sealed class LegacyDatabaseImportTests : IDisposable
                     case LegacyImportFixture.MissingDetailRecord:
                         command.CommandText = "DELETE FROM download_base;";
                         break;
+                    case LegacyImportFixture.NullHistory:
+                        command.CommandText = "UPDATE downloaded SET data = NULL;";
+                        break;
+                    case LegacyImportFixture.NullDetail:
+                        command.CommandText = "UPDATE download_base SET data = NULL;";
+                        break;
+                    case LegacyImportFixture.MixedHistory:
+                        command.CommandText = """
+                            INSERT INTO downloaded VALUES
+                                ('legacy-02', @downloaded), ('legacy-03', NULL),
+                                ('legacy-04', @downloaded), ('legacy-05', @downloaded);
+                            INSERT INTO download_base VALUES
+                                ('legacy-03', @base), ('legacy-04', NULL), ('legacy-05', @base);
+                            """;
+                        break;
                     case LegacyImportFixture.CorruptHistory:
                         command.CommandText = "UPDATE downloaded SET data = X'00';";
                         break;
@@ -440,7 +557,7 @@ public sealed class LegacyDatabaseImportTests : IDisposable
                     default:
                         throw new ArgumentOutOfRangeException(nameof(fixtureData));
                 }
-                command.Parameters.Clear();
+                if (fixtureData != LegacyImportFixture.MixedHistory) command.Parameters.Clear();
                 command.ExecuteNonQuery();
             }
             var path = Path.Combine(_directory, "Download.db");

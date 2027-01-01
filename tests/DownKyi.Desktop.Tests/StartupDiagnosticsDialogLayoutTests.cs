@@ -126,7 +126,7 @@ public sealed class StartupDiagnosticsDialogLayoutTests
         application.Styles.Insert(0, fluentTheme);
         var failure = new InvalidOperationException("migration failed");
         var viewModel = new UpgradingDialogViewModel(
-            new FailedMigrationCoordinator(failure),
+            new FinishedMigrationCoordinator(new LegacyUpgradeResult(LegacyUpgradeOutcome.Failed, "migration failed", failure)),
             NullLogger<UpgradingDialogViewModel>.Instance);
         await using var viewModelScope = viewModel.ConfigureAwait(true);
         viewModel.OnDialogOpened(new AppDialogRequest(AppDialog.LegacyUpgrade));
@@ -142,6 +142,44 @@ public sealed class StartupDiagnosticsDialogLayoutTests
                 view.GetVisualDescendants().OfType<DownKyi.CustomControl.Loading>());
             Assert.False(viewModel.IsMigrationActive);
             Assert.False(loading.IsActive);
+        }
+        finally
+        {
+            window.Close();
+            application.Styles.Remove(fluentTheme);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PartialMigrationKeepsTheSummaryAndCloseButtonAfterQueuedProgress()
+    {
+        var application = DesktopTestResources.EnsureDownloadProjectionResources();
+        DesktopTestResources.EnsureProductThemeResources();
+        var fluentTheme = new FluentTheme();
+        application.Styles.Insert(0, fluentTheme);
+        var result = new LegacyUpgradeResult(LegacyUpgradeOutcome.PartiallyCompleted, ImportedCount: 2, SkippedCount: 1);
+        var viewModel = new UpgradingDialogViewModel(
+            new FinishedMigrationCoordinator(result),
+            NullLogger<UpgradingDialogViewModel>.Instance);
+        await using var viewModelScope = viewModel.ConfigureAwait(true);
+        var view = new UpgradingDialog { DataContext = viewModel };
+        var window = new Window { Content = view, Width = 600, Height = 400 };
+        try
+        {
+            window.Show();
+            viewModel.OnDialogOpened(new AppDialogRequest(AppDialog.LegacyUpgrade));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal("已导入 2 条下载记录。另有 1 条因数据不完整而无法导入。旧数据库已保留在原位置。", viewModel.Message);
+            Assert.False(viewModel.IsProgressVisible);
+            var loading = Assert.Single(view.GetVisualDescendants().OfType<DownKyi.CustomControl.Loading>());
+            Assert.False(loading.IsActive);
+            Assert.False(loading.IsEffectivelyVisible);
+            var close = Assert.IsType<Button>(view.FindControl<Button>("CloseMigrationButton"));
+            Assert.True(close.IsEffectivelyVisible);
+            Assert.Same(viewModel.RequestCancelMigrationCommand, close.Command);
+            Assert.Equal("关闭", close.Content);
         }
         finally
         {
@@ -241,19 +279,17 @@ public sealed class StartupDiagnosticsDialogLayoutTests
         }
     }
 
-    private sealed class FailedMigrationCoordinator(Exception failure) : ILegacyUpgradeCoordinator
+    private sealed class FinishedMigrationCoordinator(LegacyUpgradeResult result) : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<LegacyUpgradeResult> UpgradeAsync(
             IProgress<LegacyUpgradeProgress> progress,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(new LegacyUpgradeResult(
-                LegacyUpgradeOutcome.Failed,
-                "migration failed",
-                failure));
+            progress.Report(new LegacyUpgradeProgress("Importing", 75));
+            return Task.FromResult(result);
         }
     }
 }

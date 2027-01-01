@@ -26,6 +26,7 @@ internal enum LegacyUpgradeOutcome
 {
     NoMigration,
     Completed,
+    PartiallyCompleted,
     Failed
 }
 
@@ -34,11 +35,13 @@ internal sealed record LegacyUpgradeProgress(string Message, double? Percent = n
 internal sealed record LegacyUpgradeResult(
     LegacyUpgradeOutcome Outcome,
     string? ErrorMessage = null,
-    Exception? Failure = null);
+    Exception? Failure = null,
+    int ImportedCount = 0,
+    int SkippedCount = 0);
 
 internal interface ILegacyUpgradeCoordinator
 {
-    bool IsUpgradeRequired();
+    Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken);
 
     Task<LegacyUpgradeResult> UpgradeAsync(
         IProgress<LegacyUpgradeProgress> progress,
@@ -66,7 +69,10 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public bool IsUpgradeRequired()
+    public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) =>
+        Task.Run(IsUpgradeRequired, cancellationToken);
+
+    private bool IsUpgradeRequired()
     {
         try
         {
@@ -84,7 +90,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 }
             }
 
-            return FindLegacyDatabase() != null;
+            return LegacyDatabases().Any(path => !File.Exists(SqliteDatabase.GetPartialMigrationReceiptPath(path)));
         }
         catch (Exception exception) when (IsMigrationException(exception))
         {
@@ -110,13 +116,16 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         cancellationToken.ThrowIfCancellationRequested();
         TryMigrateLogin(progress, cancellationToken);
 
-        var oldDatabasePath = FindLegacyDatabase();
-        if (oldDatabasePath == null)
+        foreach (var path in LegacyDatabases())
         {
-            return new LegacyUpgradeResult(LegacyUpgradeOutcome.NoMigration);
+            var result = await UpgradeDatabaseAsync(path, progress, cancellationToken).ConfigureAwait(false);
+            if (result.Outcome != LegacyUpgradeOutcome.NoMigration)
+            {
+                return result;
+            }
         }
 
-        return await UpgradeDatabaseAsync(oldDatabasePath, progress, cancellationToken).ConfigureAwait(false);
+        return new LegacyUpgradeResult(LegacyUpgradeOutcome.NoMigration);
     }
 
     internal async Task<LegacyUpgradeResult> UpgradeDatabaseAsync(
@@ -129,7 +138,14 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         string? backupPath = null;
         try
         {
+            var partialReceipt = SqliteDatabase.GetPartialMigrationReceiptPath(databasePath);
+            if (File.Exists(partialReceipt))
+            {
+                return new LegacyUpgradeResult(LegacyUpgradeOutcome.NoMigration);
+            }
+
             var receipt = SqliteDatabase.GetMigrationReceiptPath(databasePath);
+            int imported;
             {
                 using var database = OpenLegacyDatabase(databasePath, progress, cancellationToken);
                 if (!HasLegacyDownloads(database))
@@ -137,9 +153,23 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                     return new LegacyUpgradeResult(LegacyUpgradeOutcome.NoMigration);
                 }
 
-                var records = ReadLegacyRecords(database, cancellationToken);
+                var (records, skipped) = ReadLegacyRecords(database, cancellationToken);
+                if (records.Count == 0)
+                {
+                    throw new InvalidDataException($"All {skipped} legacy downloads are missing history or detail data.");
+                }
+
                 await PersistRecordsAsync(records, progress, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                imported = records.Count;
+                if (skipped > 0)
+                {
+                    SqliteDatabase.RecordMigration(partialReceipt);
+                    _logger.LogWarningMessage($"Legacy download import preserved the source. Imported {imported}, missing data for {skipped}.");
+                    return new LegacyUpgradeResult(LegacyUpgradeOutcome.PartiallyCompleted,
+                        ImportedCount: imported, SkippedCount: skipped);
+                }
+
                 backupPath = BackupMigratedDatabase(database, databasePath);
             }
 
@@ -151,7 +181,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             File.Delete(databasePath + "-journal");
 
             progress.Report(new LegacyUpgradeProgress(DictionaryResource.GetString("MigrationDownloadComplete", "下载信息迁移完成"), 100));
-            return new LegacyUpgradeResult(LegacyUpgradeOutcome.Completed);
+            return new LegacyUpgradeResult(LegacyUpgradeOutcome.Completed, ImportedCount: imported);
         }
         catch (Exception e) when (IsMigrationException(e))
         {
@@ -282,7 +312,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         }
     }
 
-    private static string? FindLegacyDatabase()
+    private static IEnumerable<string> LegacyDatabases()
     {
         var downloadPath = ApplicationStorage.GetDownload();
         var possiblePaths = new[]
@@ -290,7 +320,7 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
             downloadPath,
             downloadPath.Replace(".db", "_debug.db", StringComparison.Ordinal)
         };
-        return possiblePaths.FirstOrDefault(File.Exists);
+        return possiblePaths.Where(File.Exists);
     }
 
     internal static string GetLegacyDatabasePassword()
@@ -351,11 +381,12 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
         return hasDownloads;
     }
 
-    private static Dictionary<string, DownloadedWithData> ReadLegacyRecords(
+    private static (Dictionary<string, DownloadedWithData> Records, int Skipped) ReadLegacyRecords(
         SqliteDatabase database,
         CancellationToken cancellationToken)
     {
         var records = new Dictionary<string, DownloadedWithData>(StringComparer.Ordinal);
+        var skipped = 0;
         database.ExecuteQuery(
             command => command.CommandText = """
                 SELECT d.id, d.data AS downloaded_data, db.data AS download_base_data
@@ -364,10 +395,18 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                 """,
             reader =>
             {
+                var historyColumn = reader.GetOrdinal("downloaded_data");
+                var detailColumn = reader.GetOrdinal("download_base_data");
                 while (reader.Read())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    using var stream = new MemoryStream((byte[])reader["downloaded_data"]);
+                    if (reader.IsDBNull(historyColumn) || reader.IsDBNull(detailColumn))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    using var stream = new MemoryStream(reader.GetFieldValue<byte[]>(historyColumn));
                     var record = NrbfDecoder.DecodeClassRecord(stream);
                     if (!record.TypeNameMatches(typeof(Downloaded)))
                     {
@@ -383,10 +422,10 @@ internal sealed class LegacyUpgradeCoordinator : ILegacyUpgradeCoordinator
                             FinishedTime = record.GetString($"<{nameof(Downloaded.FinishedTime)}>k__BackingField") ?? string.Empty,
                             FinishedTimestamp = record.GetInt64($"<{nameof(Downloaded.FinishedTimestamp)}>k__BackingField")
                         },
-                        (byte[])reader["download_base_data"]);
+                        reader.GetFieldValue<byte[]>(detailColumn));
                 }
             });
-        return records;
+        return (records, skipped);
     }
 
     private async Task PersistRecordsAsync(

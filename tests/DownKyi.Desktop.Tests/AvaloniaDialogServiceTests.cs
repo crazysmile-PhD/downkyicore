@@ -74,7 +74,7 @@ public sealed class AvaloniaDialogServiceTests
     private sealed class FailedMigrationCoordinator(Exception failure)
         : ILegacyUpgradeCoordinator
     {
-        public bool IsUpgradeRequired() => true;
+        public Task<bool> IsUpgradeRequiredAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
         public Task<LegacyUpgradeResult> UpgradeAsync(
             IProgress<LegacyUpgradeProgress> progress,

@@ -56,6 +56,9 @@ public sealed class SqliteDatabase : IDisposable
     public static string GetMigrationReceiptPath(string databasePath) =>
         ReceiptPath(databasePath, MigrationFingerprint(databasePath));
 
+    public static string GetPartialMigrationReceiptPath(string databasePath) =>
+        $"{databasePath}.partial-{MigrationFingerprint(databasePath, ignoreEmptyWal: true)}";
+
     private static string ReceiptPath(string path, string fingerprint) => $"{path}.migrated-{fingerprint}";
 
     public static void RecordMigration(string receipt)
@@ -74,12 +77,14 @@ public sealed class SqliteDatabase : IDisposable
         return SHA256.HashData(stream);
     }
 
-    private static string MigrationFingerprint(string path)
+    private static string MigrationFingerprint(string path, bool ignoreEmptyWal = false)
     {
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var part in new[] { path, path + "-wal", path + "-journal" })
+        var wal = path + "-wal";
+        foreach (var part in new[] { path, wal, path + "-journal" })
         {
-            if (!File.Exists(part))
+            // Opening a WAL database read-only can create an empty WAL beside the retained source.
+            if (!File.Exists(part) || (ignoreEmptyWal && part == wal && new FileInfo(part).Length == 0))
             {
                 fingerprint.AppendData([0]);
                 continue;

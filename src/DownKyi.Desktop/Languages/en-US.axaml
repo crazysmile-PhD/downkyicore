@@ -461,7 +461,7 @@
     <system:String x:Key="StartupDownloadStoreFailureDescription">The existing download database cannot be read using the current schema. You can keep a full backup, then create an empty database.</system:String>
     <system:String x:Key="StartupDownloadStoreFailureImpact">Downloads are unavailable until the database is rebuilt. Old records will no longer appear. A backup of the original database will be kept for three days.</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureTitle">Old version data migration failed</system:String>
-    <system:String x:Key="StartupLegacyMigrationFailureDescription">Some legacy download records could not be imported. The source data has been preserved.</system:String>
+    <system:String x:Key="StartupLegacyMigrationFailureDescription">DownKyi could not finish importing your old download history. The original data has been preserved.</system:String>
     <system:String x:Key="StartupLegacyMigrationFailureImpact">The current download system does not depend on legacy migration. Close this notice to continue using the app.</system:String>
     <system:String x:Key="ViewFullErrorDetails">View full error details</system:String>
     <system:String x:Key="DatabaseBackups">Database backups</system:String>
@@ -591,6 +591,7 @@
     <system:String x:Key="MigrationContinue">Continue migration</system:String>
     <system:String x:Key="MigrationInProgress">Migrating data. To stop, select “Cancel migration”.</system:String>
     <system:String x:Key="MigrationDownloadComplete">Download information migration completed</system:String>
+    <system:String x:Key="MigrationDownloadPartial">DownKyi imported {0} of your download records. It skipped {1} because some details were missing. The old database remains in place.</system:String>
     <system:String x:Key="MigrationFailedSeeLogs">Data migration failed. Check the logs.</system:String>
     <system:String x:Key="MigrationRestartFailed">Could not restart the app. Check the logs.</system:String>
     <system:String x:Key="OpenVideoFailed">Could not open the video file</system:String>

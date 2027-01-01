@@ -150,6 +150,15 @@ internal sealed class UpgradingDialogViewModel : BaseDialogViewModel, IAsyncDisp
                     Message = DictionaryResource.GetString("MigrationDownloadComplete", "下载信息迁移完成");
                     CloseDialog(AppDialogOutcome.Accepted);
                     break;
+                case LegacyUpgradeOutcome.PartiallyCompleted:
+                    FinishMigrationActivity();
+                    IsProgressVisible = false;
+                    Message = DictionaryResource.Format(
+                        "MigrationDownloadPartial",
+                        "已导入 {0} 条下载记录。另有 {1} 条因数据不完整而无法导入。旧数据库已保留在原位置。",
+                        result.ImportedCount,
+                        result.SkippedCount);
+                    break;
                 case LegacyUpgradeOutcome.Failed:
                     FinishMigrationActivity();
                     Message = result.ErrorMessage ?? DictionaryResource.GetString("MigrationFailedSeeLogs", "数据迁移失败，请查看日志");
@@ -188,6 +197,11 @@ internal sealed class UpgradingDialogViewModel : BaseDialogViewModel, IAsyncDisp
 
     private void ApplyProgress(LegacyUpgradeProgress progress)
     {
+        if (!IsMigrationActive)
+        {
+            return;
+        }
+
         Message = progress.Message;
         if (progress.Percent is { } percent)
         {
@@ -219,7 +233,7 @@ internal sealed class UpgradingDialogViewModel : BaseDialogViewModel, IAsyncDisp
             return;
         }
 
-        CloseDialog(AppDialogOutcome.Canceled);
+        CloseDialog(AppDialogOutcome.Accepted);
     }
 
     private void HideCancelConfirmation()

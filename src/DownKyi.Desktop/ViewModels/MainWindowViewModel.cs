@@ -375,13 +375,14 @@ internal sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task<StartupDiagnostic?> CollectLegacyUpgradeDiagnosticAsync()
     {
-        if (!_legacyUpgradeCoordinator.IsUpgradeRequired())
-        {
-            return null;
-        }
-
         try
         {
+            if (!await _legacyUpgradeCoordinator.IsUpgradeRequiredAsync(_lifetimeToken).ConfigureAwait(true))
+            {
+                return null;
+            }
+
+            _lifetimeToken.ThrowIfCancellationRequested();
             var result = await _dialogService
                 .ShowAsync(new AppDialogRequest(AppDialog.LegacyUpgrade), _lifetimeToken)
                 .ConfigureAwait(true);
