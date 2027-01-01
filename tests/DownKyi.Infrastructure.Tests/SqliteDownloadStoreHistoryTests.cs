@@ -313,7 +313,7 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal([101L, 303L], candidates.Select(record => record.Cid).Order().ToArray());
-        var keys = await store.GetCompletedKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
+        var keys = await ((IDownloadHistoryStore)store).GetCompletedKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
         Assert.Equal(candidates.Select(record => DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent))
             .OrderBy(key => key.Cid), keys.OrderBy(key => key.Cid));
         Assert.Equal(2, await store.GetHistoryPreviewCountAsync(2, TestContext.Current.CancellationToken));
@@ -338,10 +338,25 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
             await command.ExecuteNonQueryAsync(token);
         }
 
-        var key = Assert.Single(await store.GetCompletedKeysAsync([101], token));
+        var key = Assert.Single(await ((IDownloadHistoryStore)store).GetCompletedKeysAsync([101], token));
         Assert.Equal(DownloadDuplicateKey.From(101, DownloadContentSelection.All), key);
         Assert.Equal("malformed", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
         Assert.Equal(1, await store.GetHistoryPreviewCountAsync(101, token));
+    }
+
+    [Fact]
+    public async Task UnreadableHistoryDoesNotBlockTheFirstDownloadBeforeOpeningHistory()
+    {
+        using var store = _fixture.CreateStore();
+        var token = TestContext.Current.CancellationToken;
+        var history = DownloadHistoryRecord.FromCompletedTask(
+            _fixture.CreateCompletedTask("bad-history", 200, cid: 101));
+        Assert.True((await store.AddHistoryAsync(history, token)).IsSuccess);
+        await _fixture.CorruptHistoryPublishedArtifactsAsync("bad-history");
+
+        Assert.Empty(await ((IDownloadHistoryStore)store).GetCompletedKeysAsync([101, 202], token));
+        Assert.Equal("bad-history", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
+        Assert.Equal(0, await store.GetHistoryPreviewCountAsync(101, token));
     }
 
     [Fact]
@@ -368,7 +383,7 @@ public sealed class SqliteDownloadStoreHistoryTests : IDisposable
         var quarantine = Assert.Single(
             await store.GetQuarantinedRecordsAsync(TestContext.Current.CancellationToken));
         Assert.Equal("history-cid-corrupt", quarantine.RecordId);
-        Assert.Single(await store.GetCompletedKeysAsync([101], TestContext.Current.CancellationToken));
+        Assert.Single(await ((IDownloadHistoryStore)store).GetCompletedKeysAsync([101], TestContext.Current.CancellationToken));
         Assert.Equal(1, await store.GetHistoryPreviewCountAsync(101, TestContext.Current.CancellationToken));
     }
 

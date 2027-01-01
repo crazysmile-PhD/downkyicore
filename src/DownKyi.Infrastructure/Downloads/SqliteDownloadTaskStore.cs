@@ -148,16 +148,6 @@ public sealed class SqliteDownloadTaskStore :
                 ignoreCase,
                 cancellationToken), cancellationToken);
 
-    public Task<IReadOnlyList<DownloadDuplicateKey>> GetActiveKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken) =>
-        ExecuteAsync(() => _queries.GetDuplicateKeysAsync(cids, history: false, cancellationToken), cancellationToken);
-
-    public Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken) =>
-        ExecuteAsync(() => _queries.GetDuplicateKeysAsync(cids, history: true, cancellationToken), cancellationToken);
-
     public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) =>
         ExecuteAsync(() => _queries.GetHistoryPreviewCountAsync(limit, cancellationToken), cancellationToken);
 

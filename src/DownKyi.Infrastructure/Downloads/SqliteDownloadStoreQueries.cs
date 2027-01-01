@@ -120,12 +120,15 @@ internal sealed class SqliteDownloadStoreQueries(
     {
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM download_base WHERE cid = @cid LIMIT 1";
+        command.Parameters.AddWithValue("@cid", cid);
+        if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) == null) return [];
+
         command.CommandText = DownloadTaskSqlReader.SelectColumns + "\n" + $"""
             WHERE db.cid = @cid
               AND {SqliteDownloadStoreQuarantine.ExcludeDownloadingRecordSql}
             ORDER BY db.main_title COLLATE NOCASE, db.[order] ASC, db.id ASC
             """;
-        command.Parameters.AddWithValue("@cid", cid);
         return await ReadManyAsync(
             connection,
             command,
@@ -175,55 +178,6 @@ internal sealed class SqliteDownloadStoreQueries(
             """;
         command.Parameters.AddWithValue("@limit", limit);
         return checked((int)(long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!);
-    }
-
-    public async Task<IReadOnlyList<DownloadDuplicateKey>> GetDuplicateKeysAsync(
-        IReadOnlyCollection<long> cids, bool history, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(cids);
-        if (cids.Count == 0) return [];
-        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        using var command = connection.CreateCommand();
-        var single = cids.Count == 1;
-        const string activeSelect = "SELECT db.cid, db.need_download_content FROM download_base db "
-            + "INNER JOIN downloading dl ON dl.id = db.id WHERE db.cid ";
-        const string historySelect = "SELECT h.cid, h.requested_content FROM download_history h WHERE h.cid ";
-        const string one = "= @cid AND ";
-        const string batch = "IN (SELECT CAST(value AS INTEGER) FROM json_each(@cids)) AND ";
-        switch (history, single)
-        {
-            case (true, true): command.CommandText = historySelect + one + SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql; break;
-            case (true, false): command.CommandText = historySelect + batch + SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql; break;
-            case (false, true): command.CommandText = activeSelect + one + SqliteDownloadStoreQuarantine.ExcludeDownloadingRecordSql; break;
-            case (false, false): command.CommandText = activeSelect + batch + SqliteDownloadStoreQuarantine.ExcludeDownloadingRecordSql; break;
-        }
-        if (single) command.Parameters.AddWithValue("@cid", cids.First());
-        else command.Parameters.AddWithValue("@cids", JsonSerializer.Serialize(cids));
-
-        var keys = new List<DownloadDuplicateKey>();
-        try
-        {
-            using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                var content = history && await reader.IsDBNullAsync(1, cancellationToken).ConfigureAwait(false)
-                    ? DownloadContentSelection.All
-                    : DownloadStoreJson.ReadContentSelection(reader.GetString(1), reader.GetName(1));
-                keys.Add(DownloadDuplicateKey.From(reader.GetInt64(0), content));
-            }
-            return keys;
-        }
-        catch (DownloadRecordCorruptException)
-        {
-            // Only the full readers can recheck and quarantine corrupt records by ID.
-            if (history)
-            {
-                var records = await GetHistoryByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
-                return records.Select(record => DownloadDuplicateKey.From(record.Cid, record.EffectiveRequestedContent)).ToArray();
-            }
-            var tasks = await GetUnfinishedByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
-            return tasks.Select(task => DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent)).ToArray();
-        }
     }
 
     public async Task<DownloadHistoryPage> GetHistoryPageAsync(
@@ -311,12 +265,15 @@ internal sealed class SqliteDownloadStoreQueries(
     {
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM download_history WHERE cid = @cid LIMIT 1";
+        command.Parameters.AddWithValue("@cid", cid);
+        if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) == null) return [];
+
         command.CommandText = DownloadHistoryRecordMapper.SelectColumns + "\n" + $"""
             WHERE h.cid = @cid
               AND {SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql}
             ORDER BY h.finished_timestamp DESC, h.id DESC
             """;
-        command.Parameters.AddWithValue("@cid", cid);
         var result = await ReadHistoryManyAsync(command, cancellationToken).ConfigureAwait(false);
         return result.Records;
     }

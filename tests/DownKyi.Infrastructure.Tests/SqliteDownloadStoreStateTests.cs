@@ -82,13 +82,33 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal([101L, 303L], candidates.Select(task => task.Metadata.Media.Cid).Order().ToArray());
-        var keys = await store.GetActiveKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
+        var keys = await ((IDownloadTaskStore)store).GetActiveKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
         Assert.Equal(candidates.Select(task => DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent))
-            .OrderBy(key => key.Cid), keys.OrderBy(key => key.Cid));
+            .OrderBy(key => key.Cid), keys.Select(entry => entry.Key).OrderBy(key => key.Cid));
     }
 
     [Fact]
-    public async Task UnfinishedCandidateQueryQuarantinesCorruptMatchingRecords()
+    public async Task UnreadableTransferFilesDoNotBlockTheFirstDuplicateCheck()
+    {
+        using var store = _fixture.CreateStore();
+        var token = TestContext.Current.CancellationToken;
+        var task = _fixture.CreateQueuedTask("bad-files", Path.Combine(_fixture.TempDirectory, "video"), cid: 101);
+        Assert.True((await store.AddAsync(task, token)).IsSuccess);
+        using (var connection = await _fixture.OpenConnectionAsync(readOnly: false))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE downloading SET download_files = 'invalid' WHERE id = 'bad-files'";
+            await command.ExecuteNonQueryAsync(token);
+        }
+
+        Assert.Empty(await ((IDownloadTaskStore)store).GetActiveKeysAsync([101], token));
+        Assert.Equal("bad-files", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
+    }
+
+    [Theory]
+    [InlineData("not-json")]
+    [InlineData("""{"video":true,"video":false}""")]
+    public async Task UnfinishedCandidateQueryQuarantinesCorruptMatchingRecords(string payload)
     {
         using var store = _fixture.CreateStore();
         var valid = _fixture.CreateQueuedTask(
@@ -105,10 +125,11 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
         Assert.True((await store.AddAsync(
             corrupt,
             TestContext.Current.CancellationToken)).IsSuccess);
-        await _fixture.CorruptRequestedAssetsAsync("cid-corrupt", "not-json");
+        await _fixture.CorruptRequestedAssetsAsync("cid-corrupt", payload);
 
-        var key = Assert.Single(await store.GetActiveKeysAsync([101], TestContext.Current.CancellationToken));
-        Assert.Equal(DownloadDuplicateKey.From(valid.Metadata.Media.Cid, valid.Plan.RequestedContent), key);
+        var key = Assert.Single(await ((IDownloadTaskStore)store).GetActiveKeysAsync([101], TestContext.Current.CancellationToken));
+        Assert.Equal(valid.Id, key.Id);
+        Assert.Equal(DownloadDuplicateKey.From(valid.Metadata.Media.Cid, valid.Plan.RequestedContent), key.Key);
 
         var candidates = await store.GetUnfinishedByCidAsync(
             101,

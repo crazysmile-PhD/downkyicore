@@ -13,7 +13,10 @@ namespace DownKyi.Services.Download;
 
 internal sealed record DownloadDuplicateReview(
     IReadOnlySet<int> ActiveDuplicateIndices,
-    IReadOnlySet<int> CompletedDuplicateIndices);
+    IReadOnlySet<int> CompletedDuplicateIndices)
+{
+    internal Dictionary<DownloadDuplicateKey, DownloadTaskId?> ActiveIds { get; } = new();
+}
 
 internal sealed class DownloadTaskAdmissionService : IDisposable
 {
@@ -132,13 +135,12 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
 
     public Task<bool> IsBatchDuplicateAsync(
         DownloadDuplicateKey key,
-        IReadOnlyDictionary<DownloadDuplicateKey, DownloadTaskId> committed,
+        DownloadTaskId? activeId,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(committed);
         cancellationToken.ThrowIfCancellationRequested();
-        if (committed.TryGetValue(key, out var id) &&
-            _projections.TryGetSnapshot(id, out var task) &&
+        if (activeId != null &&
+            _projections.TryGetSnapshot(activeId, out var task) &&
             task.Phase is not (DownloadPhase.Completed or DownloadPhase.Deleted) &&
             DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent) == key)
         {
@@ -155,7 +157,10 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
     {
         long[] cids = [key.Cid];
         var active = await _tasks.GetActiveKeysAsync(cids, cancellationToken).ConfigureAwait(false);
-        if (active.Contains(key)) return true;
+        foreach (var entry in active)
+        {
+            if (entry.Key == key) return true;
+        }
         if (redownloadCompleted) return false;
 
         var completed = await _history.GetCompletedKeysAsync(cids, cancellationToken).ConfigureAwait(false);
@@ -180,14 +185,20 @@ internal sealed class DownloadTaskAdmissionService : IDisposable
         {
             var key = items[id];
             if (pending.TryAdd(key, id)) cids.Add(key.Cid);
-            else activeDuplicateIndices.Add(id);
+            else
+            {
+                activeDuplicateIndices.Add(id);
+                review.ActiveIds.TryAdd(key, null);
+            }
         }
 
         var active = await _tasks.GetActiveKeysAsync(cids, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var key in active)
+        foreach (var (key, taskId) in active)
         {
-            if (pending.Remove(key, out var id)) activeDuplicateIndices.Add(id);
+            if (!pending.Remove(key, out var id)) continue;
+            activeDuplicateIndices.Add(id);
+            review.ActiveIds[key] = taskId;
         }
 
         if (pending.Count == 0) return review;

@@ -835,6 +835,35 @@ public sealed class VideoTagLoadingTests : IDisposable
     }
 
     [Fact]
+    public async Task ExistingActiveBatchIsCheckedWithoutIndividualQueries()
+    {
+        using var context = CreateContext(generateMetadata: false);
+        var token = TestContext.Current.CancellationToken;
+        var content = DownloadContentSelection.None with { Video = true };
+        var pages = Enumerable.Range(1, 100).Select(id =>
+        {
+            var page = CreatePage(_ => Task.FromResult<IReadOnlyList<string>>([]));
+            page.Cid = id;
+            page.Name = $"page-{id}";
+            page.Order = id;
+            return page;
+        }).ToArray();
+        var selection = CreateSelection(_directory, content);
+        var prepared = await context.PrepareAsync(content, pages);
+        var first = await context.AddToDownloadResultAsync(selection, prepared, isAll: true, cancellationToken: token);
+        Assert.Equal(100, first.AddedCount);
+        var queries = context.Store.UnfinishedByCidRequestCount;
+        var batches = context.Store.UnfinishedByCidsRequestCount;
+
+        var again = await context.AddToDownloadResultAsync(selection, prepared, isAll: true, cancellationToken: token);
+
+        Assert.Equal(100, again.DuplicateCount);
+        Assert.Equal(0, again.AddedCount);
+        Assert.Equal(1, context.Store.UnfinishedByCidsRequestCount - batches);
+        Assert.Equal(0, context.Store.UnfinishedByCidRequestCount - queries);
+    }
+
+    [Fact]
     public async Task ActiveDuplicateIsSkippedWithoutOpeningAConfirmation()
     {
         using var context = CreateContext(generateMetadata: false);
