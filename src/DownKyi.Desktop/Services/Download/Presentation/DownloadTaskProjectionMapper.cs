@@ -77,12 +77,9 @@ internal static class DownloadTaskProjectionMapper
 
     private static void ApplyActivity(DownloadTask task, DownloadingItem item, DownloadTask? preceding)
     {
-        if (preceding == null || preceding.Phase != task.Phase ||
-            preceding.Transfer.ActiveContent != task.Transfer.ActiveContent ||
-            preceding.Transfer.StatusText != task.Transfer.StatusText ||
-            preceding.Failure != task.Failure)
+        if (preceding == null || preceding.Phase != task.Phase || preceding.Failure != task.Failure)
         {
-            item.DownloadContent = task.Transfer.ActiveContent;
+            item.DownloadContent = null;
             item.DownloadStatusTitle = MapStatusText(task);
         }
         if (preceding == null || preceding.Progress != task.Progress)
@@ -189,9 +186,8 @@ internal static class DownloadTaskProjectionMapper
             DownloadPhase.Paused => DictionaryResource.GetString("Paused"),
             DownloadPhase.Failed => task.Failure?.Message
                 ?? DictionaryResource.GetString("DownloadFailed"),
-            DownloadPhase.Downloading when string.IsNullOrWhiteSpace(task.Transfer.StatusText) =>
-                DictionaryResource.GetString("WhileDownloading"),
-            _ => task.Transfer.StatusText
+            DownloadPhase.Downloading => DictionaryResource.GetString("WhileDownloading"),
+            _ => null
         };
     }
 }

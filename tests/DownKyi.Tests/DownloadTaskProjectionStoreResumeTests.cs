@@ -111,6 +111,26 @@ public sealed class DownloadTaskProjectionStoreResumeTests : IDisposable
     }
 
     [Fact]
+    public async Task PausingDoesNotResurrectActivityTextFromAnOlderVersion()
+    {
+        using var fixture = new LiveProjectionFixture(_directory);
+        await fixture.InitializeAsync();
+        var current = fixture.Projections.GetRequiredSnapshot(fixture.Id);
+        var legacy = current.UpdateTransferState(
+            new DownloadTransferState(null, [], "old cover", "old stage"), current.UpdatedAtUtc).RequireValue();
+        var item = DownloadTaskProjectionMapper.ToDownloadingItem(legacy);
+        item.DownloadContent = "video";
+        item.DownloadStatusTitle = "transferring";
+        var pausing = legacy.Pause(legacy.UpdatedAtUtc).RequireValue();
+        DownloadTaskProjectionMapper.Apply(pausing, item, legacy);
+        var paused = pausing.ConfirmPaused(pausing.UpdatedAtUtc).RequireValue();
+        DownloadTaskProjectionMapper.Apply(paused, item, pausing);
+
+        Assert.True(string.IsNullOrEmpty(item.DownloadContent), item.DownloadContent);
+        Assert.True(string.IsNullOrEmpty(DownloadTaskProjectionMapper.ToDownloadingItem(paused).DownloadContent));
+    }
+
+    [Fact]
     public async Task ActivityLabelsDoNotMutateDurableStateOrReplacePause()
     {
         using var fixture = new LiveProjectionFixture(_directory);
