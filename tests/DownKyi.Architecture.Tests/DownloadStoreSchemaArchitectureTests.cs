@@ -35,6 +35,7 @@ public sealed class DownloadStoreSchemaArchitectureTests
         Assert.Contains("sqlite_master", source, StringComparison.Ordinal);
         Assert.Contains("pragma_table_info", source, StringComparison.Ordinal);
         Assert.Contains("HasColumns", source, StringComparison.Ordinal);
+        Assert.Contains("DownloadStoreTargetSchema.Tables", source, StringComparison.Ordinal);
         Assert.DoesNotContain("SchemaDifferences", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CurrentVersion", source, StringComparison.Ordinal);
         Assert.DoesNotContain("ReadUserVersionAsync", source, StringComparison.Ordinal);
@@ -47,15 +48,28 @@ public sealed class DownloadStoreSchemaArchitectureTests
     }
 
     [Fact]
+    public void TargetSchemaOwnsTableDefinitionsWithoutExecutingSql()
+    {
+        var schema = ReadDownloadSource("DownloadStoreTargetSchema.cs");
+
+        Assert.Contains("CREATE TABLE download_base", schema, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE download_history", schema, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE download_base ADD COLUMN", schema, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE downloading ADD COLUMN", schema, StringComparison.Ordinal);
+        Assert.DoesNotContain("SqliteConnection", schema, StringComparison.Ordinal);
+        Assert.DoesNotContain("ExecuteNonQuery", schema, StringComparison.Ordinal);
+        Assert.DoesNotContain("SuppressMessage", schema, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void CurrentWriterProjectsMissingColumnsWithoutInterpretingLegacyRows()
     {
         var source = ReadDownloadSource("CurrentDownloadStoreWriter.cs");
 
-        Assert.Contains("CREATE TABLE download_base", source, StringComparison.Ordinal);
-        Assert.Contains("CREATE TABLE download_history", source, StringComparison.Ordinal);
-        Assert.Contains("ALTER TABLE download_base ADD COLUMN", source, StringComparison.Ordinal);
-        Assert.Contains("ALTER TABLE downloading ADD COLUMN", source, StringComparison.Ordinal);
+        Assert.Contains("DownloadStoreTargetSchema.Tables", source, StringComparison.Ordinal);
         Assert.Contains("shape.HasColumn", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ADD COLUMN", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("CREATE TABLE download_", source, StringComparison.Ordinal);
         Assert.Contains("ProjectHistoryAsync", source, StringComparison.Ordinal);
         Assert.Contains("AlignTablesAsync", source, StringComparison.Ordinal);
         Assert.Contains(

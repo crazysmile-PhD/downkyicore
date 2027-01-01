@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" />
     <PackageReference Include="NLog" />
     <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Riok.Mapperly" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="SQLite3MC.PCLRaw.bundle" />
   </ItemGroup>
   <ItemGroup>

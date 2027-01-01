@@ -36,9 +36,9 @@ internal static class DownloadStoreShapeReader
         }
 
         var isCurrent = !tables.ContainsKey("downloaded")
-                        && DownloadStoreTargetSchema.CurrentColumns.All(table =>
-                            HasColumns(tables, table.Key, table.Value))
-                        && DownloadStoreTargetSchema.SupportTables.All(tables.ContainsKey);
+                        && tables.ContainsKey("download_quarantine")
+                        && DownloadStoreTargetSchema.Tables.All(table =>
+                            HasColumns(tables, table.Name, table.Columns));
         return new DownloadStoreShape(tables, IsNew: false, isCurrent);
     }
 

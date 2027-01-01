@@ -90,7 +90,8 @@ cross-platform stress proof，不得移除。
 - **Use when**：SQLite、migration、active/history、restore、quarantine、paging。
 - **Owner**：active=`DownloadTask` → 同一個 `DownloadTaskApplicationService`（對外提供窄 capability interfaces）→ `IDownloadTaskStore`；history=`DownloadHistoryService` → `IDownloadHistoryStore`；完成 transaction=`IDownloadCompletionStore`；persistence facade=`SqliteDownloadTaskStore`，SQL query／command、reservation、quarantine、schema 與 JSON 各由 Infrastructure 內部 collaborator 負責。
 - **Invariant**：不從 UI／lossy history 重建 active task；重複判斷只讀 durable active／history，UI collection 只是 projection。短連線、WAL、optimistic version、transaction，不用 process-wide DB lock。Collision 以 active 為準，history quarantine 不得冒充 active evidence。Durable commit 先於 UI projection 與 queue handoff；progress 可 bounded／coalesced。
-- **Do**：migration 先 backup，單一 transaction DDL，成功後才改 `user_version`。Malformed row 個別 quarantine，不截斷 paging、不記 raw JSON／完整 path／Cookie／URL。啟動載入全部 unfinished + 最新 100 history 供 UI projection，其餘 keyset paging；重複判斷直接查詢符合條件的 durable candidates。Completion transaction 先於 best-effort cleanup；lossy history 不保 cleanup locator，restart 不補做。
+- **新增欄位**時，在 `DownloadStoreTargetSchema` 對應資料表的 `AddedColumns` 加一筆欄名與固定 SQL。新庫和舊庫共用這份清單。只有能安全補齊的欄位才放在這裡。需要回填資料的規則留在 `CurrentDownloadStoreWriter`。
+- **Do**：依實際表和欄位判斷是否升級。先備份舊庫，再於單一交易內更新結構。Malformed row 個別 quarantine，不截斷 paging、不記 raw JSON／完整 path／Cookie／URL。啟動載入全部 unfinished + 最新 100 history 供 UI projection，其餘 keyset paging；重複判斷直接查詢符合條件的 durable candidates。Completion transaction 先於 best-effort cleanup；lossy history 不保 cleanup locator，restart 不補做。
 - **Proof**：transition／migration／rollback／collision／paging tests；更新 `SQLite3MC.PCLRaw.bundle` 跑 `LegacySqlCipherCompatibilityTests`。
 - **Stop**：第二 persistence owner、UI/history 猜 state、無 migration／rollback 的格式變更。
 - **Details**：[Architecture：Download invariant](../ARCHITECTURE.md#download-invariant)。
@@ -115,7 +116,8 @@ cross-platform stress proof，不得移除。
 - **Owner**：Application 擁有 `ISettingsStore.Current` snapshot 與 typed `Update` 契約；Infrastructure 擁有 `SettingsStore`、`SettingsManager` 與 `SettingsSchemaMigrator`；資料目錄選擇、舊資料搬移及維護由 Infrastructure 的 `ApplicationDataPaths`／`ApplicationStorage` 擁有。
 - **Invariant**：correlated fields 一次 `Update`；operation 中途不重讀。Schema 逐版升級並保留 JSON names；newer schema byte-for-byte 不動；DES 只讀 legacy。
 - **Do**：malformed → 唯一 `.invalid-*`；寫入：debounce → async gate → temp UTF-8 JSON → parse → flush → atomic replace；shutdown await `FlushAsync`／`DisposeAsync`。
-- **Proof**：`SettingsStoreTests`、`SettingsArchitectureTests`、Host smoke、strict build。
+- **新增設定**時，在儲存模型與應用快照使用同名、同型別的屬性。Mapperly 編譯時會產生雙向映射。只有名稱不同或需要轉換時才調整 `SettingsSnapshotModelMapper`。沿用舊 JSON 鍵名可在儲存模型指定 `JsonProperty`。
+- **Proof**：`SettingsStoreTests`、`SettingsRoundtripCompletenessTests`、`SettingsArchitectureTests`、Host smoke、strict build。
 - **Stop**：第二 settings owner、無 migration 改 JSON、operation 中途重讀。
 - **Details**：[Architecture：Compatibility invariant](../ARCHITECTURE.md#compatibility-invariant)。
 

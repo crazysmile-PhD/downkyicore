@@ -3,12 +3,66 @@ using System.Text.Json;
 using DownKyi.Application.FileName;
 using DownKyi.Application.Settings;
 using DownKyi.Infrastructure.Settings;
+using DownKyi.Infrastructure.Settings.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DownKyi.Infrastructure.Tests;
 
 public sealed class SettingsStoreTests
 {
+    [Fact]
+    public void LegacyNullsAndMissingSectionsUseSnapshotDefaultsBeforeValidation()
+    {
+        var model = new AppSettings
+        {
+            Network = new NetworkSettings { CustomNetworkProxy = null!, UserAgent = null! },
+            UserInfo = new UserInfoSettings { Name = null!, ImgKey = null!, SubKey = null! },
+            About = new AboutSettings { SkipVersionOnLaunch = null! }
+        };
+
+        var snapshot = SettingsSnapshotModelMapper.ToSnapshot(model, "fallback");
+
+        Assert.Empty(snapshot.Network.CustomNetworkProxy);
+        Assert.Empty(snapshot.Network.UserAgent);
+        Assert.Empty(snapshot.Network.HttpProxy);
+        Assert.Empty(snapshot.User.Name);
+        Assert.Empty(snapshot.User.ImgKey);
+        Assert.Empty(snapshot.User.SubKey);
+        Assert.Empty(snapshot.About.SkipVersionOnLaunch);
+        Assert.Equal("fallback", snapshot.Video.SaveVideoRootPath);
+        Assert.True(snapshot.Video.Content.DownloadAudio);
+        Assert.False(snapshot.Video.Content.DownloadSubtitle);
+        Assert.False(snapshot.Video.FileNameParts.IsDefault);
+        Assert.False(snapshot.Video.HistoryVideoRootPaths.IsDefault);
+        Assert.False(snapshot.Danmaku.BlockedKeywords.IsDefault);
+        Assert.False(snapshot.Danmaku.BlockedSenderUids.IsDefault);
+    }
+
+    [Fact]
+    public void SnapshotCopiesMutableCollectionsAndPreservesExplicitValues()
+    {
+        var paths = new List<string> { "original" };
+        var model = new AppSettings
+        {
+            Network = new NetworkSettings { CustomNetworkProxy = "http://localhost:8888" },
+            Video = new VideoSettings
+            {
+                SaveVideoRootPath = "",
+                HistoryVideoRootPaths = paths,
+                VideoContent = new VideoContentSettings { DownloadAudio = false }
+            }
+        };
+
+        var snapshot = SettingsSnapshotModelMapper.ToSnapshot(model, "fallback");
+        paths.Clear();
+        var restored = SettingsSnapshotModelMapper.ToModel(snapshot);
+
+        Assert.Equal("original", Assert.Single(snapshot.Video.HistoryVideoRootPaths));
+        Assert.Empty(restored.Video.SaveVideoRootPath!);
+        Assert.False(restored.Video.VideoContent!.DownloadAudio);
+        Assert.Equal("http://localhost:8888", restored.Network.CustomNetworkProxy);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
