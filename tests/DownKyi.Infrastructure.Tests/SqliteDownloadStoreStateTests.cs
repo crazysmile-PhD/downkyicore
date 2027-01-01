@@ -82,9 +82,74 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             TestContext.Current.CancellationToken);
 
         Assert.Equal([101L, 303L], candidates.Select(task => task.Metadata.Media.Cid).Order().ToArray());
-        var keys = await ((IDownloadTaskStore)store).GetActiveKeysAsync([101, 303, 101], TestContext.Current.CancellationToken);
-        Assert.Equal(candidates.Select(task => DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent))
-            .OrderBy(key => key.Cid), keys.Select(entry => entry.Key).OrderBy(key => key.Cid));
+        foreach (var task in candidates)
+        {
+            var key = DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent);
+            Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task StartupLoadsDuplicateKeysWithoutRequeryingTasksOrHistory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paused = _fixture.CreatePausedTask("paused", cid: 101);
+        var history = DownloadHistoryRecord.FromCompletedTask(_fixture.CreateCompletedTask("completed", 1, cid: 202));
+        using (var store = _fixture.CreateStore())
+        {
+            Assert.True((await store.AddAsync(paused, token)).IsSuccess);
+            Assert.True((await store.AddHistoryAsync(history, token)).IsSuccess);
+        }
+
+        using var reopened = _fixture.CreateStore();
+        Assert.Equal(paused.Id, Assert.Single(await reopened.GetUnfinishedAsync(token)).Id);
+        using var connection = await _fixture.OpenConnectionAsync(readOnly: false);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            ALTER TABLE download_base RENAME TO offline_tasks;
+            ALTER TABLE download_history RENAME TO offline_history;
+            """;
+        await command.ExecuteNonQueryAsync(token);
+        try
+        {
+            var key = DownloadDuplicateKey.From(paused.Metadata.Media.Cid, paused.Plan.RequestedContent);
+            Assert.Equal(1, await reopened.GetHistoryPreviewCountAsync(101, token));
+            Assert.Equal(DownloadDuplicateKind.Active, await reopened.FindDuplicateAsync(key, token));
+            Assert.Equal(DownloadDuplicateKind.Completed, await reopened.FindDuplicateAsync(key with { Cid = history.Cid }, token));
+            Assert.Equal(DownloadDuplicateKind.None, await reopened.FindDuplicateAsync(key with { Audio = true }, token));
+        }
+        finally
+        {
+            command.CommandText = """
+                ALTER TABLE offline_tasks RENAME TO download_base;
+                ALTER TABLE offline_history RENAME TO download_history;
+                """;
+            await command.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task DuplicateLookupTracksActiveOwnersAndIgnoresRejectedInsertions()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var store = _fixture.CreateStore();
+        var first = _fixture.CreateQueuedTask("first", Path.Combine(_fixture.TempDirectory, "first"), cid: 101);
+        var second = _fixture.CreateQueuedTask("second", Path.Combine(_fixture.TempDirectory, "second"), cid: 101);
+        var conflict = _fixture.CreateQueuedTask("conflict", first.Output.BasePath, cid: 202);
+        var key = DownloadDuplicateKey.From(first.Metadata.Media.Cid, first.Plan.RequestedContent);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
+        Assert.True((await store.AddAsync(first, token)).IsSuccess);
+        Assert.True((await store.AddAsync(second, token)).IsSuccess);
+        Assert.False((await store.AddAsync(conflict, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key with { Cid = 202 }, token));
+        Assert.True((await store.DeleteAsync(first.Id, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, token));
+        var canceled = second.Cancel(second.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        Assert.True((await store.UpdateFromAsync(second, canceled, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, token));
+        var deleted = canceled.Delete(canceled.UpdatedAtUtc.AddSeconds(1)).RequireValue();
+        Assert.True((await store.UpdateFromAsync(canceled, deleted, token)).IsSuccess);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
     }
 
     [Fact]
@@ -101,7 +166,8 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             await command.ExecuteNonQueryAsync(token);
         }
 
-        Assert.Empty(await ((IDownloadTaskStore)store).GetActiveKeysAsync([101], token));
+        var key = DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent);
+        Assert.Equal(DownloadDuplicateKind.None, await store.FindDuplicateAsync(key, token));
         Assert.Equal("bad-files", Assert.Single(await store.GetQuarantinedRecordsAsync(token)).RecordId);
     }
 
@@ -127,9 +193,8 @@ public sealed class SqliteDownloadStoreStateTests : IDisposable
             TestContext.Current.CancellationToken)).IsSuccess);
         await _fixture.CorruptRequestedAssetsAsync("cid-corrupt", payload);
 
-        var key = Assert.Single(await ((IDownloadTaskStore)store).GetActiveKeysAsync([101], TestContext.Current.CancellationToken));
-        Assert.Equal(valid.Id, key.Id);
-        Assert.Equal(DownloadDuplicateKey.From(valid.Metadata.Media.Cid, valid.Plan.RequestedContent), key.Key);
+        var key = DownloadDuplicateKey.From(valid.Metadata.Media.Cid, valid.Plan.RequestedContent);
+        Assert.Equal(DownloadDuplicateKind.Active, await store.FindDuplicateAsync(key, TestContext.Current.CancellationToken));
 
         var candidates = await store.GetUnfinishedByCidAsync(
             101,

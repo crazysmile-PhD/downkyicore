@@ -67,7 +67,7 @@ internal sealed class SqliteDownloadStoreOutputReservations(SqliteDownloadStoreD
                     return DownloadStoreOperationResults.Conflict(task.Id, "already exists");
                 }
             },
-            cancellationToken);
+            cancellationToken, index => index.SetActive(task));
     }
 
     public async Task<bool> IsOutputPathReservedAsync(

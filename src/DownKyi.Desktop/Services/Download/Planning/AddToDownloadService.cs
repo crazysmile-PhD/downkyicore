@@ -194,7 +194,7 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                 }
 
                 if (review.ActiveDuplicateIndices.Contains(id) &&
-                    await _admission.IsBatchDuplicateAsync(download.Key, review.ActiveIds[download.Key], cancellationToken)
+                    await _admission.IsDuplicateAsync(download.Key, redownloadCompleted: false, cancellationToken)
                         .ConfigureAwait(true))
                 {
                     duplicateCount++;
@@ -226,8 +226,6 @@ internal sealed class AddToDownloadService : IAddToDownloadSession
                         continue;
                     }
 
-                    if (review.ActiveIds.ContainsKey(download.Key))
-                        review.ActiveIds[download.Key] = new DownloadTaskId(draft.DownloadBase.Id);
                     addedCount++;
                 }
                 catch (DownloadRuntimeUnavailableException exception)

@@ -74,14 +74,6 @@ public sealed partial class DownloadTaskApplicationService : IDownloadTaskApplic
         return _store.GetUnfinishedAsync(cancellationToken);
     }
 
-    public Task<IReadOnlyList<(DownloadDuplicateKey Key, DownloadTaskId Id)>> GetActiveKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return _store.GetActiveKeysAsync(cids, cancellationToken);
-    }
-
     public Task<IReadOnlyList<DownloadTask>> GetUnfinishedByCidAsync(
         long cid,
         CancellationToken cancellationToken)

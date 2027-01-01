@@ -5,19 +5,6 @@ namespace DownKyi.Application.Downloads;
 
 public interface IDownloadTaskStore
 {
-    async Task<IReadOnlyList<(DownloadDuplicateKey Key, DownloadTaskId Id)>> GetActiveKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(cids);
-        if (cids.Count == 0) return [];
-        var records = cids.Count == 1
-            ? await GetUnfinishedByCidAsync(cids.First(), cancellationToken).ConfigureAwait(false)
-            : await GetUnfinishedByCidsAsync(cids, cancellationToken).ConfigureAwait(false);
-        return records.Select(task => (
-            DownloadDuplicateKey.From(task.Metadata.Media.Cid, task.Plan.RequestedContent), task.Id)).ToArray();
-    }
-
     Task InitializeAsync(CancellationToken cancellationToken);
 
     Task<OperationResult> AddAsync(DownloadTask task, CancellationToken cancellationToken);

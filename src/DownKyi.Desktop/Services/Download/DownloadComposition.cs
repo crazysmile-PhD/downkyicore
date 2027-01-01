@@ -26,6 +26,8 @@ internal static class DownloadComposition
             provider.GetRequiredService<FfmpegProcessor>());
         services.AddSingleton<IPhysicalOutputPathResolver, FileSystemPhysicalOutputPathResolver>();
         services.AddSingleton<SqliteDownloadTaskStore>();
+        services.AddSingleton<IDownloadDuplicateLookup>(provider =>
+            provider.GetRequiredService<SqliteDownloadTaskStore>());
         services.AddSingleton<IDownloadTaskStore>(provider =>
             provider.GetRequiredService<SqliteDownloadTaskStore>());
         services.AddSingleton<IDownloadHistoryStore>(provider =>

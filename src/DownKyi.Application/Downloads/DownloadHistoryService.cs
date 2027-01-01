@@ -57,11 +57,6 @@ public sealed class DownloadHistoryService : IDownloadHistoryService
             cancellationToken);
     }
 
-    public Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken) =>
-        _history.GetCompletedKeysAsync(cids, cancellationToken);
-
     public Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken) =>
         _history.GetHistoryPreviewCountAsync(limit, cancellationToken);
 

@@ -6,10 +6,6 @@ namespace DownKyi.Application.Downloads;
 
 public interface IDownloadHistoryService
 {
-    Task<IReadOnlyList<DownloadDuplicateKey>> GetCompletedKeysAsync(
-        IReadOnlyCollection<long> cids,
-        CancellationToken cancellationToken);
-
     Task<IReadOnlyList<DownloadStagingCleanup>> GetPendingStagingCleanupAsync(
         CancellationToken cancellationToken);
 

@@ -70,6 +70,7 @@ internal sealed class SqliteDownloadStoreQueries(
                     _clock.UtcNow,
                     cancellationToken)
                 .ConfigureAwait(false);
+            _database.DuplicateIndex = null;
             return null;
         }
     }
@@ -97,8 +98,45 @@ internal sealed class SqliteDownloadStoreQueries(
         return ids;
     }
 
+    public async ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
+        DownloadDuplicateKey key,
+        CancellationToken cancellationToken)
+    {
+        using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+        var index = _database.DuplicateIndex ??= await BuildIndexInBackgroundAsync(cancellationToken).ConfigureAwait(false);
+        return index.Find(key);
+    }
+
     public async Task<IReadOnlyList<DownloadTask>> GetUnfinishedAsync(
         CancellationToken cancellationToken)
+    {
+        using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+        var tasks = await ReadUnfinishedAsync(cancellationToken).ConfigureAwait(false);
+        _database.DuplicateIndex ??= await BuildIndexAsync(tasks, cancellationToken).ConfigureAwait(false);
+        return tasks;
+    }
+
+    private Task<SqliteDownloadDuplicateIndex> BuildIndexInBackgroundAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => BuildIndexAsync(null, cancellationToken), cancellationToken);
+
+    private async Task<SqliteDownloadDuplicateIndex> BuildIndexAsync(
+        IReadOnlyList<DownloadTask>? tasks, CancellationToken cancellationToken)
+    {
+        var index = new SqliteDownloadDuplicateIndex();
+        tasks ??= await ReadUnfinishedAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var task in tasks) index.SetActive(task);
+
+        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        using var command = connection.CreateCommand();
+        command.CommandText = DownloadHistoryRecordMapper.SelectIndexColumns + "\nWHERE "
+            + SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql;
+        var mapper = new DownloadHistoryRecordMapper();
+        await ScanHistoryAsync(command, reader => index.AddHistory(mapper.ReadIndexEntry(reader)),
+            cancellationToken).ConfigureAwait(false);
+        return index;
+    }
+
+    private async Task<IReadOnlyList<DownloadTask>> ReadUnfinishedAsync(CancellationToken cancellationToken)
     {
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
@@ -120,10 +158,7 @@ internal sealed class SqliteDownloadStoreQueries(
     {
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM download_base WHERE cid = @cid LIMIT 1";
         command.Parameters.AddWithValue("@cid", cid);
-        if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) == null) return [];
-
         command.CommandText = DownloadTaskSqlReader.SelectColumns + "\n" + $"""
             WHERE db.cid = @cid
               AND {SqliteDownloadStoreQuarantine.ExcludeDownloadingRecordSql}
@@ -167,17 +202,9 @@ internal sealed class SqliteDownloadStoreQueries(
     public async Task<int> GetHistoryPreviewCountAsync(int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-        using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT COUNT(*) FROM (
-                SELECT 1 FROM download_history h
-                WHERE {SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql}
-                LIMIT @limit
-            )
-            """;
-        command.Parameters.AddWithValue("@limit", limit);
-        return checked((int)(long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!);
+        using var lease = await _database.LockIndexAsync(cancellationToken).ConfigureAwait(false);
+        var index = _database.DuplicateIndex ??= await BuildIndexAsync(null, cancellationToken).ConfigureAwait(false);
+        return Math.Min(index.HistoryCount, limit);
     }
 
     public async Task<DownloadHistoryPage> GetHistoryPageAsync(
@@ -265,10 +292,7 @@ internal sealed class SqliteDownloadStoreQueries(
     {
         using var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM download_history WHERE cid = @cid LIMIT 1";
         command.Parameters.AddWithValue("@cid", cid);
-        if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) == null) return [];
-
         command.CommandText = DownloadHistoryRecordMapper.SelectColumns + "\n" + $"""
             WHERE h.cid = @cid
               AND {SqliteDownloadStoreQuarantine.ExcludeDownloadHistoryRecordSql}
@@ -306,6 +330,15 @@ internal sealed class SqliteDownloadStoreQueries(
         CancellationToken cancellationToken)
     {
         var records = new List<DownloadHistoryRecord>();
+        var mapper = new DownloadHistoryRecordMapper();
+        var rowsRead = await ScanHistoryAsync(command, reader => records.Add(mapper.Read(reader)),
+            cancellationToken).ConfigureAwait(false);
+        return (records, rowsRead);
+    }
+
+    private async Task<int> ScanHistoryAsync(
+        SqliteCommand command, Action<SqliteDataReader> accept, CancellationToken cancellationToken)
+    {
         var corrupt = new List<string>();
         var rowsRead = 0;
         using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
@@ -313,14 +346,13 @@ internal sealed class SqliteDownloadStoreQueries(
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 rowsRead++;
-                var recordId = reader.GetString(reader.GetOrdinal("id"));
                 try
                 {
-                    records.Add(DownloadHistoryRecordMapper.Read(reader));
+                    accept(reader);
                 }
                 catch (DownloadRecordCorruptException)
                 {
-                    corrupt.Add(recordId);
+                    corrupt.Add(reader.GetString(reader.GetOrdinal("id")));
                 }
             }
         }
@@ -331,9 +363,10 @@ internal sealed class SqliteDownloadStoreQueries(
                 (connection, transaction, token) =>
                     QuarantineCorruptHistoryAsync(connection, transaction, corrupt, _clock.UtcNow, token),
                 cancellationToken).ConfigureAwait(false);
+            _database.DuplicateIndex = null;
         }
 
-        return (records, rowsRead);
+        return rowsRead;
     }
 
     private static async Task<OperationResult> QuarantineCorruptHistoryAsync(
@@ -347,6 +380,7 @@ internal sealed class SqliteDownloadStoreQueries(
         query.Transaction = transaction;
         query.CommandText = DownloadHistoryRecordMapper.SelectColumns + "\nWHERE h.id = @id";
         var id = query.Parameters.Add("@id", SqliteType.Text);
+        var mapper = new DownloadHistoryRecordMapper();
         foreach (var recordId in ids)
         {
             id.Value = recordId;
@@ -355,7 +389,7 @@ internal sealed class SqliteDownloadStoreQueries(
                 using var reader = await query.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                 if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    _ = DownloadHistoryRecordMapper.Read(reader);
+                    _ = mapper.Read(reader);
                 }
             }
             catch (DownloadRecordCorruptException exception)
@@ -369,7 +403,7 @@ internal sealed class SqliteDownloadStoreQueries(
         return OperationResult.Success();
     }
 
-    private static async Task<IReadOnlyList<DownloadTask>> ReadManyAsync(
+    private async Task<IReadOnlyList<DownloadTask>> ReadManyAsync(
         SqliteConnection connection,
         SqliteCommand command,
         string sourceTable,
@@ -407,6 +441,7 @@ internal sealed class SqliteDownloadStoreQueries(
                 .ConfigureAwait(false);
         }
 
+        if (corrupt.Count > 0) _database.DuplicateIndex = null;
         return tasks;
     }
 }

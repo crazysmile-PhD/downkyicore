@@ -13,6 +13,7 @@ public sealed class SqliteDownloadTaskStore :
     IDownloadHistoryStore,
     IDownloadCompletionStore,
     IDownloadStoreRecovery,
+    IDownloadDuplicateLookup,
     IDisposable
 {
     private readonly SqliteDownloadStoreDatabase _database;
@@ -92,6 +93,11 @@ public sealed class SqliteDownloadTaskStore :
         DownloadStagingCleanup cleanup,
         CancellationToken cancellationToken) =>
         ExecuteAsync(() => _commands.CompleteStagingCleanupAsync(cleanup, cancellationToken), cancellationToken);
+
+    public ValueTask<DownloadDuplicateKind> FindDuplicateAsync(
+        DownloadDuplicateKey key,
+        CancellationToken cancellationToken) =>
+        _queries.FindDuplicateAsync(key, cancellationToken);
 
     public Task<DownloadTask?> FindAsync(
         DownloadTaskId taskId,

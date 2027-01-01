@@ -97,9 +97,13 @@ public sealed class MediaAndHttpRuntimeArchitectureTests
 
         Assert.Contains("DownloadListState", admissionSource, StringComparison.Ordinal);
         Assert.Contains("DownloadTaskProjectionStore", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetActiveKeysAsync", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("GetCompletedKeysAsync", admissionSource, StringComparison.Ordinal);
-        Assert.Contains("DuplicateKey.From", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("IDownloadDuplicateLookup", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("_duplicates.FindDuplicateAsync(", admissionSource, StringComparison.Ordinal);
+        Assert.Contains("DownloadDuplicateKey.From", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetActiveKeysAsync", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetCompletedKeysAsync", admissionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("IDownloadDuplicateLookup", sessionSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("FindDuplicateAsync", sessionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IUserNotificationService", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("IAppDialogService", admissionSource, StringComparison.Ordinal);
         Assert.DoesNotContain("ISettingsStore", admissionSource, StringComparison.Ordinal);
